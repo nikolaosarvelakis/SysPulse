@@ -2,6 +2,15 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-11-30 — New look and game settings
+
+- New font (Bahnschrift) in the app and the overlay.
+- Info boxes in a new rounded style; charts can be moved and hidden.
+- Left menu as cards, the selected one white. Choice of accent colours.
+- Works on other PCs and laptops: laptop model, screen info, and a portable zip to share.
+- Each session saves the game's **graphics settings**, read from the game's own files, including DLSS / DLAA, ray tracing and frame generation, and changes made during the session.
+- Sessions grouped by game, or the latest first. New app icon.
+
 ## 2026-11-29 — Hotkeys and sessions
 
 - Keyboard shortcut to start / stop recording; the overlay stays on top of games in borderless mode.
