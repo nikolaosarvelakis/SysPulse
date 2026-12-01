@@ -2,6 +2,20 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-01 — Laptops, drives and bottleneck
+
+- More graphics settings read from the games' files, and fixes for Battlefield 6 and Apex Legends.
+- Sessions: RAM speed, latency, and the power of the whole PC (estimated).
+- Fans: choose your case type and place each fan where it is.
+- Processor or graphics card bottleneck in every session and on the FPS page, with colours (good / OK / CPU-bound).
+- Latency on the overlay; the GPU hot spot reading removed.
+- Sessions "By game": the latest sessions of each game, older ones scroll.
+- New **Laptop** page: battery charge, health, charge cycles, plugged in or on battery, how fast it charges or drains, and a battery history chart.
+- New **Drives** page: SSD temperature, health, data written and speed.
+- Compare two sessions side by side. Option to start with Windows (off by default).
+- Setup: a summary of this PC (also for laptops), the list of supported games, a short guide, and a switch for the recording sound.
+- SysPulse asks for administrator rights every time it starts. Overlay and Setup moved to the bottom of the menu.
+
 ## 2026-11-30 — New look and game settings
 
 - New font (Bahnschrift) in the app and the overlay.
