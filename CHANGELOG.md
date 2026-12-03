@@ -2,6 +2,18 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-03 — The Bottleneck page
+
+- New **Bottleneck** page: balance between processor and graphics card at 1080p, 1440p and 4K, measured against your target (your screen's Hz, or the game's FPS limit).
+- Smarter results: games where the processor is normally the limit (esports at very high FPS, simulators, strategy) and V-Sync / FPS-limit waits no longer count against your PC.
+- Upgrade ideas for desktops in three steps (budget / mid / high), with "Check price" links instead of prices. No upgrade advice on laptops, only a note on accuracy.
+- "Your games" table: the latest 3 or 5 games, "Show all" in a window over the page, click a game to open its session, the time of each session, and an **Include** switch for each resolution.
+- Specs: optional green / yellow / red rating of your parts, the motherboard included.
+- STAR WARS Battlefront I / II: removed the "Undergrowth" setting, which isn't in their menus.
+- Clicking a switch no longer jumps to the top of the page.
+- Setup: line icons instead of emoji.
+- Left menu: a button to hide the names and show icons only.
+
 ## 2026-12-01 — Laptops, drives and bottleneck
 
 - More graphics settings read from the games' files, and fixes for Battlefield 6 and Apex Legends.
