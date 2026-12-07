@@ -2,10 +2,11 @@
 
 What changed in SysPulse, day by day (newest first).
 
-## 2026-12-07 — On GitHub
+## 2026-12-07 — On GitHub, smaller sessions (v0.1.1)
 
 - Published on GitHub, with the portable zip as release **v0.1.0**.
 - README with a short description and a screenshot of every page.
+- **v0.1.1:** new sessions are saved compressed — about 8 times smaller (a 16-minute session: ~320 KB → ~40 KB), with nothing lost. Older sessions still open as before.
 
 ## 2026-12-03 — The Bottleneck page
 

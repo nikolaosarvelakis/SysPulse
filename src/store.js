@@ -1,6 +1,7 @@
 // Saves settings and recorded sessions as JSON files in the app's data folder.
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { keySettings, friendlyName } = require('./gamesettings');
 
 // The game of a session and its 5 key settings: worked out from the game's settings file (auto),
@@ -90,19 +91,47 @@ class Store {
     return this.settings;
   }
 
+  // ---- Session files. New sessions are saved compressed (<id>.json.gz, about 8x smaller, nothing lost).
+  //      Older ones (<id>.json) are read as they are and stay that way when saved again.
+  _sessionFile(id) {
+    const gz = path.join(this.sessionsDir, id + '.json.gz');
+    if (fs.existsSync(gz)) return gz;
+    const js = path.join(this.sessionsDir, id + '.json');
+    return fs.existsSync(js) ? js : null;
+  }
+  _readSession(file) {
+    if (!file) return null;
+    try {
+      const b = fs.readFileSync(file);
+      return JSON.parse((file.endsWith('.gz') ? zlib.gunzipSync(b) : b).toString('utf8'));
+    } catch {
+      return null;
+    }
+  }
+  sessionIds() {
+    const ids = new Set();
+    for (const f of fs.readdirSync(this.sessionsDir)) {
+      const m = /^([\w-]+)\.json(\.gz)?$/.exec(f);
+      if (m) ids.add(m[1]);
+    }
+    return [...ids];
+  }
+
   saveSession(session) {
-    const file = path.join(this.sessionsDir, session.id + '.json');
+    const js = path.join(this.sessionsDir, session.id + '.json');
+    const plain = fs.existsSync(js) && !fs.existsSync(js + '.gz'); // an older, uncompressed session: keep it as it is
+    const file = plain ? js : js + '.gz';
+    const data = Buffer.from(JSON.stringify(session));
     const tmp = file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(session));
+    fs.writeFileSync(tmp, plain ? data : zlib.gzipSync(data, { level: 6 }));
     fs.renameSync(tmp, file);
   }
 
   listSessions() {
     const out = [];
-    for (const f of fs.readdirSync(this.sessionsDir)) {
-      if (!f.endsWith('.json')) continue;
-      const file = path.join(this.sessionsDir, f);
-      const s = this._read(file, null);
+    for (const id of this.sessionIds()) {
+      const file = this._sessionFile(id);
+      const s = this._readSession(file);
       if (!s) continue;
       const gi = gameInfo(s);
       out.push({ id: s.id, name: s.name, startedAt: s.startedAt, endedAt: s.endedAt, summary: s.summary, live: !!s.live, size: this._size(file) + this._shotsSize(s.id),
@@ -122,8 +151,8 @@ class Store {
 
   getSession(id) {
     if (!/^[\w-]+$/.test(id)) return null;
-    const file = path.join(this.sessionsDir, id + '.json');
-    const s = this._read(file, null);
+    const file = this._sessionFile(id);
+    const s = this._readSession(file);
     if (s) {
       s.size = this._size(file) + this._shotsSize(id);
       // sessions recorded before: STAR WARS Battlefront I / II have no "Undergrowth" setting in their menus — don't show it
@@ -139,22 +168,21 @@ class Store {
   deleteSession(id) {
     if (!/^[\w-]+$/.test(id)) return false;
     try { fs.rmSync(this._shotsDir(id), { recursive: true, force: true }); } catch {}
-    try {
-      fs.unlinkSync(path.join(this.sessionsDir, id + '.json'));
-      return true;
-    } catch {
-      return false;
+    let gone = false;
+    for (const f of [id + '.json', id + '.json.gz']) {
+      try { fs.unlinkSync(path.join(this.sessionsDir, f)); gone = true; } catch {}
     }
+    return gone;
   }
 
   // ---- The graphics settings of the game's PREVIOUS session (newest first, skipping `exceptId`).
   //      Used to show what changed since then (e.g. a setting the game only saves after a restart).
   lastGameSettings(app, exceptId) {
-    let files = [];
-    try { files = fs.readdirSync(this.sessionsDir).filter((f) => f.endsWith('.json')).sort().reverse(); } catch { return null; }
-    for (const f of files) {
-      if (f === exceptId + '.json') continue;
-      const s = this._read(path.join(this.sessionsDir, f), null);
+    let ids = [];
+    try { ids = this.sessionIds().sort().reverse(); } catch { return null; }
+    for (const id of ids) {
+      if (id === exceptId) continue;
+      const s = this._readSession(this._sessionFile(id));
       const g = s?.games?.[app];
       if (g && (g.items?.length || g.raw?.length)) {
         return { id: s.id, name: s.name, startedAt: s.startedAt, items: g.changed && g.end ? g.end : g.items, raw: g.changed && g.rawEnd ? g.rawEnd : g.raw || [] };

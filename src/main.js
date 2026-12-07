@@ -357,15 +357,13 @@ function refineBound(f) {
 }
 // Sessions recorded before these rules: fixed once (their seconds worked out again), then marked as done
 function fixOldSessions() {
-  const fs = require('fs');
   const hz = screenHz();
   let n = 0;
   try {
-    for (const name of fs.readdirSync(store.sessionsDir).filter((x) => x.endsWith('.json'))) {
-      const file = path.join(store.sessionsDir, name);
+    for (const id of store.sessionIds()) {
       try {
-        const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (Bound.fixSession(s, hz)) { fs.writeFileSync(file, JSON.stringify(s)); n++; }
+        const s = store._readSession(store._sessionFile(id)); // (compressed or not; saved back the same way)
+        if (s && Bound.fixSession(s, hz)) { store.saveSession(s); n++; }
       } catch {}
     }
   } catch {}
