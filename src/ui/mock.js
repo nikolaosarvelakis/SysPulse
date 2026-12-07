@@ -4,6 +4,15 @@
   if (window.cp) return;
   const listeners = { sample: [], rec: [], settings: [] };
   const t0 = Date.now();
+  const MOCK_UPDATE = {
+    ok: true, current: '0.1.1', latest: '0.2.0', checkedAt: Date.now(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',
+    releases: [
+      { version: '0.2.0', name: 'SysPulse 0.2.0', date: new Date(Date.now() - 864e5).toISOString(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',
+        notes: "## What's new\n- **Automatic recording**: a session starts when a game opens and stops when it closes (Setup, off by default).\n- **Stutters**: every session counts the frames slower than 50 ms and shows when they happened.\n- Fixed: the overlay sometimes stayed behind a game after Alt+Tab.\n\n---\nDownload SysPulse-portable.zip below." },
+      { version: '0.1.2', name: 'SysPulse 0.1.2', date: new Date(Date.now() - 3 * 864e5).toISOString(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.1.2',
+        notes: "## What's new\n- Sessions open faster.\n- Fixed: the battery chart on some laptops showed 101%.\n\n---\nDownload SysPulse-portable.zip below." },
+    ],
+  };
   let k = 0;
   const fans = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ key: '/lpc/nct6797d/0/fan/' + i, name: 'Fan #' + (i + 1), base: [0, 2000, 700, 680, 0, 0, 0][i] }));
   function sample(t, i) {
@@ -164,6 +173,10 @@
     overlaySize: () => {},
     openExternal: async () => {},
     restartAsAdmin: async () => false,
+    // a pretend "new version on GitHub" (for screenshots of the update window)
+    updateInfo: async () => MOCK_UPDATE,
+    checkUpdate: async () => ({ ...MOCK_UPDATE, checkedAt: Date.now() }),
+    onUpdate: () => {},
     goBackground: async () => {},
     hotkeyStatus: async () => ({ record: 'ok', overlay: 'taken' }),
     pauseHotkeys: async () => {},
@@ -192,4 +205,6 @@
     uninstallInfo: async () => ({ packaged: false, appDir: null, devDir: 'C:\\Users\\you\\pc-monitor', dataDir: 'C:\\Users\\you\\AppData\\Roaming\\SysPulse', shortcut: true, pawnio: true }),
     uninstall: async (o) => { console.log('MOCK uninstall', JSON.stringify(o)); return true; },
   };
+  const mockStatus = window.cp.status;
+  window.cp.status = async () => ({ version: MOCK_UPDATE.current, ...(await mockStatus()) });
 })();

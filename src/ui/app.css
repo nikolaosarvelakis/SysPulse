@@ -33,6 +33,21 @@ svg { flex: none; }
   border-radius: 14px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; font-size: 13px; }
 .rec-btn:hover { background: var(--surface-2); }
 .bg-btn { margin-left: 0; color: var(--ink-2); }
+/* "New version" (top bar) and its window: what changed in each newer version */
+.upd-btn { margin-left: 0; color: var(--accent); border-color: rgba(var(--accent-rgb), 0.55); background: rgba(var(--accent-rgb), 0.12); }
+.upd-btn:hover { background: rgba(var(--accent-rgb), 0.2); }
+.upd-btn[hidden] { display: none; }
+.upd-ctl { display: flex; align-items: center; gap: 12px; flex: none; }
+.upd-rel { padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.upd-rel:last-child { border-bottom: 0; }
+.upd-v { display: flex; align-items: baseline; gap: 10px; }
+.upd-v b { font-size: 16px; color: var(--ink); }
+.upd-notes { margin-top: 6px; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+.upd-notes ul { margin: 4px 0 6px; padding-left: 20px; }
+.upd-notes li { margin: 3px 0; }
+.upd-notes .upd-h { display: block; margin: 8px 0 2px; color: var(--ink); font-size: 13px; }
+.upd-notes code { background: rgba(255, 255, 255, 0.07); padding: 0 5px; border-radius: 4px; font-size: 12px; }
+.upd-notes .linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .rec-btn .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--critical); }
 .rec-btn.on { background: rgba(208, 59, 59, 0.16); border-color: rgba(208, 59, 59, 0.5); }
 .rec-btn.on .dot { animation: blink 1.2s infinite; border-radius: 2px; }
@@ -684,3 +699,13 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .drag-handle { cursor: grab; }
 #charts .card.dragging { opacity: 0.45; }
 #charts .card.drop-target { outline: 2px dashed var(--accent); outline-offset: 3px; }
+
+/* setup: Updates — its own box under "How to use" / "Supported games" */
+.card.upd-card { display: flex; align-items: center; gap: 14px; }
+.upd-card .gb-ic { flex: none; }
+.upd-card .upd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.upd-card .upd-main b { color: var(--ink); font-size: 15px; }
+.upd-card .upd-ver { font-size: 12px; color: var(--muted); }
+.upd-card .upd-auto { display: flex; align-items: center; gap: 8px; margin-top: 4px; cursor: pointer; }
+.upd-card .upd-auto .switch.sm { margin-right: -6px; }
+.upd-card #updNow { flex: none; align-self: center; }

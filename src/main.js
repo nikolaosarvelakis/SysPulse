@@ -83,6 +83,7 @@ function status() {
     hotkeys: hotkeyStatus,
     static: sensors.static,
     dataDir: store.dir,
+    version: app.getVersion(),
   };
 }
 
@@ -355,6 +356,21 @@ function refineBound(f) {
   f.boundWhy = x.why;
   f.hz = hz;
 }
+// ---------- New version on GitHub: checked 20 s after start and every 6 hours (unless switched off in Setup).
+//            Only the list of versions is asked for; the main window shows "New version" with what changed.
+let updateInfo = null;
+async function checkUpdates(force) {
+  if (process.env.SYSPULSE_SHOT) return updateInfo; // (test runs stay offline)
+  if (!force && store?.settings.updateCheck === false) return updateInfo;
+  const r = await require('./updates').check(app.getVersion()).catch(() => null);
+  if (r) {
+    // a failed check (offline) keeps what the last good one found
+    updateInfo = r.ok || !updateInfo ? r : { ...updateInfo, lastFail: r.why };
+    send(mainWin, 'update', updateInfo);
+  }
+  return updateInfo;
+}
+
 // Sessions recorded before these rules: fixed once (their seconds worked out again), then marked as done
 function fixOldSessions() {
   const hz = screenHz();
@@ -605,6 +621,9 @@ function setupIpc() {
     if (r.ok) store.setSettings({ autostart: !!on });
     return { ...r, ...(await autostartGet()) };
   });
+  // ---- New version on GitHub? (Setup → "Check for new versions"; on by default, a check now and then)
+  ipcMain.handle('update:get', () => updateInfo);
+  ipcMain.handle('update:check', () => checkUpdates(true));
   ipcMain.handle('restart:admin', () => restartAsAdmin());
   ipcMain.handle('app:background', () => { if (mainWin) mainWin.close(); });
 }
@@ -726,6 +745,8 @@ app.whenReady().then(async () => {
   curves = new FanCurves(store.dir);
   setupIpc();
   setTimeout(fixOldSessions, 3000); // (once: older sessions get the smarter bottleneck too)
+  setTimeout(() => checkUpdates(), 20000);
+  setInterval(() => checkUpdates(), 6 * 3600 * 1000);
   // You turned on "Start with Windows" and then moved the SysPulse folder: point the task at this copy
   // (only if YOU turned it on — it is never created otherwise)
   if (store.settings.autostart === true && !process.env.SYSPULSE_SHOT) {

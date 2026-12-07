@@ -2,6 +2,13 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-07 — New version notice (v0.1.2)
+
+- **New version notice:** SysPulse checks GitHub now and then and shows a "New version" button at the top. It opens what changed in each newer version, so you can decide if it's worth updating — with Download, Later and Skip this version.
+- Setup: a new **Updates** box — the version you have, **Check now**, and a switch to turn the automatic check off.
+- STAR WARS Battlefront II moved to the tested games: its graphics settings are read correctly.
+- README: the list of games whose graphics settings SysPulse reads.
+
 ## 2026-12-07 — On GitHub, smaller sessions (v0.1.1)
 
 - Published on GitHub, with the portable zip as release **v0.1.0**.

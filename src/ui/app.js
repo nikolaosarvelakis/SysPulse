@@ -39,6 +39,7 @@
     book: '<path d="M12 7c-1.5-1.3-4-2-7.5-2v13c3.5 0 6 .7 7.5 2 1.5-1.3 4-2 7.5-2V5c-3.5 0-6 .7-7.5 2zM12 7v13"/>',
     game: '<path d="M7 8h10a4 4 0 0 1 4 4.5l-.6 3.6a2.3 2.3 0 0 1-4 1.1L14.8 15H9.2l-1.6 2.2a2.3 2.3 0 0 1-4-1.1L3 12.5A4 4 0 0 1 7 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="15.5" cy="11.5" r=".6" fill="currentColor"/><circle cx="17.3" cy="13.3" r=".6" fill="currentColor"/>',
     bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.1V16h5.2v-.1c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+    update: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v5l3 2"/>',
   };
   const lineIc = (name, kind = '') => kind === 'tip'
     ? `<svg class="lic-tip" viewBox="0 0 24 24" aria-hidden="true">${LINE_IC[name]}</svg>`
@@ -2661,9 +2662,9 @@
   // menus on a real PC; the next group uses the same kind of file but hasn't been checked in-game yet.
   const GAME_SUPPORT = [
     { cls: 'ok', title: 'Well supported', note: 'checked against the game\'s own menus — quality, upscaling (DLSS…), ray tracing, frame generation, resolution',
-      games: ['Fortnite', 'GTA V Enhanced', 'Battlefield 6', 'Apex Legends', 'Rocket League', 'STAR WARS Battlefront'] },
+      games: ['Fortnite', 'GTA V Enhanced', 'Battlefield 6', 'Apex Legends', 'Rocket League', 'STAR WARS Battlefront', 'STAR WARS Battlefront II'] },
     { cls: 'mid', title: 'Supported', note: 'read the same way, not checked in-game yet — tell us if something looks wrong',
-      games: ['GTA V (Legacy)', 'Red Dead Redemption 2', 'Cyberpunk 2077', 'Call of Duty', 'Battlefield 2042', 'Battlefield V', 'Battlefield 1', 'Battlefield 4', 'STAR WARS Battlefront II'] },
+      games: ['GTA V (Legacy)', 'Red Dead Redemption 2', 'Cyberpunk 2077', 'Call of Duty', 'Battlefield 2042', 'Battlefield V', 'Battlefield 1', 'Battlefield 4'] },
     { cls: 'part', title: 'Partly supported', note: 'other Unreal Engine games — resolution, display mode, FPS limit and quality levels; DLSS and ray tracing names differ per game, so they may be missing',
       games: [] },
     { cls: 'off', title: 'All other games', note: 'FPS, 1% low, latency, bottleneck, display mode and V-Sync still work. Graphics settings: set them by hand in the session → Graphics → "Edit by hand".',
@@ -2842,6 +2843,13 @@
           <span class="gb-t"><b>Supported games</b><span class="fd">${GAME_SUPPORT[0].games.length} well supported · ${GAME_SUPPORT[1].games.length} supported · other games: set the graphics by hand</span></span>
           <span class="gb-go">See the list ›</span></button>
       </div>
+      <div class="card upd-card"><span class="gb-ic">${lineIc('update')}</span>
+        <div class="upd-main"><div><b>Updates</b> <span class="upd-ver">· you have SysPulse ${esc(st.version || state.update?.current || '')}</span></div>
+          <div class="fd" id="updSt">${updStatusText()}</div>
+          <label class="upd-auto"><label class="switch sm"><input type="checkbox" id="updChk" ${state.settings.updateCheck !== false ? 'checked' : ''}><span></span></label>
+            <span class="fd">Look for new versions by itself (on GitHub, every few hours) — only the list of versions is asked for, nothing about you or your PC is sent.</span></label></div>
+        <button class="btn primary" id="updNow">Check now</button>
+      </div>
       <div class="card">${legend}${rows.map((r) => item(r[0], r[1], r[2], r[3] || '')).join('')}</div>
       ${st.lhm && (!st.cpuTemp || fansState === false) ? `<div class="card pawn-guide"><h2>Turn on CPU temperature & fans — step by step</h2>
         <div class="sub">About 2 minutes, only once. PawnIO is a free, signed driver that lets SysPulse (and apps like LibreHardwareMonitor and FanControl) read the motherboard chip. SysPulse only reads — it never changes anything.</div>
@@ -2915,6 +2923,14 @@
     $('#spl').onchange = (e) => cp.setSettings({ splash: e.target.checked }).then((s) => (state.settings = s));
     $('#recSnd').onchange = (e) => cp.setSettings({ recSound: e.target.checked }).then((s) => { state.settings = s; toast(e.target.checked ? 'Recording sound on' : 'Recording sound off — no beep when you start / stop'); });
     $('#openFolder').onclick = () => cp.openSessionsFolder();
+    $('#updChk').onchange = (e) => cp.setSettings({ updateCheck: e.target.checked }).then((s) => { state.settings = s; toast(e.target.checked ? 'SysPulse will look for new versions' : 'SysPulse won\'t look for new versions (Check now still works)'); });
+    $('#updNow').onclick = async () => {
+      $('#updNow').disabled = true;
+      $('#updSt').textContent = 'Checking…';
+      const u = await cp.checkUpdate().catch(() => null);
+      showUpdate(u || undefined);
+      if ($('#updNow')) $('#updNow').disabled = false;
+    };
     $('#mkShortcut').onclick = async () => toast((await cp.createShortcut()) ? 'Shortcut created on your desktop' : 'Could not create the shortcut');
     $('#tray').onchange = (e) => cp.setSettings({ closeToTray: e.target.checked }).then((s) => (state.settings = s));
     $('#perGame').onclick = (e) => {
@@ -3155,6 +3171,69 @@
     $('#setupDot').hidden = !!(st.admin && st.cpuTemp);
   }
 
+  // ---- New version on GitHub: a "New version" button at the top, and a window with what changed in every
+  //      version newer than yours — so you can decide if it's worth updating. "Skip this version" hides the button
+  //      until an even newer one comes out.
+  const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+  // release notes (Markdown) → simple HTML: headings, lists, **bold**, `code`, links. Everything after a "---" line
+  // (download instructions) is left out.
+  function mdLite(md) {
+    const inline = (s) => esc(s)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_m, t, u) => `<button class="linkish" data-ext="${u.replace(/"/g, '')}">${t}</button>`);
+    const out = [];
+    let list = false;
+    for (const raw of String(md || '').split(/\r?\n---\s*(\r?\n|$)/)[0].split(/\r?\n/)) {
+      const line = raw.trim();
+      const li = /^[-*]\s+(.*)/.exec(line);
+      if (li) { if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${inline(li[1])}</li>`); continue; }
+      if (list) { out.push('</ul>'); list = false; }
+      const h = /^#{1,6}\s+(.*)/.exec(line);
+      if (h) out.push(`<b class="upd-h">${inline(h[1])}</b>`);
+      else if (line) out.push(`<div>${inline(line)}</div>`);
+    }
+    if (list) out.push('</ul>');
+    return out.join('') || '<span class="fd">No details were written for this version.</span>';
+  }
+  function showUpdate(info) {
+    if (info !== undefined) state.update = info;
+    const u = state.update;
+    const has = !!(u?.ok && u.releases?.length);
+    const b = $('#updBtn');
+    if (b) {
+      b.hidden = !has || state.settings?.updateSkip === u.latest;
+      if (has) b.querySelector('span').textContent = `New version ${u.latest}`;
+    }
+    const el = $('#updSt');
+    if (el) el.innerHTML = updStatusText();
+  }
+  function updStatusText() {
+    const u = state.update;
+    if (!u) return 'Not checked yet.';
+    const when = u.checkedAt ? ` <span class="fd">· checked ${new Date(u.checkedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>` : '';
+    if (!u.ok) return (u.why === 'private' ? "Couldn't check: the SysPulse page on GitHub isn't public." : "Couldn't check — no internet connection?") + when;
+    if (u.releases?.length) return `<b style="color:var(--accent)">Version ${esc(u.latest)} is available</b> — <button class="linkish" data-upd-open style="border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline">see what's new</button>${when}`;
+    return `You have the latest version (${esc(u.current)}).${when}`;
+  }
+  function openUpdate() {
+    const u = state.update;
+    if (!u?.releases?.length) return;
+    const many = u.releases.length > 1;
+    openModal(`SysPulse ${esc(u.latest)} is available`,
+      `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. ${many ? `Here is what changed in the ${u.releases.length} newer versions` : 'Here is what changed'} — so you can decide if it's worth updating.</div>
+      ${u.releases.map((r) => `<div class="upd-rel"><div class="upd-v"><b>${esc(r.version)}</b><span class="fd">${fmtDay(r.date)}</span></div><div class="upd-notes">${mdLite(r.notes)}</div></div>`).join('')}
+      <div class="sub">To update: download the new zip, close SysPulse (Quit next to the clock), and extract it over your old SysPulse folder. Your settings and sessions stay.</div>
+      <div class="modal-btns"><button class="btn" data-upd-skip>Skip this version</button><button class="btn" data-modal-x>Later</button><button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button></div>`, 'wide');
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#updBtn, [data-upd-open]')) return openUpdate();
+    if (e.target.closest('[data-upd-skip]')) {
+      closeModal();
+      cp.setSettings({ updateSkip: state.update?.latest }).then((s) => { state.settings = s; showUpdate(); toast(`Version ${state.update?.latest} skipped — you'll see the next one`); });
+    }
+  });
+
   // ---- left menu: names shown, or icons only (the button at the top of the menu). Saved in settings.navMin;
   //      a copy in localStorage applies it before the window is drawn, so the menu doesn't jump at start.
   function applyNavMin(min) {
@@ -3177,6 +3256,10 @@
   (async () => {
     state.settings = await cp.getSettings();
     applyNavMin(!!state.settings.navMin);
+    if (cp.updateInfo) {
+      cp.onUpdate((u) => showUpdate(u));
+      cp.updateInfo().then((u) => showUpdate(u || null)).catch(() => {});
+    }
     if (state.settings.accent && !new URLSearchParams(location.search).get('accent')) window.cpApplyAccent(state.settings.accent);
     if (PANEL) {
       document.body.classList.add('panel-mode');

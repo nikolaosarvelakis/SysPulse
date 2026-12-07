@@ -15,8 +15,30 @@ processor or your graphics card is holding your games back.
 - **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K, measured against your screen's Hz or the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
+- **Updates** — tells you when a new version is out and what changed in it.
 
 It only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
+
+## Games whose graphics settings it reads
+
+When you record a session, SysPulse also saves the game's graphics settings (quality, upscaling like DLSS,
+ray tracing, frame generation, resolution), so you can see what changed between two sessions.
+
+**Tested — checked against the game's own menus:**
+
+- Fortnite
+- GTA V Enhanced
+- Battlefield 6
+- Apex Legends
+- Rocket League
+- STAR WARS Battlefront
+- STAR WARS Battlefront II
+
+**Read the same way, not tested in-game yet:** GTA V (Legacy), Red Dead Redemption 2, Cyberpunk 2077,
+Call of Duty, Battlefield 2042, Battlefield V, Battlefield 1, Battlefield 4.
+
+Other Unreal Engine games: partly (resolution, display mode, FPS limit, quality levels).
+Any other game: FPS, 1% low, latency and bottleneck still work — the graphics settings can be filled in by hand.
 
 ## Screenshots
 
