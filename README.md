@@ -15,7 +15,7 @@ processor or your graphics card is holding your games back.
 - **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K, measured against your screen's Hz or the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
-- **Updates** — tells you when a new version is out and what changed in it.
+- **Updates** — tells you when a new version is out and what changed, and updates itself with one click (only what changed is downloaded).
 
 It only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
 

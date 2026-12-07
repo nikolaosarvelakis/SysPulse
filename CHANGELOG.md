@@ -2,6 +2,11 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-07 — Update with one click (v0.1.3)
+
+- **Update now:** SysPulse can now update itself. In the "New version" window, press **Update now**: it downloads only what changed (about 0.5 MB instead of the whole 100 MB zip), checks it against GitHub's checksum, and restarts. Nothing to unzip or install, and your settings and sessions stay.
+- If anything goes wrong, the old version is kept and SysPulse tells you.
+
 ## 2026-12-07 — New version notice (v0.1.2)
 
 - **New version notice:** SysPulse checks GitHub now and then and shows a "New version" button at the top. It opens what changed in each newer version, so you can decide if it's worth updating — with Download, Later and Skip this version.

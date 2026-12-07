@@ -4,8 +4,10 @@
   if (window.cp) return;
   const listeners = { sample: [], rec: [], settings: [] };
   const t0 = Date.now();
+  const updProg = [];
   const MOCK_UPDATE = {
     ok: true, current: '0.1.1', latest: '0.2.0', checkedAt: Date.now(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',
+    quick: { size: 431000, files: [], needTools: false },
     releases: [
       { version: '0.2.0', name: 'SysPulse 0.2.0', date: new Date(Date.now() - 864e5).toISOString(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',
         notes: "## What's new\n- **Automatic recording**: a session starts when a game opens and stops when it closes (Setup, off by default).\n- **Stutters**: every session counts the frames slower than 50 ms and shows when they happened.\n- Fixed: the overlay sometimes stayed behind a game after Alt+Tab.\n\n---\nDownload SysPulse-portable.zip below." },
@@ -176,6 +178,10 @@
     // a pretend "new version on GitHub" (for screenshots of the update window)
     updateInfo: async () => MOCK_UPDATE,
     checkUpdate: async () => ({ ...MOCK_UPDATE, checkedAt: Date.now() }),
+    // (pretend: 0 → 64% downloaded, then stop there, so a screenshot shows the bar)
+    installUpdate: () => new Promise(() => { [0, 18, 41, 64].forEach((pct, i) => setTimeout(() => updProg.forEach((f) => f({ stage: 'download', pct })), i * 120)); }),
+    onUpdateProgress: (f) => { updProg.push(f); return () => updProg.splice(updProg.indexOf(f), 1); },
+    updateDone: async () => null,
     onUpdate: () => {},
     goBackground: async () => {},
     hotkeyStatus: async () => ({ record: 'ok', overlay: 'taken' }),

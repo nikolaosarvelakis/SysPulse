@@ -16,6 +16,9 @@ let specsPromise = null;
 
 // Developer check mode uses its own data folder, so it can run next to the real app
 if (process.env.SYSPULSE_SHOT) app.setPath('userData', path.join(process.env.SYSPULSE_SHOT, 'data'));
+// --data-dir=<folder>: keep settings and sessions in another folder (a second, separate SysPulse — e.g. for testing)
+const dataDirArg = process.argv.find((a) => a.startsWith('--data-dir='));
+if (dataDirArg) app.setPath('userData', path.resolve(dataDirArg.slice(11)));
 
 // The app used to be called CoolPulse: the first time SysPulse starts, copy your settings, sessions
 // and theme from the old data folder (%APPDATA%\CoolPulse) into the new one (%APPDATA%\SysPulse).
@@ -359,10 +362,42 @@ function refineBound(f) {
 // ---------- New version on GitHub: checked 20 s after start and every 6 hours (unless switched off in Setup).
 //            Only the list of versions is asked for; the main window shows "New version" with what changed.
 let updateInfo = null;
+let updateBusy = false;
+let updateDone = null; // how the last "Update now" went: 'ok' / 'failed' (read once at start)
+// "Update now" only works in the portable SysPulse (resourcespp next to SysPulse.exe), not from the source
+const resDir = () => path.dirname(app.getAppPath());
+function updateHere() {
+  if (!app.isPackaged || path.basename(app.getAppPath()).toLowerCase() !== 'app') return null;
+  let toolsHash = null;
+  try { toolsHash = JSON.parse(require('fs').readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).toolsHash || null; } catch {}
+  return { electronMajor: Number(process.versions.electron.split('.')[0]), toolsHash };
+}
+// Download + check + unzip while SysPulse runs, then close; a small script swaps the folders and opens it again
+async function installUpdate() {
+  if (updateBusy) return { ok: false, why: 'Already updating' };
+  if (!updateHere() || !updateInfo?.quick) return { ok: false, why: 'This copy of SysPulse can only be updated by downloading it.' };
+  updateBusy = true;
+  const updates = require('./updates');
+  try {
+    const p = await updates.prepare(updateInfo, resDir(), (x) => send(mainWin, 'update:progress', x));
+    send(mainWin, 'update:progress', { stage: 'restart', pct: 100 });
+    // (opened again the way it was opened: same data folder; no second Windows question if it was already answered)
+    const args = process.argv.slice(1).filter((a) => a === '--elevated' || a.startsWith('--data-dir='));
+    if (!(await updates.launchSwap({ resDir: resDir(), exe: process.execPath, args, pid: process.pid, keepTools: p.keepTools }))) {
+      require('fs').rmSync(p.stage, { recursive: true, force: true });
+      throw new Error("couldn't start the update step");
+    }
+    setTimeout(quitApp, 300);
+    return { ok: true };
+  } catch (e) {
+    updateBusy = false;
+    return { ok: false, why: e.message || String(e) };
+  }
+}
 async function checkUpdates(force) {
   if (process.env.SYSPULSE_SHOT) return updateInfo; // (test runs stay offline)
   if (!force && store?.settings.updateCheck === false) return updateInfo;
-  const r = await require('./updates').check(app.getVersion()).catch(() => null);
+  const r = await require('./updates').check(app.getVersion(), updateHere()).catch(() => null);
   if (r) {
     // a failed check (offline) keeps what the last good one found
     updateInfo = r.ok || !updateInfo ? r : { ...updateInfo, lastFail: r.why };
@@ -624,6 +659,8 @@ function setupIpc() {
   // ---- New version on GitHub? (Setup → "Check for new versions"; on by default, a check now and then)
   ipcMain.handle('update:get', () => updateInfo);
   ipcMain.handle('update:check', () => checkUpdates(true));
+  ipcMain.handle('update:install', () => installUpdate());
+  ipcMain.handle('update:done', () => { const d = updateDone; updateDone = null; return d && { result: d, version: app.getVersion() }; });
   ipcMain.handle('restart:admin', () => restartAsAdmin());
   ipcMain.handle('app:background', () => { if (mainWin) mainWin.close(); });
 }
@@ -744,6 +781,7 @@ app.whenReady().then(async () => {
   recorder = new Recorder(store);
   curves = new FanCurves(store.dir);
   setupIpc();
+  if (updateHere()) updateDone = require('./updates').afterStart(resDir());
   setTimeout(fixOldSessions, 3000); // (once: older sessions get the smarter bottleneck too)
   setTimeout(() => checkUpdates(), 20000);
   setInterval(() => checkUpdates(), 6 * 3600 * 1000);

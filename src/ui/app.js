@@ -3223,11 +3223,39 @@
     openModal(`SysPulse ${esc(u.latest)} is available`,
       `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. ${many ? `Here is what changed in the ${u.releases.length} newer versions` : 'Here is what changed'} — so you can decide if it's worth updating.</div>
       ${u.releases.map((r) => `<div class="upd-rel"><div class="upd-v"><b>${esc(r.version)}</b><span class="fd">${fmtDay(r.date)}</span></div><div class="upd-notes">${mdLite(r.notes)}</div></div>`).join('')}
-      <div class="sub">To update: download the new zip, close SysPulse (Quit next to the clock), and extract it over your old SysPulse folder. Your settings and sessions stay.</div>
-      <div class="modal-btns"><button class="btn" data-upd-skip>Skip this version</button><button class="btn" data-modal-x>Later</button><button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button></div>`, 'wide');
+      ${updFoot(u)}`, 'wide');
+  }
+  // The bottom of the window: "Update now" (portable SysPulse, small download) or "Download" (by hand)
+  const canQuick = (u) => !!(u?.quick && cp.installUpdate);
+  function updFoot(u) {
+    return canQuick(u)
+      ? `<div class="sub" id="updHow"><b>Update now</b> downloads only what changed (${fmtSize(u.quick.size)}), checks it, and restarts SysPulse — about 10 seconds. Your settings and sessions stay. <span class="fd">(Or <button class="linkish upd-link" data-ext="${esc(u.url)}">download the full zip</button> from GitHub.)</span></div>
+        <div class="modal-btns" id="updBtns"><button class="btn" data-upd-skip>Skip this version</button><button class="btn" data-modal-x>Later</button><button class="btn primary" data-upd-install>Update now</button></div>`
+      : `<div class="sub" id="updHow">To update: download the new zip, close SysPulse (Quit next to the clock), and extract it over your old SysPulse folder. Your settings and sessions stay.</div>
+        <div class="modal-btns" id="updBtns"><button class="btn" data-upd-skip>Skip this version</button><button class="btn" data-modal-x>Later</button><button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button></div>`;
+  }
+  // Update now: a progress bar instead of the buttons; on a problem, say what and offer the download
+  async function installUpdate() {
+    const u = state.update, how = $('#updHow'), btns = $('#updBtns');
+    if (!how || !btns) return;
+    how.innerHTML = '<b>Downloading the update…</b> SysPulse will close and open again by itself.';
+    btns.innerHTML = '<div class="upd-prog"><i style="width:0%"></i></div><span class="fd" id="updPct">0%</span>';
+    const off = cp.onUpdateProgress((p) => {
+      const bar = $('.upd-prog i');
+      if (bar) bar.style.width = `${p.pct}%`;
+      if ($('#updPct')) $('#updPct').textContent = p.stage === 'download' ? `${p.pct}%` : p.stage === 'unzip' ? 'Checking…' : 'Restarting…';
+      if (p.stage === 'restart' && how) how.innerHTML = '<b>Restarting SysPulse…</b> It opens again in a few seconds.';
+    });
+    const r = await cp.installUpdate().catch((e) => ({ ok: false, why: String(e?.message || e) }));
+    if (r.ok) return;
+    off?.();
+    if (!$('#updHow')) return;
+    $('#updHow').innerHTML = `<b style="color:var(--bad, #f05252)">The update didn't work:</b> ${esc(r.why || 'unknown problem')}. Nothing was changed — you still have ${esc(u.current)}. You can download the new version by hand instead.`;
+    $('#updBtns').innerHTML = `<button class="btn" data-modal-x>Close</button><button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button>`;
   }
   document.addEventListener('click', (e) => {
     if (e.target.closest('#updBtn, [data-upd-open]')) return openUpdate();
+    if (e.target.closest('[data-upd-install]')) return installUpdate();
     if (e.target.closest('[data-upd-skip]')) {
       closeModal();
       cp.setSettings({ updateSkip: state.update?.latest }).then((s) => { state.settings = s; showUpdate(); toast(`Version ${state.update?.latest} skipped — you'll see the next one`); });
@@ -3259,6 +3287,11 @@
     if (cp.updateInfo) {
       cp.onUpdate((u) => showUpdate(u));
       cp.updateInfo().then((u) => showUpdate(u || null)).catch(() => {});
+      // just updated? say how it went (once)
+      cp.updateDone?.().then((d) => {
+        if (d?.result === 'ok') toast(`SysPulse is updated to ${d.version}`, 5000);
+        else if (d) toast(`The update didn't finish — you still have ${d.version}. Try again, or download it from GitHub.`, 7000);
+      }).catch(() => {});
     }
     if (state.settings.accent && !new URLSearchParams(location.search).get('accent')) window.cpApplyAccent(state.settings.accent);
     if (PANEL) {

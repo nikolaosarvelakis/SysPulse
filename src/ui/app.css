@@ -709,3 +709,9 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .upd-card .upd-auto { display: flex; align-items: center; gap: 8px; margin-top: 4px; cursor: pointer; }
 .upd-card .upd-auto .switch.sm { margin-right: -6px; }
 .upd-card #updNow { flex: none; align-self: center; }
+
+/* Update now: progress bar in the "new version" window */
+.upd-prog { flex: 1; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; align-self: center; }
+.upd-prog i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .2s; }
+#updBtns #updPct { min-width: 80px; text-align: right; align-self: center; }
+.linkish.upd-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }

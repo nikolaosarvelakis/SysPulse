@@ -9,6 +9,8 @@ $zip = Join-Path $dist 'SysPulse-portable.zip'
 Write-Host 'Cleaning old build...'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 if (Test-Path $zip) { Remove-Item $zip -Force }
+Get-ChildItem $dist -Filter 'SysPulse-update-*.zip' -ErrorAction SilentlyContinue | Remove-Item -Force
+Get-ChildItem $dist -Filter 'SysPulse-tools-*.zip' -ErrorAction SilentlyContinue | Remove-Item -Force
 New-Item -ItemType Directory -Force $out | Out-Null
 
 Write-Host 'Copying Electron (the app engine)...'
@@ -25,8 +27,6 @@ Write-Host 'Copying SysPulse...'
 $app = Join-Path $out 'resources\app'
 New-Item -ItemType Directory -Force $app | Out-Null
 $pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
-$min = [ordered]@{ name = $pkg.name; productName = $pkg.productName; version = $pkg.version; description = $pkg.description; main = $pkg.main }
-[IO.File]::WriteAllText((Join-Path $app 'package.json'), ($min | ConvertTo-Json))
 foreach ($dir in 'src', 'tools', 'assets') { Copy-Item (Join-Path $root $dir) $app -Recurse }
 New-Item -ItemType Directory -Force (Join-Path $app 'helpers') | Out-Null
 foreach ($f in 'sensors.ps1', 'specs.ps1') { Copy-Item (Join-Path $root "helpers\$f") (Join-Path $app 'helpers') }
@@ -45,6 +45,15 @@ Get-ChildItem $lhm -Directory | Remove-Item -Recurse -Force
 # the browser-preview mock data is not needed in the real app
 Remove-Item (Join-Path $app 'src\ui\mock.js') -ErrorAction SilentlyContinue
 Set-Content (Join-Path $app 'src\ui\mock.js') '// (empty in the portable build)' -Encoding ascii
+
+# Fingerprint of the tools: "Update now" only downloads the tools again when this changes
+$toolsDir = Join-Path $app 'tools'
+$sha = [Security.Cryptography.SHA256]::Create()
+$list = Get-ChildItem $toolsDir -Recurse -File | ForEach-Object { $_.FullName.Substring($toolsDir.Length + 1).Replace('\', '/').ToLower() + ':' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() } | Sort-Object
+$toolsHash = ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($list -join "`n"))) | ForEach-Object { $_.ToString('x2') }) -join ''
+$electronVer = (Get-Content (Join-Path $root 'node_modules\electron\package.json') -Raw | ConvertFrom-Json).version
+$min = [ordered]@{ name = $pkg.name; productName = $pkg.productName; version = $pkg.version; description = $pkg.description; main = $pkg.main; electron = $electronVer; toolsHash = $toolsHash }
+[IO.File]::WriteAllText((Join-Path $app 'package.json'), ($min | ConvertTo-Json))
 
 Write-Host 'Writing the start file and the read-me...'
 $bat = @'
@@ -84,3 +93,18 @@ Write-Host 'Zipping (this takes a minute)...'
 Compress-Archive -Path $out -DestinationPath $zip -CompressionLevel Optimal
 $size = [math]::Round((Get-Item $zip).Length / 1MB)
 Write-Host "Done: $zip ($size MB)"
+
+# The two small files for "Update now" (they go on the GitHub release next to the zip):
+#   SysPulse-update-e<Electron major>.zip = resources\app without the tools;  SysPulse-tools-<fingerprint>.zip = the tools
+Write-Host 'Making the update files...'
+$stage = Join-Path $dist 'update-stage'
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
+Get-ChildItem $app | Where-Object { $_.Name -ne 'tools' } | ForEach-Object { Copy-Item $_.FullName $stage -Recurse }
+$major = $electronVer.Split('.')[0]
+$upd = Join-Path $dist "SysPulse-update-e$major.zip"
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $upd -CompressionLevel Optimal
+Remove-Item $stage -Recurse -Force
+$tz = Join-Path $dist ('SysPulse-tools-' + $toolsHash.Substring(0, 12) + '.zip')
+Compress-Archive -Path $toolsDir -DestinationPath $tz -CompressionLevel Optimal
+Write-Host ("Update files: {0} ({1} KB), {2} ({3} KB)" -f (Split-Path $upd -Leaf), [math]::Round((Get-Item $upd).Length / 1KB), (Split-Path $tz -Leaf), [math]::Round((Get-Item $tz).Length / 1KB))
