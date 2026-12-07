@@ -41,7 +41,14 @@ if (!process.env.SYSPULSE_SHOT) {
 
 app.setAppUserModelId('SysPulse'); // own taskbar icon instead of Electron's
 
+// SysPulse is already running: ask it to open its window. Windows' own way ('second-instance') doesn't get
+// through when the running SysPulse has administrator rights and this one doesn't (e.g. opened from a pinned
+// taskbar icon) — so also leave a small note in the data folder, which the running SysPulse watches.
+const OPEN_SIGNAL = 'open-window.signal';
 if (!app.requestSingleInstanceLock()) {
+  if (!process.argv.includes('--background')) {
+    try { require('fs').writeFileSync(path.join(app.getPath('userData'), OPEN_SIGNAL), String(Date.now())); } catch {}
+  }
   app.quit();
   process.exit(0);
 }
@@ -97,8 +104,17 @@ function createSplash() {
     backgroundColor: '#000000', skipTaskbar: false, title: 'SysPulse', icon: ICON,
     webPreferences: { preload: PRELOAD },
   });
+  pinDetails(splash);
   splash.loadFile(path.join(UI, 'splash.html'));
   splash.once('ready-to-show', () => splash.show());
+}
+
+// Pinned to the taskbar: Windows would pin electron.exe with Electron's icon (when SysPulse runs from the source).
+// These tell it what to pin instead: the SysPulse icon and name, and how to start SysPulse again.
+function pinDetails(win) {
+  if (process.platform !== 'win32' || !win) return;
+  const relaunchCommand = app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${app.getAppPath()}"`;
+  try { win.setAppDetails({ appId: 'SysPulse', appIconPath: ICON, appIconIndex: 0, relaunchCommand, relaunchDisplayName: 'SysPulse' }); } catch {}
 }
 
 function createMain(show) {
@@ -111,6 +127,15 @@ function createMain(show) {
     titleBarOverlay: { color: '#000000', symbolColor: '#c3c2b7', height: 38 },
     webPreferences: { preload: PRELOAD },
   });
+  pinDetails(mainWin);
+  if (process.argv.includes('--front')) {
+    mainWin.once('show', () => {
+      if (!mainWin || mainWin.isDestroyed()) return;
+      mainWin.setAlwaysOnTop(true);
+      mainWin.focus();
+      setTimeout(() => { if (mainWin && !mainWin.isDestroyed()) mainWin.setAlwaysOnTop(false); }, 500);
+    });
+  }
   mainWin.loadFile(path.join(UI, 'index.html'));
   // Closing the window = background mode: the window is destroyed (frees its memory),
   // the sensors and the overlay keep running, and SysPulse stays in the tray next to the clock.
@@ -132,6 +157,30 @@ function openMain() {
     mainWin.show();
     mainWin.focus();
   } else createMain(true);
+}
+
+// Opened from outside (taskbar, desktop icon, a second start): bring the window to the front
+// (Windows doesn't always let a program that runs in the background put itself in front — briefly 'on top' does)
+function openMainFront() {
+  openMain();
+  if (!mainWin || mainWin.isDestroyed()) return;
+  mainWin.setAlwaysOnTop(true);
+  mainWin.focus();
+  setTimeout(() => { if (mainWin && !mainWin.isDestroyed()) mainWin.setAlwaysOnTop(false); }, 500);
+}
+// The note another start leaves in the data folder (see OPEN_SIGNAL at the top)
+function watchOpenSignal() {
+  const fs = require('fs');
+  const file = path.join(store.dir, OPEN_SIGNAL);
+  try { fs.unlinkSync(file); } catch {}
+  let busy = false;
+  try {
+    fs.watch(store.dir, (_ev, name) => {
+      if (name !== OPEN_SIGNAL || busy || !fs.existsSync(file)) return;
+      busy = true;
+      setTimeout(() => { try { fs.unlinkSync(file); } catch {} openMainFront(); busy = false; }, 150);
+    });
+  } catch {}
 }
 
 function quitApp() {
@@ -608,6 +657,7 @@ function setupIpc() {
     if (opts.app && appDirIsOurs()) {
       lines.push(`Remove-Folder ${q(appDir())}`);
       lines.push(`schtasks.exe /Delete /TN ${TASK} /F | Out-Null`); // "Start with Windows", if you had turned it on
+      lines.push(`schtasks.exe /Delete /TN '${OPEN_TASK}' /F | Out-Null`); // "Ask for administrator rights only once"
     }
     if (opts.pawnio) {
       // PawnIO's own uninstaller (it may ask you to confirm)
@@ -633,7 +683,7 @@ function setupIpc() {
     const lnk = path.join(app.getPath('desktop'), 'SysPulse.lnk');
     const psExe = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const args = app.isPackaged
-      ? `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}' -Verb RunAs"`
+      ? `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}'"`
       : `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${path.join(app.getAppPath(), 'helpers', 'start.ps1')}"`;
     const ok = shell.writeShortcutLink(lnk, 'create', {
       target: psExe, args, icon: ICON, iconIndex: 0, description: 'SysPulse — PC monitor and in-game overlay', cwd: path.dirname(process.execPath),
@@ -655,6 +705,13 @@ function setupIpc() {
     const r = on ? await autostartCreate() : await autostartDelete();
     if (r.ok) store.setSettings({ autostart: !!on });
     return { ...r, ...(await autostartGet()) };
+  });
+  // ---- Ask for administrator rights only once (Setup switch, OFF unless you turn it on)
+  ipcMain.handle('adminonce:get', () => adminOnceGet());
+  ipcMain.handle('adminonce:set', async (_e, on) => {
+    const r = on ? await adminOnceCreate() : await adminOnceDelete();
+    if (r.ok) store.setSettings({ adminOnce: !!on });
+    return { ...r, ...(await adminOnceGet()) };
   });
   // ---- New version on GitHub? (Setup → "Check for new versions"; on by default, a check now and then)
   ipcMain.handle('update:get', () => updateInfo);
@@ -694,18 +751,21 @@ async function autostartGet() {
   return { enabled: true, here: r.out.toLowerCase().includes(cmd) };
 }
 async function autostartCreate() {
+  return createTask(TASK, autostartTarget(), 'Starts SysPulse in the background when you sign in. Turn it off in SysPulse: Setup, Start with Windows.', true);
+}
+// A task that starts SysPulse as administrator: at sign-in (Start with Windows), or only when asked (Ask only once)
+async function createTask(name, t, description, atLogon) {
   const fs = require('fs');
-  const t = autostartTarget();
   const x = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const user = `${process.env.USERDOMAIN || ''}${process.env.USERDOMAIN ? '\\' : ''}${process.env.USERNAME || ''}`;
   // only for YOUR sign-in; also on battery (laptops); never stopped after a time limit; normal priority
   const xml = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Starts SysPulse in the background when you sign in. Turn it off in SysPulse: Setup, Start with Windows.</Description></RegistrationInfo>
-  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${x(user)}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>
+  <RegistrationInfo><Description>${x(description)}</Description></RegistrationInfo>
+  ${atLogon ? `<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${x(user)}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>` : ''}
   <Principals><Principal id="Author"><UserId>${x(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>${atLogon ? 'IgnoreNew' : 'Parallel'}</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
@@ -718,7 +778,7 @@ async function autostartCreate() {
 </Task>`;
   const file = path.join(app.getPath('temp'), `syspulse-task-${Date.now()}.xml`);
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml.replace(/\n/g, '\r\n'), 'utf16le')]));
-  const r = await schtasks(['/Create', '/TN', TASK, '/XML', file, '/F']);
+  const r = await schtasks(['/Create', '/TN', name, '/XML', file, '/F']);
   try { fs.rmSync(file, { force: true }); } catch {}
   if (r.code === 0) return { ok: true };
   return { ok: false, needsAdmin: /access is denied|denied|0x80070005/i.test(r.out), error: r.out.trim().slice(0, 300) };
@@ -728,6 +788,32 @@ async function autostartDelete() {
   if (r.code === 0) return { ok: true };
   const gone = (await autostartGet()).enabled === false;
   return gone ? { ok: true } : { ok: false, needsAdmin: /denied|0x80070005/i.test(r.out), error: r.out.trim().slice(0, 300) };
+}
+
+// ---------- Ask for administrator rights only once (Setup switch, OFF unless you turn it on)
+// Windows asks "Do you want to allow…?" every time SysPulse opens. With this on, a Windows task (made once,
+// while SysPulse already has the rights) starts it as administrator without asking — the same way
+// "Start with Windows" does. The taskbar / desktop icons start SysPulse normally; it then runs this task.
+const OPEN_TASK = 'SysPulse Open';
+function openTaskTarget() {
+  return app.isPackaged
+    ? { cmd: process.execPath, args: '--elevated --front' }
+    : { cmd: process.execPath, args: `"${app.getAppPath()}" --elevated --front` };
+}
+async function adminOnceGet() {
+  const r = await schtasks(['/Query', '/TN', OPEN_TASK, '/XML']);
+  if (r.code !== 0) return { enabled: false };
+  // does it start THIS copy of SysPulse? (you may have moved the folder)
+  const xml = r.out.toLowerCase();
+  const esc = (v) => v.replace(/&/g, '&amp;').toLowerCase();
+  const here = xml.includes(esc(process.execPath)) && (app.isPackaged || xml.includes(esc(app.getAppPath())));
+  return { enabled: true, here };
+}
+const adminOnceCreate = () => createTask(OPEN_TASK, openTaskTarget(), 'Opens SysPulse as administrator without asking every time. Turn it off in SysPulse: Setup, Ask for administrator rights only once.', false);
+async function adminOnceDelete() {
+  const r = await schtasks(['/Delete', '/TN', OPEN_TASK, '/F']);
+  if (r.code === 0 || (await adminOnceGet()).enabled === false) return { ok: true };
+  return { ok: false, needsAdmin: /denied|0x80070005/i.test(r.out), error: r.out.trim().slice(0, 300) };
 }
 
 function restartAsAdmin() {
@@ -759,8 +845,15 @@ function isAdmin() {
   const ok = (cmd, args) => { try { return spawnSync(cmd, args, { windowsHide: true, timeout: 4000 }).status === 0; } catch { return false; } };
   return ok('fltmc.exe', []) || ok('net.exe', ['session']);
 }
-function elevateAtStart() {
-  if (process.env.SYSPULSE_SHOT || process.argv.includes('--elevated') || isAdmin()) return Promise.resolve(false);
+async function elevateAtStart() {
+  if (process.env.SYSPULSE_SHOT || process.argv.includes('--elevated') || isAdmin()) return false;
+  // "Ask only once" is on: start through the task (no question) and close this one
+  const t = await adminOnceGet().catch(() => ({ enabled: false }));
+  if (t.enabled && t.here) {
+    app.releaseSingleInstanceLock(); // (so the copy the task starts can take over)
+    if ((await schtasks(['/Run', '/TN', OPEN_TASK])).code === 0) { app.quit(); return true; }
+    app.requestSingleInstanceLock(); // the task didn't start: ask Windows as before
+  }
   const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
   const args = [...(app.isPackaged ? [] : [`"${app.getAppPath()}"`]), '--elevated', ...(process.argv.includes('--background') ? ['--background'] : [])];
   app.releaseSingleInstanceLock(); // (so the new copy can start)
@@ -781,6 +874,7 @@ app.whenReady().then(async () => {
   recorder = new Recorder(store);
   curves = new FanCurves(store.dir);
   setupIpc();
+  watchOpenSignal();
   if (updateHere()) updateDone = require('./updates').afterStart(resDir());
   setTimeout(fixOldSessions, 3000); // (once: older sessions get the smarter bottleneck too)
   setTimeout(() => checkUpdates(), 20000);
@@ -789,6 +883,9 @@ app.whenReady().then(async () => {
   // (only if YOU turned it on — it is never created otherwise)
   if (store.settings.autostart === true && !process.env.SYSPULSE_SHOT) {
     autostartGet().then((a) => { if (a.enabled && !a.here) autostartCreate(); }).catch(() => {});
+  }
+  if (store.settings.adminOnce === true && !process.env.SYSPULSE_SHOT) {
+    adminOnceGet().then((a) => { if (a.enabled && !a.here) adminOnceCreate(); }).catch(() => {});
   }
 
   createTray();
@@ -873,7 +970,7 @@ app.on('will-quit', () => {
   fps.stop();
 });
 
-app.on('second-instance', openMain);
+app.on('second-instance', (_e, argv) => { if (!argv.includes('--background')) openMainFront(); });
 // Don't quit when the main window closes — the overlay and the tray keep running
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => {

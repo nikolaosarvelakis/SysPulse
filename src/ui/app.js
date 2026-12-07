@@ -38,6 +38,7 @@
     laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 18.5h19"/>',
     book: '<path d="M12 7c-1.5-1.3-4-2-7.5-2v13c3.5 0 6 .7 7.5 2 1.5-1.3 4-2 7.5-2V5c-3.5 0-6 .7-7.5 2zM12 7v13"/>',
     game: '<path d="M7 8h10a4 4 0 0 1 4 4.5l-.6 3.6a2.3 2.3 0 0 1-4 1.1L14.8 15H9.2l-1.6 2.2a2.3 2.3 0 0 1-4-1.1L3 12.5A4 4 0 0 1 7 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="15.5" cy="11.5" r=".6" fill="currentColor"/><circle cx="17.3" cy="13.3" r=".6" fill="currentColor"/>',
+    warn: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".7" fill="currentColor"/>',
     bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.1V16h5.2v-.1c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
     update: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v5l3 2"/>',
   };
@@ -1582,6 +1583,7 @@
       <div class="page-head"><div><h1>In-game overlay</h1><p>${PANEL ? `Quick settings — press <span class="kbd">${esc(hk().panel || 'Esc')}</span> or Esc to close` : 'Small boxes on top of your game, like the NVIDIA overlay. Mouse clicks go through them to the game.'}</p></div>
         <div class="grow"></div><label class="switch" title="Show overlay (${esc(hk().overlay)})"><input type="checkbox" id="ovVis" ${o.visible ? 'checked' : ''}><span></span></label><span style="font-weight:600">Show overlay</span>
         ${PANEL ? '<button class="btn panel-close" id="panelClose" title="Close (Esc)">✕</button>' : ''}</div>
+      <div class="banner fs-warn">${lineIc('warn')}<div><b>Doesn't show in Exclusive fullscreen.</b> Set your game to <b>Borderless</b> or <b>Windowed fullscreen</b> in its video settings.${PANEL ? '' : ' <button class="linkish fs-more" id="fsMore">Why, and what else to check ›</button>'}</div></div>
       <div class="card">
         <div class="ov-steps">
           <div><div class="ov-step"><b>1</b> Choose the corner</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -1603,13 +1605,14 @@
         <div class="field hk-row"><div><div class="fl">Show / hide overlay</div><div class="fd">Click the button, then press the keys you want. <span id="hkSt-overlay"></span></div></div><button class="btn hk-btn" data-hk="overlay">${esc(hk().overlay)}</button></div>
         <div class="field hk-row"><div><div class="fl">Overlay settings in the game</div><div class="fd">Opens these overlay settings in a small window on top of the game. <span id="hkSt-panel"></span></div></div><button class="btn hk-btn" data-hk="panel">${esc(hk().panel || 'Off')}</button></div>
       </div>
-      <div class="banner fs-tip"><div><b>Fullscreen games:</b> the overlay shows on top of games in <b>Borderless</b>, <b>Windowed</b>, and in most modern <b>Fullscreen</b> games (Windows 11 runs them like borderless).
+      <div class="banner fs-tip" id="fsTip"><div><b>Fullscreen games:</b> the overlay shows on top of games in <b>Borderless</b>, <b>Windowed</b>, and in most modern <b>Fullscreen</b> games (Windows 11 runs them like borderless).
         It can't show in old-style <b>Exclusive fullscreen</b> — there Windows hides every window, also the NVIDIA one would need to be built into the game. If you don't see it in a game:
         <br>1. In the game's video settings choose <b>Borderless</b> / <b>Windowed fullscreen</b>.
-        <br>2. Keep Windows' <b>Optimizations for windowed games</b> on (Settings → System → Display → Graphics). On your PC it is on.
+        <br>2. Keep Windows' <b>Optimizations for windowed games</b> on (Settings → System → Display → Graphics).
         <br>3. Don't tick <b>Disable fullscreen optimizations</b> in the game's .exe → Properties → Compatibility.
         <br>The record shortcut and its beep work in every mode, even when the overlay is hidden.</div></div>`;
 
+    if ($('#fsMore')) $('#fsMore').onclick = () => $('#fsTip')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     const save = (patch) => cp.setSettings({ overlay: patch }).then((s) => (state.settings = s));
     // Screen picker: "Main screen" + one button per screen (numbered left to right, like Windows)
     const drawDisplays = async () => {
@@ -2878,6 +2881,8 @@
         <div class="field"><div><div class="fl">Recording sound</div><div class="fd">A beep when a recording starts (1 beep) and stops (2 beeps) — handy inside a game, where you may not see the overlay</div></div><label class="switch"><input type="checkbox" id="recSnd" ${state.settings.recSound !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Keep running when I close the window</div><div class="fd">SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the fan icon there to open it again.</div></div><label class="switch"><input type="checkbox" id="tray" ${state.settings.closeToTray !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Start with Windows</div><div class="fd" id="autoFd">When you sign in to Windows, SysPulse starts by itself in the background (overlay + the icon next to the clock, no window). Off unless you turn it on.</div></div><label class="switch"><input type="checkbox" id="autoStart" ${state.settings.autostart === true ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Ask for administrator rights only once</div><div class="fd" id="admFd">Windows asks "Do you want to allow…?" every time SysPulse opens. Turn this on and SysPulse opens with administrator rights without asking — from the taskbar, the desktop icon or SysPulse.exe. Off unless you turn it on.
+          <br><b>Only on your own PC:</b> a program that can change files in the SysPulse folder could then also start as administrator.</div></div><label class="switch"><input type="checkbox" id="adminOnce" ${state.settings.adminOnce === true ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Sessions per game</div><div class="fd">Sessions → By game: how many of each game's latest sessions you see. Older ones: scroll the list.</div></div>
           <div class="seg" id="perGame">${[3, 4, 5].map((n) => `<button data-v="${n}" class="${(state.settings.sessionsPerGame || 3) === n ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="field"><div><div class="fl">Desktop shortcut</div><div class="fd">Puts a SysPulse icon on your desktop that opens the app as administrator</div></div><button class="btn" id="mkShortcut">Create desktop shortcut</button></div>
@@ -2948,6 +2953,23 @@
       if (a.enabled && a.here === false) $('#autoFd').innerHTML += '<br><b>It starts a SysPulse from another folder</b> — turn it off and on again to use this one.';
     };
     if (cp.autostartGet) cp.autostartGet().then(autoNote).catch(() => {});
+    // Ask for administrator rights only once: the switch shows whether Windows really has the task
+    const admBox = $('#adminOnce');
+    const admNote = (a) => {
+      admBox.checked = !!a.enabled;
+      if (a.enabled && a.here === false) $('#admFd').innerHTML += '<br><b>It opens a SysPulse from another folder</b> — turn it off and on again to use this one.';
+    };
+    if (cp.adminOnceGet) cp.adminOnceGet().then(admNote).catch(() => {});
+    admBox.onchange = async () => {
+      const on = admBox.checked;
+      admBox.disabled = true;
+      const r = await cp.adminOnceSet(on).catch(() => ({ ok: false }));
+      admBox.disabled = false;
+      admNote(r);
+      state.settings.adminOnce = !!r.enabled;
+      if (r.ok) toast(on ? 'Done — from now on SysPulse opens as administrator without asking' : 'Windows will ask for administrator rights again every time SysPulse opens', 5000);
+      else toast(r.needsAdmin ? 'Needs administrator: open SysPulse and press Yes when Windows asks, then turn this on' : 'Windows did not allow it — try again', 6000);
+    };
     autoBox.onchange = async () => {
       const on = autoBox.checked;
       autoBox.disabled = true;

@@ -2,6 +2,12 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-07 — Administrator rights only once, taskbar fixes (v0.1.4)
+
+- **Ask for administrator rights only once** (Setup, off unless you turn it on): SysPulse then opens with administrator rights without Windows asking every time — from the taskbar, the desktop icon or SysPulse.exe.
+- **Pinned to the taskbar:** it now shows the SysPulse icon instead of Electron's, and clicking it while SysPulse runs in the background opens the window.
+- **Overlay:** a clear note at the top that it doesn't show in Exclusive fullscreen (use Borderless / Windowed fullscreen).
+
 ## 2026-12-07 — Update with one click (v0.1.3)
 
 - **Update now:** SysPulse can now update itself. In the "New version" window, press **Update now**: it downloads only what changed (about 0.5 MB instead of the whole 100 MB zip), checks it against GitHub's checksum, and restarts. Nothing to unzip or install, and your settings and sessions stay.

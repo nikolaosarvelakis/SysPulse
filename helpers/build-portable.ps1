@@ -58,8 +58,8 @@ $min = [ordered]@{ name = $pkg.name; productName = $pkg.productName; version = $
 Write-Host 'Writing the start file and the read-me...'
 $bat = @'
 @echo off
-rem Opens SysPulse. Windows asks for administrator rights (needed for FPS, CPU temperature and fans).
-powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "try { Start-Process -FilePath '%~dp0SysPulse.exe' -Verb RunAs -ErrorAction Stop } catch { Start-Process -FilePath '%~dp0SysPulse.exe' }"
+rem Opens SysPulse. It asks Windows for administrator rights itself (needed for FPS, CPU temperature and fans).
+start "" "%~dp0SysPulse.exe"
 '@
 [IO.File]::WriteAllText((Join-Path $out 'Start SysPulse.bat'), $bat.Replace("`n", "`r`n"))
 $readme = @'

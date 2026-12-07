@@ -207,6 +207,8 @@
       { mode: 'charging', startT: t0 - 31 * 3600e3, endT: t0 - 30 * 3600e3, from: 40, to: 96 },
     ],
     autostartGet: async () => ({ enabled: !!settings.autostart, here: true }),
+    adminOnceGet: async () => ({ enabled: settings.adminOnce === true, here: true }),
+    adminOnceSet: async (on) => { settings.adminOnce = on; return { ok: true, enabled: on, here: true }; },
     autostartSet: async (on) => { settings.autostart = on; return { ok: true, enabled: on, here: true }; },
     uninstallInfo: async () => ({ packaged: false, appDir: null, devDir: 'C:\\Users\\you\\pc-monitor', dataDir: 'C:\\Users\\you\\AppData\\Roaming\\SysPulse', shortcut: true, pawnio: true }),
     uninstall: async (o) => { console.log('MOCK uninstall', JSON.stringify(o)); return true; },

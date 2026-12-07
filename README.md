@@ -87,7 +87,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 ## Good to know
 
 - Windows 10 / 11, 64-bit.
-- SysPulse asks for **administrator rights** when it starts: FPS, CPU temperature, fans and drives need them.
+- SysPulse asks for **administrator rights** when it starts: FPS, CPU temperature, fans and drives need them. To be asked only once, turn on **Setup → Ask for administrator rights only once**.
 - CPU temperature and motherboard fans also need the free **[PawnIO](https://pawnio.eu)** driver — the Setup page shows how.
 - The app isn't code-signed, so Windows may warn the first time: **More info → Run anyway**.
 - Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`.

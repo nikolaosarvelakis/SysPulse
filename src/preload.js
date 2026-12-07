@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('cp', {
   batteryLog: () => ipcRenderer.invoke('battery:log'),
   batteryHistory: () => ipcRenderer.invoke('battery:history'),
   autostartSet: (on) => ipcRenderer.invoke('autostart:set', on),
+  adminOnceGet: () => ipcRenderer.invoke('adminonce:get'),
+  adminOnceSet: (on) => ipcRenderer.invoke('adminonce:set', on),
   uninstallInfo: () => ipcRenderer.invoke('uninstall:info'),
   uninstall: (opts) => ipcRenderer.invoke('uninstall:run', opts),
 });
