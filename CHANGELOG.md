@@ -2,6 +2,11 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-07 — On GitHub
+
+- Published on GitHub, with the portable zip as release **v0.1.0**.
+- README with a short description and a screenshot of every page.
+
 ## 2026-12-03 — The Bottleneck page
 
 - New **Bottleneck** page: balance between processor and graphics card at 1080p, 1440p and 4K, measured against your target (your screen's Hz, or the game's FPS limit).
