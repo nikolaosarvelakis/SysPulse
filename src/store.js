@@ -1,0 +1,226 @@
+// Saves settings and recorded sessions as JSON files in the app's data folder.
+const fs = require('fs');
+const path = require('path');
+const { keySettings, friendlyName } = require('./gamesettings');
+
+// The game of a session and its 5 key settings: worked out from the game's settings file (auto),
+// and anything you set yourself in the session wins (s.tags)
+function gameInfo(s) {
+  const g = s.games?.[s.summary?.game];
+  const auto = g ? keySettings(g.changed && g.end ? g.end : g.items) : {};
+  const own = s.tags || {};
+  const tags = { ...auto };
+  for (const k of Object.keys(own)) if (own[k] != null && own[k] !== '' && !(Array.isArray(own[k]) && !own[k].length)) tags[k] = own[k];
+  return { game: g?.game || friendlyName(s.summary?.game), autoTags: auto, tags };
+}
+const SAFE = /^[\w.-]+$/;
+
+class Store {
+  constructor(dir) {
+    this.dir = dir;
+    this.sessionsDir = path.join(dir, 'sessions');
+    fs.mkdirSync(this.sessionsDir, { recursive: true });
+    this.settingsFile = path.join(dir, 'settings.json');
+    const saved = this._read(this.settingsFile, {});
+    this.settings = {
+      splash: true,
+      fanNames: {}, // header key -> your own name
+      caseFans: {}, // header key -> { front, top, rear, bottom } = how many fans of that header sit there
+      ...saved,
+      overlay: {
+        visible: true,
+        position: 'top-right',
+        opacity: 0.8,
+        scale: 1,
+        ...(saved.overlay || {}),
+      },
+    };
+    const o = this.settings.overlay;
+    // Overlay grid: each item sits in a cell (c = column 0-3, r = row 0-3) of a 4x4 grid in the chosen corner
+    if (!Array.isArray(o.items)) {
+      o.items = [
+        { id: 'fps', c: 3, r: 0 }, { id: 'cpuTemp', c: 2, r: 0 }, { id: 'gpuTemp', c: 3, r: 1 },
+        { id: 'cpuLoad', c: 1, r: 0 }, { id: 'gpuLoad', c: 2, r: 1 }, { id: 'rec', c: 3, r: 2 },
+      ];
+      if (o.position && o.position.startsWith('top-left')) o.items.forEach((it) => (it.c = 3 - it.c));
+    }
+    if (!['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(o.position)) o.position = 'top-right';
+    if (o.opacity < 0.2) { o.noBg = true; o.opacity = 0.8; } // old "slider at 0" = no background
+    // The clock item was removed. The session timer (REC) is always on the overlay; it only shows while recording.
+    o.items = o.items.filter((x) => x.id !== 'clock' && x.id !== 'pump'); // removed items
+    if (!o.items.some((x) => x.id === 'rec')) {
+      const right = o.position.endsWith('right');
+      search: for (let r = 0; r < 4; r++)
+        for (let i = 0; i < 4; i++) {
+          const c = right ? 3 - i : i;
+          if (!o.items.some((x) => x.c === c && x.r === r)) {
+            o.items.push({ id: 'rec', c, r });
+            break search;
+          }
+        }
+    }
+    // Keyboard shortcuts. The first version used Alt+Shift+R / Alt+Shift+O, but Alt+Shift also switches the
+    // keyboard language in Windows (e.g. English / Greek), so those often didn't work.
+    if (!this.settings.hotkeys) this.settings.hotkeys = { record: 'Ctrl+Alt+R', overlay: 'Ctrl+Alt+O' };
+    // When a temperature counts as Warm (yellow) or Hot (red). You can change these in Setup.
+    if (!this.settings.tempLimits) this.settings.tempLimits = { cpu: { warm: 80, hot: 90 }, gpu: { warm: 80, hot: 88 } };
+    if (!('panel' in this.settings.hotkeys)) this.settings.hotkeys.panel = 'Ctrl+Alt+P'; // quick overlay settings over the game
+    if (!this.settings.caseDir) this.settings.caseDir = { front: 'intake', top: 'exhaust', rear: 'exhaust', bottom: 'intake' };
+    delete o.show;
+  }
+
+  _read(file, fallback) {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      return fallback;
+    }
+  }
+
+  setSettings(patch) {
+    const merge = (a, b) => {
+      for (const k in b) {
+        if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) a[k] = merge({ ...(a[k] || {}) }, b[k]);
+        else a[k] = b[k];
+      }
+      return a;
+    };
+    this.settings = merge({ ...this.settings }, patch);
+    fs.writeFileSync(this.settingsFile, JSON.stringify(this.settings, null, 2));
+    return this.settings;
+  }
+
+  saveSession(session) {
+    const file = path.join(this.sessionsDir, session.id + '.json');
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(session));
+    fs.renameSync(tmp, file);
+  }
+
+  listSessions() {
+    const out = [];
+    for (const f of fs.readdirSync(this.sessionsDir)) {
+      if (!f.endsWith('.json')) continue;
+      const file = path.join(this.sessionsDir, f);
+      const s = this._read(file, null);
+      if (!s) continue;
+      const gi = gameInfo(s);
+      out.push({ id: s.id, name: s.name, startedAt: s.startedAt, endedAt: s.endedAt, summary: s.summary, live: !!s.live, size: this._size(file) + this._shotsSize(s.id),
+        game: gi.game, tags: gi.tags, shots: (s.shots || []).length });
+    }
+    return out.sort((a, b) => b.startedAt - a.startedAt);
+  }
+
+  // How much disk space a file takes (bytes)
+  _size(file) {
+    try {
+      return fs.statSync(file).size;
+    } catch {
+      return 0;
+    }
+  }
+
+  getSession(id) {
+    if (!/^[\w-]+$/.test(id)) return null;
+    const file = path.join(this.sessionsDir, id + '.json');
+    const s = this._read(file, null);
+    if (s) {
+      s.size = this._size(file) + this._shotsSize(id);
+      // sessions recorded before: STAR WARS Battlefront I / II have no "Undergrowth" setting in their menus — don't show it
+      for (const g of Object.values(s.games || {})) {
+        if (!/battlefront/i.test(g.game || '')) continue;
+        for (const k of ['items', 'end']) if (Array.isArray(g[k])) g[k] = g[k].filter((x) => x.k !== 'Undergrowth');
+      }
+      Object.assign(s, { gameName: gameInfo(s).game, autoTags: gameInfo(s).autoTags });
+    }
+    return s;
+  }
+
+  deleteSession(id) {
+    if (!/^[\w-]+$/.test(id)) return false;
+    try { fs.rmSync(this._shotsDir(id), { recursive: true, force: true }); } catch {}
+    try {
+      fs.unlinkSync(path.join(this.sessionsDir, id + '.json'));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ---- The graphics settings of the game's PREVIOUS session (newest first, skipping `exceptId`).
+  //      Used to show what changed since then (e.g. a setting the game only saves after a restart).
+  lastGameSettings(app, exceptId) {
+    let files = [];
+    try { files = fs.readdirSync(this.sessionsDir).filter((f) => f.endsWith('.json')).sort().reverse(); } catch { return null; }
+    for (const f of files) {
+      if (f === exceptId + '.json') continue;
+      const s = this._read(path.join(this.sessionsDir, f), null);
+      const g = s?.games?.[app];
+      if (g && (g.items?.length || g.raw?.length)) {
+        return { id: s.id, name: s.name, startedAt: s.startedAt, items: g.changed && g.end ? g.end : g.items, raw: g.changed && g.rawEnd ? g.rawEnd : g.raw || [] };
+      }
+    }
+    return null;
+  }
+
+  // ---- your own key settings of a session (quality, upscaling, ray tracing, frame generation, resolution)
+  setTags(id, tags) {
+    const s = this.getSession(id);
+    if (!s) return null;
+    delete s.gameName; delete s.autoTags; delete s.size;
+    s.tags = { ...(s.tags || {}), ...tags };
+    for (const k of Object.keys(s.tags)) if (s.tags[k] == null) delete s.tags[k]; // null = back to automatic
+    this.saveSession(s);
+    return gameInfo(s).tags;
+  }
+
+  // ---- screenshots you add to a session: copied into sessions\<id>\
+  _shotsDir(id) { return path.join(this.sessionsDir, id); }
+  _shotsSize(id) {
+    try { return fs.readdirSync(this._shotsDir(id)).reduce((a, f) => a + this._size(path.join(this._shotsDir(id), f)), 0); } catch { return 0; }
+  }
+  addShots(id, files) {
+    const s = this.getSession(id);
+    if (!s || !/^[\w-]+$/.test(id)) return [];
+    delete s.gameName; delete s.autoTags; delete s.size;
+    const dir = this._shotsDir(id);
+    fs.mkdirSync(dir, { recursive: true });
+    s.shots = s.shots || [];
+    for (const f of files) {
+      const ext = path.extname(f).toLowerCase();
+      if (!['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'].includes(ext)) continue;
+      const name = `shot-${Date.now()}-${s.shots.length}${ext}`;
+      fs.copyFileSync(f, path.join(dir, name));
+      s.shots.push(name);
+    }
+    this.saveSession(s);
+    return s.shots;
+  }
+  shotData(id, name) {
+    if (!/^[\w-]+$/.test(id) || !SAFE.test(name)) return null;
+    try {
+      const ext = path.extname(name).slice(1).replace('jpg', 'jpeg');
+      return `data:image/${ext};base64,${fs.readFileSync(path.join(this._shotsDir(id), name)).toString('base64')}`;
+    } catch { return null; }
+  }
+  deleteShot(id, name) {
+    const s = this.getSession(id);
+    if (!s || !SAFE.test(name)) return [];
+    delete s.gameName; delete s.autoTags; delete s.size;
+    try { fs.unlinkSync(path.join(this._shotsDir(id), name)); } catch {}
+    s.shots = (s.shots || []).filter((x) => x !== name);
+    this.saveSession(s);
+    return s.shots;
+  }
+
+  renameSession(id, name) {
+    const s = this.getSession(id);
+    if (!s) return false;
+    delete s.gameName; delete s.autoTags; delete s.size;
+    s.name = String(name).slice(0, 80);
+    this.saveSession(s);
+    return true;
+  }
+}
+
+module.exports = { Store };

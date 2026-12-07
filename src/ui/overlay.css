@@ -1,0 +1,37 @@
+/* In-game overlay: a 4 x 4 grid, every item is its own small box */
+/* height 100%: the page must be as tall as the window, otherwise a bigger "Size" gets its last row cut off */
+/* only for the overlay window itself (this file is also used by the app's overlay editor) */
+html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+/* In the game, empty rows/columns take no space, so the boxes sit close together */
+.ov-grid {
+  --cw: 104px; --ch: 40px; --gap: 4px;
+  display: inline-grid; grid-template-columns: repeat(4, auto); grid-template-rows: repeat(4, auto); gap: var(--gap);
+  transform-origin: top left; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; color: #ffffff; /* same font as the app */
+}
+/* label and number sit next to each other, in the middle of the box */
+.ov-item {
+  display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 0 8px; min-width: 0;
+  border-radius: 8px; background: rgba(0, 0, 0, var(--op, 0.8));
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; align-content: center; flex-wrap: nowrap;
+  /* dark outline around the text: readable on any game */
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+.ov-item { align-items: center; height: 34px; }
+/* In the game: the grid is exactly as big as its content and never squeezed by the window
+   (the window then grows to fit it) */
+.ov-grid:not(.ov-editor) { position: absolute; width: max-content; grid-template-columns: repeat(4, max-content); grid-template-rows: repeat(4, max-content); }
+.ov-grid:not(.ov-editor) .ov-item { padding: 0 9px; min-width: max-content; }
+/* The editor in the app keeps fixed boxes, so there is always a place to drop an item */
+.ov-grid.ov-editor { grid-template-columns: repeat(4, var(--cw)); grid-template-rows: repeat(4, var(--ch)); gap: 5px; }
+.ov-grid.ov-editor .ov-item { height: auto; }
+.ov-k { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; color: #ececE7; }
+.ov-v { font-size: 18px; font-weight: 800; color: #ffffff; min-width: 2.2ch; } /* min width: boxes don't jump when 99 -> 100 */
+.ov-v small { font-size: 11px; font-weight: 700; color: #f2f2ee; margin-left: 2px; }
+.ov-item.big .ov-v { font-size: 22px; }
+.ov-item.warn .ov-v { color: #ffc23d; }
+.ov-item.hot .ov-v { color: #ff7b7b; }
+.ov-item.rec .ov-k { color: #ff7b7b; }
+.ov-item.rec .ov-k::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; margin-right: 5px; animation: ov-blink 1.2s infinite; }
+@keyframes ov-blink { 50% { opacity: 0.25; } }
+/* "No background": only the text, with a stronger outline so it stays readable */
+.ov-grid.nobg .ov-item { background: transparent; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }

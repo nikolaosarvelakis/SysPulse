@@ -1,0 +1,3198 @@
+// SysPulse — main window (sidebar pages, live charts, sessions)
+(function () {
+  const cp = window.cp;
+  const { make, setData, legend, colors, fmtDur, fmtClock } = window.Charts;
+  const S = colors.s;
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const f0 = (v) => (v == null ? '--' : Math.round(v));
+  const f1 = (v) => (v == null ? '--' : (Math.round(v * 10) / 10).toFixed(1));
+
+  const state = {
+    history: [],
+    status: null,
+    settings: null,
+    rec: { active: false },
+    page: 'dashboard',
+    range: 60, // live charts always show the last minute
+    sessionStep: 1, // session charts: seconds per point
+    sessionId: null,
+    sessionChart: 'temps',
+  };
+  let charts = [];
+  let pageAC = new AbortController();
+  const on = (el, type, fn) => el.addEventListener(type, fn, { signal: pageAC.signal });
+  let onTick = null; // function called on every new sample for the current page
+
+  // ---------------------------------------------------------------- helpers
+  // Line icons in the style of the menu (instead of emoji), in the theme's colour.
+  // lineIc(name) = the icon in a soft tinted square; lineIc(name, 'tip') = small, inside a line of text.
+  const LINE_IC = {
+    wave: '<path d="M7 11V6.5a1.5 1.5 0 0 1 3 0V10m0-.5V5a1.5 1.5 0 0 1 3 0v5m0-4a1.5 1.5 0 0 1 3 0v5m0-2.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L4.2 15a1.6 1.6 0 0 1 2.6-1.8L7 13.5"/><path d="M3 6.5c.3-1.4 1-2.5 2-3.3M19.5 3.5c1 .7 1.6 1.7 1.8 2.9"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    rec: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2" fill="currentColor"/>',
+    desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    chart: '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 18.5h19"/>',
+    book: '<path d="M12 7c-1.5-1.3-4-2-7.5-2v13c3.5 0 6 .7 7.5 2 1.5-1.3 4-2 7.5-2V5c-3.5 0-6 .7-7.5 2zM12 7v13"/>',
+    game: '<path d="M7 8h10a4 4 0 0 1 4 4.5l-.6 3.6a2.3 2.3 0 0 1-4 1.1L14.8 15H9.2l-1.6 2.2a2.3 2.3 0 0 1-4-1.1L3 12.5A4 4 0 0 1 7 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="15.5" cy="11.5" r=".6" fill="currentColor"/><circle cx="17.3" cy="13.3" r=".6" fill="currentColor"/>',
+    bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.1V16h5.2v-.1c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  };
+  const lineIc = (name, kind = '') => kind === 'tip'
+    ? `<svg class="lic-tip" viewBox="0 0 24 24" aria-hidden="true">${LINE_IC[name]}</svg>`
+    : `<span class="lic ${kind}"><svg viewBox="0 0 24 24" aria-hidden="true">${LINE_IC[name]}</svg></span>`;
+  // File size: 34 KB, 1.2 MB…
+  const fmtSize = (b) => (b == null ? '--' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+  // Your keyboard shortcuts (Overlay page)
+  const hk = () => state.settings?.hotkeys || { record: 'Ctrl+Alt+R', overlay: 'Ctrl+Alt+O', panel: 'Ctrl+Alt+P' };
+  // Opened as the small quick panel over a game (only the overlay settings)
+  const PANEL = new URLSearchParams(location.search).has('panel');
+  // CPU + GPU watts
+  const totalW = (r) => r.power?.total ?? (r.cpu.power == null && r.gpu.power == null ? null : (r.cpu.power || 0) + (r.gpu.power || 0));
+  // Whole PC = CPU + GPU (measured) + the rest (motherboard, RAM, drives, fans — estimated). Falls back to CPU + GPU.
+  const systemW = (r) => r.power?.system ?? totalW(r);
+  const powerSub = (s) => `≈ whole PC · CPU ${f0(s.cpu.power)} + GPU ${f0(s.gpu.power)} W measured${s.power?.rest != null ? ` + rest ≈ ${s.power.rest} W` : ''}`;
+
+  // Your limits (Setup → Temperature limits): below "warm" = OK, from "warm" = Warm, from "hot" = Hot
+  const TEMP_DEFAULTS = { cpu: { warm: 80, hot: 90 }, gpu: { warm: 80, hot: 88 } };
+  const limitsOf = (kind) => state.settings?.tempLimits?.[kind] || TEMP_DEFAULTS[kind];
+  function tempChip(t, kind = 'cpu') {
+    if (t == null) return '';
+    const L = limitsOf(kind);
+    if (t >= L.hot) return `<span class="status-chip critical" title="Hot — ${L.hot}°C or more">▲</span>`;
+    if (t >= L.warm) return `<span class="status-chip warning" title="Warm — ${L.warm}°C or more">●</span>`;
+    return `<span class="status-chip good" title="OK — under ${L.warm}°C">✓</span>`;
+  }
+  // Bottleneck colour = how much of the time the PROCESSOR held the FPS back (CPU-bound).
+  // GPU-bound is the normal, healthy case (you get everything the graphics card can give), and "Limit"
+  // (FPS cap / V-Sync) means nothing is maxed — both count as OK.
+  const BOUND_LIMITS = { warn: 10, bad: 30 }; // % of the time CPU-bound
+  function boundChip(cpuShare) {
+    if (cpuShare == null) return '';
+    if (cpuShare >= BOUND_LIMITS.bad) return `<span class="status-chip critical" title="The processor held back your FPS ${cpuShare}% of the time (${BOUND_LIMITS.bad}% or more)">▲</span>`;
+    if (cpuShare >= BOUND_LIMITS.warn) return `<span class="status-chip warning" title="The processor held back your FPS ${cpuShare}% of the time (${BOUND_LIMITS.warn}–${BOUND_LIMITS.bad}%)">●</span>`;
+    return `<span class="status-chip good" title="Almost no bottleneck — the processor held back your FPS under ${BOUND_LIMITS.warn}% of the time">✓</span>`;
+  }  function tile(label, value, unit, sub = '', extra = '', cls = '') {
+    return `<div class="tile ${cls}"><div class="l">${label}${extra}</div><div class="v">${value}${unit ? `<small>${unit}</small>` : ''}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+  }
+  function toast(msg, ms = 3200) {
+    const t = $('#toast');
+    t.innerHTML = msg;
+    t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => (t.hidden = true), ms);
+  }
+  function destroyCharts() {
+    charts.forEach((c) => c.destroy());
+    charts = [];
+  }
+  function last() {
+    return state.history[state.history.length - 1] || null;
+  }
+  function windowRows() {
+    const h = state.history;
+    if (!h.length) return [];
+    const from = h[h.length - 1].t - state.range * 1000;
+    return h.filter((r) => r.t >= from);
+  }
+  // Live charts always show the last minute (no choice needed)
+  const rangeSeg = () => '';
+  const bindRange = () => {};
+
+  // A live chart = chart + the functions that read its values from a sample
+  function liveChart(id, series, opts = {}) {
+    const el = $(`#${id}`);
+    if (!el) return;
+    const ch = make(el, { series, xMode: 'clock', ...opts });
+    const update = () => {
+      const rows = windowRows();
+      const end = rows.length ? rows[rows.length - 1].t : Date.now();
+      // While the app has just started, don't squeeze the first seconds into the right edge
+      ch.options.scales.x.min = Math.max(end - state.range * 1000, rows.length ? Math.min(rows[0].t, end - 60000) : 0);
+      ch.options.scales.x.max = end;
+      setData(ch, rows, (r) => r.t, series.map((s) => s.get));
+    };
+    update();
+    charts.push(ch);
+    return update;
+  }
+  function card(title, sub, chartId, series, tall = false) {
+    return `<div class="card"><h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}${legend(series)}<div class="chart ${tall ? 'tall' : ''}"><canvas id="${chartId}"></canvas></div></div>`;
+  }
+
+  // ---- Hide: any tile / chart on Dashboard and Temperatures can be hidden with its × button
+  const hiddenList = (page) => state.settings.hidden?.[page] || [];
+  // Returns the html with a hide button added, or '' if you hid it
+  function hx(page, id, html) {
+    if (hiddenList(page).includes(id)) return '';
+    // (in a table row the button goes inside the first cell)
+    const i = html.startsWith('<tr') ? html.indexOf('<td>') + 4 : html.indexOf('>') + 1;
+    // info boxes (tiles) can also be dragged onto another box to swap places
+    const drag = html.startsWith('<div class="tile') ? ' draggable="true" title="Drag onto another box to swap places"' : '';
+    return html.slice(0, i).replace(/^<(div|tr)/, `<$1 data-hid="${page}:${esc(id)}"${drag}`).replace('class="', 'class="hideable ') +
+      `<button class="hide-btn" data-hide-btn="${page}:${esc(id)}" title="Hide this">×</button>` + html.slice(i);
+  }
+  // Names for the "Show hidden" list
+  const HIDE_NAMES = {
+    fps: 'FPS', 'cpu-temp': 'CPU temperature', 'gpu-temp': 'GPU temperature', 'cpu-load': 'CPU usage', 'gpu-load': 'GPU usage', ram: 'RAM',
+    power: 'Power usage', 'c-temp': 'Temperatures chart', 'c-fps': 'FPS chart', 'c-usage': 'Usage chart', 'c-power': 'Power chart',
+    cpu: 'CPU', gpu: 'GPU core', 'gpu-hot': 'GPU hot spot', 'gpu-mem': 'GPU memory', 'c-temps': 'Temperature chart', 'c-board': 'Motherboard sensors',
+    'fps-now': 'FPS now', 'fps-low': '1% low', 'fps-ft': 'Frame time', 'fps-avg': 'Average FPS', 'c-fps-main': 'FPS chart', 'c-ft': 'Frame time chart',
+    'fan-board': 'Motherboard', 'fan-bios': 'BIOS version', 'fan-ctrl': 'Fan control', 'c-case': 'My PC (case drawing)', 'c-laptop': 'Laptop fans note',
+    'c-curve': 'Fan speed % by temperature', 'c-rpm': 'Live fan speed', 'c-fantable': 'Fans right now',
+    'u-cpu': 'CPU usage', 'u-gpu': 'GPU usage', 'u-ram': 'RAM used', 'u-vram': 'VRAM used', 'u-power': 'Power usage', 'u-cpupow': 'CPU power',
+    'u-gpupow': 'GPU power', 'c-use': 'Usage chart', 'c-pow': 'Power chart', 'c-clock': 'Clock speed chart',
+    's-bat': 'Power source', 'd-hot': 'Hottest drive', 'd-health': 'Lowest health', 'd-read': 'Reading now', 'd-write': 'Writing now', 'd-written': 'Written in total',
+    'c-drv-list': 'Your drives', 'c-drv-temp': 'Drive temperature', 'c-drv-io': 'Read & write speed',
+    'b-pct': 'Battery', 'b-src': 'Power source', 'b-rate': 'Charging / using', 'b-left': 'Time left', 'b-health': 'Battery health', 'b-cycles': 'Charge cycles',
+    'bn-now': 'Bottleneck now', 'bn-all': 'Bottleneck overall', 'bn-target': 'Your target', 'bn-cpu': 'Processor', 'bn-gpu': 'Graphics card',
+    'c-bn-res': 'Balance by resolution', 'c-bn-live': 'Bottleneck right now (chart)', 'c-bn-games': 'Your games', 'c-bn-up': 'What holds your PC back',
+    'b-period': 'Battery used / charged', 'c-bat-log': 'Recent charging & battery use', 'c-bat-hist': 'Battery charge (hours)', 'c-bat-pct': 'Battery charge chart', 'c-bat-rate': 'Charging / using chart',
+    's-fps': 'Average FPS', 's-low': '1% low', 's-cpu': 'CPU temp', 's-gpu': 'GPU temp', 's-use': 'Usage', 's-pow': 'Power', 's-vram': 'VRAM', 's-bound': 'Bottleneck',
+    'fps-bound': 'Bottleneck', 'fps-bound-all': 'Bottleneck overall',
+  };
+  const hideName = (id) => (id.startsWith('mb:') ? `Sensor: ${id.slice(3)}` : HIDE_NAMES[id] || id);
+  // "Show hidden (n)" opens a small list: bring back one box, or all of them
+  function hiddenBar(page) {
+    const list = hiddenList(page);
+    if (!list.length) return '';
+    return `<div class="unhide-wrap"><button class="btn" data-unhide-menu="${page}">Show hidden (${list.length}) ▾</button>
+      <div class="unhide-pop" hidden>${list.map((id) => `<button class="unhide-item" data-unhide-one="${page}:${esc(id)}"><span>${esc(hideName(id))}</span><b>Show</b></button>`).join('')}
+        <button class="unhide-item all" data-unhide="${page}"><span>Show all</span></button></div></div>`;
+  }
+  // ---- Charts area: charts can be moved (drag the ⠿ handle onto another chart), made half / full width (⇔)
+  //      and low / medium / tall (↕). Saved per page in settings.chartOrder and settings.chartLayout.
+  // items = [[id, cardHtml, { w: 'half'|'full', h: 's'|'m'|'l', fixedHeight }]]
+  const H_NAMES = { s: 'Low', m: 'Medium', l: 'Tall', xl: 'Extra tall' };
+  // opts.noResize: only move (⠿) and hide (×) — no width / height buttons, and the cards keep their own size
+  function chartsArea(page, items, opts = {}) {
+    const order = state.settings.chartOrder?.[page] || [];
+    const pos = (id) => (order.indexOf(id) < 0 ? 1000 + items.findIndex((x) => x[0] === id) : order.indexOf(id));
+    const html = [...items].sort((a, b) => pos(a[0]) - pos(b[0])).map(([id, cardHtml, def]) => {
+      const out = hx(page, id, cardHtml);
+      if (!out) return ''; // hidden
+      const lay = opts.noResize ? { ...def } : { ...def, ...(state.settings.chartLayout?.[page]?.[id] || {}) };
+      const tools = `<div class="card-tools">
+        <button class="ct-btn drag-handle" draggable="true" data-drag-card="${page}:${esc(id)}" title="Drag onto another card to swap places">⠿</button>
+        ${opts.noResize ? '' : `<button class="ct-btn" data-cw="${page}:${esc(id)}" title="${lay.w === 'full' ? 'Make it half width' : 'Make it full width'}">⇔</button>`}
+        ${def.fixedHeight || opts.noResize ? '' : `<button class="ct-btn" data-ch="${page}:${esc(id)}" title="Height: ${H_NAMES[lay.h]} — click to change">↕</button>`}</div>`;
+      const i = out.indexOf('>') + 1;
+      return out.slice(0, i).replace('class="', `data-cid="${esc(id)}" class="w-${lay.w} ${def.fixedHeight ? '' : 'h-' + lay.h} `) + tools + out.slice(i);
+    });
+    return `<div class="charts" id="charts" data-page="${page}">${html.join('')}</div>`;
+  }
+  function setChartLayout(key, change) {
+    const [page, ...rest] = key.split(':');
+    const id = rest.join(':');
+    const card = $(`#charts [data-cid="${CSS.escape(id)}"]`);
+    const now = { w: card?.classList.contains('w-full') ? 'full' : 'half', h: card?.classList.contains('h-s') ? 's' : card?.classList.contains('h-l') ? 'l' : card?.classList.contains('h-xl') ? 'xl' : 'm' };
+    const nu = change(now);
+    const all = { ...(state.settings.chartLayout || {}) };
+    all[page] = { ...(all[page] || {}), [id]: nu };
+    return cp.setSettings({ chartLayout: all }).then((s) => { state.settings = s; render(); });
+  }
+
+  // Puts the boxes in your saved order (boxes the app doesn't know yet go to the end)
+  function ordered(page, items) {
+    const order = state.settings.tileOrder?.[page] || [];
+    const pos = (id) => (order.indexOf(id) < 0 ? 1000 + items.findIndex((x) => x[0] === id) : order.indexOf(id));
+    return [...items].sort((a, b) => pos(a[0]) - pos(b[0])).map((x) => x[1]).join('');
+  }
+  function setHidden(page, list) {
+    return cp.setSettings({ hidden: { ...(state.settings.hidden || {}), [page]: list } }).then((s) => {
+      state.settings = s;
+      render();
+    });
+  }
+
+  function setupBanner() {
+    const st = state.status;
+    if (!st) return '';
+    const missing = [];
+    if (!st.admin) missing.push('FPS (needs administrator)');
+    if (!st.cpuTemp) missing.push('CPU temperature');
+    // (a laptop, or a board whose chip reports no fans, is not "missing" anything you can fix)
+    if (!st.boardFans && !isLaptop() && !(st.admin && st.cpuTemp)) missing.push('motherboard fans');
+    if (!missing.length) return '';
+    return `<div class="banner"><div><b>Some sensors are not available yet:</b> ${missing.join(', ')}.<br>Open Setup to see how to turn them on.</div><button class="btn" data-go="setup">Open Setup</button></div>`;
+  }
+
+  // Fans that have been seen spinning (or have a duty value) in the live history
+  function liveFans() {
+    const map = new Map();
+    for (const r of state.history) {
+      for (const f of [...r.board.fans.map((x) => ({ ...x, src: 'board' })), ...r.gpu.fans.map((x) => ({ ...x, src: 'gpu' }))]) {
+        let m = map.get(f.key);
+        if (!m) map.set(f.key, (m = { key: f.key, raw: f.name, src: f.src, maxRpm: 0, minRpm: Infinity, any: false }));
+        m.maxRpm = Math.max(m.maxRpm, f.rpm || 0);
+        if (f.rpm != null) m.minRpm = Math.min(m.minRpm, f.rpm);
+        if (f.rpm > 0 || f.pct != null) m.any = true;
+      }
+    }
+    const board = state.status?.static?.board;
+    return [...map.values()]
+      .filter((f) => !FanNames.phantom(f.key, board))
+      .map((f) => ({ ...f, name: FanNames.name(f.key, f.raw, state.settings, board) }));
+  }
+  const ctrlText = (mode, src) =>
+    src === 'gpu' ? 'GPU (automatic)' : !mode || mode === 'Default' || mode === 'Undefined' ? 'BIOS (automatic)' : esc(mode);
+  const fanOf =(r, key) => r.board.fans.find((f) => f.key === key) || r.gpu.fans.find((f) => f.key === key);
+
+  // ---------------------------------------------------------------- pages
+  const pages = {};
+
+  pages.dashboard = () => {
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Dashboard</h1><p>Live readings, updated every second.</p></div><div class="grow"></div>${hiddenBar('dashboard')}</div>
+      ${setupBanner()}
+      <div class="tiles" id="tiles"></div>
+      ${chartsArea('dashboard', [
+        ['c-temp', card('Temperatures', 'CPU and GPU, °C', 'cTemp', [{ label: 'CPU', color: S[0] }, { label: 'GPU', color: S[1] }]), { w: 'half', h: 'm' }],
+        ['c-fps', card('FPS', 'Game in the foreground', 'cFps', [{ label: 'FPS', color: S[0] }]), { w: 'half', h: 'm' }],
+        ['c-usage', card('Usage', 'CPU, GPU and RAM, %', 'cUse', [{ label: 'CPU', color: S[0] }, { label: 'GPU', color: S[1] }, { label: 'RAM', color: S[2] }]), { w: 'half', h: 'm' }],
+        ['c-power', card('Power', 'Watts — whole PC ≈ (estimated), CPU and GPU measured', 'cPow', [{ label: 'Whole PC ≈', color: S[2] }, { label: 'CPU', color: S[0] }, { label: 'GPU', color: S[1] }]), { w: 'half', h: 'm' }],
+      ])}`;
+    const ups = [
+      liveChart('cTemp', [{ label: 'CPU', color: S[0], get: (r) => r.cpu.temp }, { label: 'GPU', color: S[1], get: (r) => r.gpu.temp }], { unit: '°', suggestedMin: 30, suggestedMax: 80 }),
+      liveChart('cFps', [{ label: 'FPS', color: S[0], get: (r) => r.fps?.fps }], { suggestedMin: 0, suggestedMax: 120 }),
+      liveChart('cUse', [{ label: 'CPU', color: S[0], get: (r) => r.cpu.load }, { label: 'GPU', color: S[1], get: (r) => r.gpu.load }, { label: 'RAM', color: S[2], get: (r) => r.ram.load }], { unit: '%', min: 0, max: 100 }),
+      liveChart('cPow', [{ label: 'Whole PC ≈', color: S[2], get: systemW }, { label: 'CPU', color: S[0], get: (r) => r.cpu.power }, { label: 'GPU', color: S[1], get: (r) => r.gpu.power }], { unit: ' W', suggestedMin: 0 }),
+    ];
+    const tiles = () => {
+      const s = last();
+      if (!s) return ($('#tiles').innerHTML = '<div class="empty">Waiting for the sensors…</div>');
+      if (state.dragTile) return; // don't redraw while you drag a box
+      const T = (id, html) => [id, hx('dashboard', id, html)];
+      $('#tiles').innerHTML = ordered('dashboard', [
+        T('fps', tile('FPS', s.fps ? s.fps.fps : '--', '', s.fps ? `${esc(s.fps.app)} · 1% low ${s.fps.low1 ?? '--'}` : 'No game in the foreground', '', 'big')),
+        T('cpu-temp', tile('CPU temperature', f0(s.cpu.temp), '°C', s.cpu.temp == null ? 'Needs setup' : `${f0(s.cpu.power)} W · ${f0(s.cpu.clock)} MHz`, tempChip(s.cpu.temp, 'cpu'))),
+        // (RTX 50 cards don't report a hot spot any more: then the memory temperature is shown instead)
+        T('gpu-temp', tile('GPU temperature', f0(s.gpu.temp), '°C', [s.gpu.hotspot != null ? `Hot spot ${f0(s.gpu.hotspot)}°` : s.gpu.memTemp != null ? `Memory ${f0(s.gpu.memTemp)}°` : null, `${f0(s.gpu.power)} W`].filter(Boolean).join(' · '), tempChip(s.gpu.temp, 'gpu'))),
+        T('cpu-load', tile('CPU usage', f0(s.cpu.load), '%', esc(s.cpu.name || ''))),
+        T('gpu-load', tile('GPU usage', f0(s.gpu.load), '%', esc(s.gpu.name || ''))),
+        T('ram', tile('RAM', f1(s.ram.used), 'GB', `${f0(s.ram.load)}% of ${f0(s.ram.total)} GB`)),
+        T('power', tile('Power usage', f0(systemW(s)), 'W', powerSub(s))),
+      ]);
+    };
+    tiles();
+    bindRange();
+    onTick = () => {
+      tiles();
+      ups.forEach((u) => u && u());
+    };
+  };
+
+  pages.temps = () => {
+    // only the sensors this graphics card really has (e.g. RTX 50 cards have no hot spot reading)
+    const seen = (get) => state.history.some((r) => get(r) != null);
+    const hasHot = seen((r) => r.gpu.hotspot), hasMem = seen((r) => r.gpu.memTemp);
+    const tSeries = [
+      { label: 'CPU', color: S[0], get: (r) => r.cpu.temp },
+      { label: 'GPU core', color: S[1], get: (r) => r.gpu.temp },
+      hasHot && { label: 'GPU hot spot', color: S[2], get: (r) => r.gpu.hotspot },
+      hasMem && { label: 'GPU memory', color: S[3], get: (r) => r.gpu.memTemp },
+    ].filter(Boolean);
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Temperatures</h1><p>Every temperature sensor the app can read.</p></div><div class="grow"></div>${hiddenBar('temps')}</div>
+      ${setupBanner()}
+      <div class="tiles" id="tiles"></div>
+      ${chartsArea('temps', [
+        ['c-temps', card('CPU & GPU temperature', '°C over time', 'cT', tSeries, true), { w: 'full', h: 'l' }],
+        ['c-board', '<div class="card"><h2>Motherboard sensors</h2><div class="sub">Read from the motherboard chip (needs administrator + PawnIO). Min / max since the app started. Hover a row to hide it.</div><div id="mbt"></div></div>', { w: 'full', fixedHeight: true }],
+      ])}`;
+    const up = liveChart('cT', tSeries, { unit: '°', suggestedMin: 30, suggestedMax: 85 });
+    const draw = () => {
+      const s = last();
+      if (!s) return;
+      const mm = (get) => {
+        const v = state.history.map(get).filter((x) => x != null);
+        return v.length ? `min ${Math.round(Math.min(...v))}° · max ${Math.round(Math.max(...v))}°` : '';
+      };
+      const T = (id, html) => [id, hx('temps', id, html)];
+      if (!state.dragTile) $('#tiles').innerHTML = ordered('temps', [
+        T('cpu', tile('CPU', f0(s.cpu.temp), '°C', mm((r) => r.cpu.temp) || 'Needs setup', tempChip(s.cpu.temp, 'cpu'))),
+        T('gpu', tile('GPU core', f0(s.gpu.temp), '°C', mm((r) => r.gpu.temp), tempChip(s.gpu.temp, 'gpu'))),
+        hasHot && T('gpu-hot', tile('GPU hot spot', f0(s.gpu.hotspot), '°C', mm((r) => r.gpu.hotspot))),
+        hasMem && T('gpu-mem', tile('GPU memory', f0(s.gpu.memTemp), '°C', mm((r) => r.gpu.memTemp))),
+      ].filter(Boolean));
+      const mbt = $('#mbt');
+      if (!mbt) return;
+      const names = s.board.temps.map((t) => t.name).filter((n) => !hiddenList('temps').includes('mb:' + n));
+      mbt.innerHTML = names.length
+        ? `<table><tr><th>Sensor</th><th>Now</th><th>Min</th><th>Max</th></tr>${names
+            .map((n) => {
+              const vals = state.history.map((r) => r.board.temps.find((t) => t.name === n)?.v).filter((x) => x != null);
+              return hx('temps', 'mb:' + n, `<tr class="mb-row"><td>${esc(n)}</td><td>${f0(s.board.temps.find((t) => t.name === n)?.v)} °C</td><td>${f0(Math.min(...vals))} °C</td><td>${f0(Math.max(...vals))} °C</td></tr>`);
+            })
+            .join('')}</table>`
+        : '<div class="empty">No motherboard sensors yet. See Setup.</div>';
+    };
+    draw();
+    bindRange();
+    onTick = () => {
+      draw();
+      up && up();
+    };
+  };
+
+  pages.usage = () => {
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Usage</h1><p>How hard the CPU, GPU and memory are working.</p></div><div class="grow"></div>${hiddenBar('usage')}</div>
+      <div class="tiles" id="tiles"></div>
+      ${chartsArea('usage', [
+        ['c-use', card('Usage', '%', 'cU', [{ label: 'CPU', color: S[0] }, { label: 'GPU', color: S[1] }, { label: 'RAM', color: S[2] }], true), { w: 'full', h: 'l' }],
+        ['c-pow', card('Power', 'Watts — whole PC ≈ (estimated), CPU and GPU measured', 'cP', [{ label: 'Whole PC ≈', color: S[2] }, { label: 'CPU', color: S[0] }, { label: 'GPU', color: S[1] }]), { w: 'half', h: 'm' }],
+        ['c-clock', card('Clock speed', 'MHz (CPU = fastest core)', 'cC', [{ label: 'CPU', color: S[0] }, { label: 'GPU', color: S[1] }]), { w: 'half', h: 'm' }],
+      ])}`;
+    const ups = [
+      liveChart('cU', [{ label: 'CPU', color: S[0], get: (r) => r.cpu.load }, { label: 'GPU', color: S[1], get: (r) => r.gpu.load }, { label: 'RAM', color: S[2], get: (r) => r.ram.load }], { unit: '%', min: 0, max: 100 }),
+      liveChart('cP', [{ label: 'Whole PC ≈', color: S[2], get: systemW }, { label: 'CPU', color: S[0], get: (r) => r.cpu.power }, { label: 'GPU', color: S[1], get: (r) => r.gpu.power }], { unit: ' W', suggestedMin: 0 }),
+      liveChart('cC', [{ label: 'CPU', color: S[0], get: (r) => r.cpu.clock }, { label: 'GPU', color: S[1], get: (r) => r.gpu.clock }], { unit: '', suggestedMin: 0 }),
+    ];
+    const draw = () => {
+      const s = last();
+      if (!s) return;
+      if (state.dragTile) return; // don't redraw while you drag a box
+      const T = (id, html) => [id, hx('usage', id, html)];
+      $('#tiles').innerHTML = ordered('usage', [
+        T('u-cpu', tile('CPU usage', f0(s.cpu.load), '%', esc(s.cpu.name || ''))),
+        T('u-gpu', tile('GPU usage', f0(s.gpu.load), '%', esc(s.gpu.name || ''))),
+        T('u-ram', tile('RAM used', f1(s.ram.used), 'GB', `of ${f0(s.ram.total)} GB · ${f0(s.ram.load)}%`)),
+        T('u-vram', tile('VRAM used', s.gpu.vramUsed != null ? f1(s.gpu.vramUsed / 1024) : '--', 'GB', s.gpu.vramTotal ? `of ${f0(s.gpu.vramTotal / 1024)} GB` : '')),
+        T('u-power', tile('Power usage', f0(systemW(s)), 'W', powerSub(s))),
+        T('u-cpupow', tile('CPU power', f0(s.cpu.power), 'W', '')),
+        T('u-gpupow', tile('GPU power', f0(s.gpu.power), 'W', '')),
+      ]);
+    };
+    draw();
+    bindRange();
+    onTick = () => {
+      draw();
+      ups.forEach((u) => u && u());
+    };
+  };
+
+  // Shown with the Bottleneck charts (FPS page and sessions): a big dip doesn't always mean a problem
+  const BOUND_NOTE = 'Where the graphics card\'s use suddenly drops a lot, you were most likely in a <b>menu</b>, a <b>loading screen</b> or out of the game (Alt+Tab) at that moment — menus often limit the FPS and need little from the card. That is normal.';
+
+  // what limits the FPS right now (the last 5 seconds, so it doesn't flicker every second) — Bottleneck page
+  function liveBound() {
+    const recent = state.history.slice(-5).map((r) => r.fps).filter((f) => f && f.bound);
+    if (!recent.length) return null;
+    const a = (k) => Math.round(recent.reduce((s, f) => s + (f[k] || 0), 0) / recent.length);
+    const gpu = a('gpuBusy'), cpu = a('cpuBusy');
+    // colour: how much of the last 30 seconds the processor was the limit
+    const last30 = state.history.slice(-30).map((r) => r.fps).filter((f) => f && f.bound);
+    const cpuShare = last30.length >= 5 ? Math.round((last30.filter((f) => f.bound === 'cpu').length / last30.length) * 100) : null;
+    // the most common result of the last 5 seconds (already checked against the FPS limit, V-Sync and the screen)
+    const n = (k) => recent.filter((f) => f.bound === k).length;
+    const main = BOUND_KEYS.slice().sort((x, y) => n(y) - n(x))[0];
+    return { main, gpu, cpu, why: recent.filter((f) => f.bound === main).pop()?.boundWhy || null, chip: boundChip(cpuShare) };
+  }
+  function liveBoundTile(s) {
+    const b = liveBound();
+    if (!b) return tile('Bottleneck now', '--', '', s?.fps ? 'Not measured for this game' : 'No game running');
+    if (b.main === 'gpu') return tile('Bottleneck now', 'GPU', `${b.gpu}%`, `GPU-bound · CPU ${b.cpu}%`, b.chip);
+    if (b.main === 'cpu') return tile('Bottleneck now', 'CPU', `${b.cpu}%`, `CPU-bound · GPU ${b.gpu}%`, b.chip);
+    if (b.main === 'fast') return tile('Bottleneck now', 'CPU', `${b.cpu}%`, `${b.why ? b.why.charAt(0).toUpperCase() + b.why.slice(1) : 'Faster than your screen'} — no real loss`, b.chip);
+    return tile('Bottleneck now', 'Limit', '', `${b.why || 'FPS limit / V-Sync'} · GPU ${b.gpu}% · CPU ${b.cpu}%`, b.chip);
+  }
+  // Games where the processor being the limit is NORMAL — esports at very high FPS, simulators, strategy and big
+  // online worlds. They are left out of "Bottleneck overall" and the upgrade advice (each one can be switched back on).
+  const EXPECTED_BOUND = /rocket league|counter-strike|\bcs2\b|valorant|league of legends|dota|overwatch|minecraft|flight simulator|cities|civilization|total war|\banno\b|factorio|stellaris|hearts of iron|europa universalis|crusader kings|victoria \d|escape from tarkov|star citizen|world of warcraft|\brust\b|dayz|arma|path of exile|\bosu/i;
+  // Include is kept per resolution ("Fortnite@1080", "Fortnite@1440"…): switching a game off at 1080p doesn't change
+  // 1440p. (An older switch saved without a resolution still counts as the starting value for every resolution.)
+  const boundCounted = (game, res) => {
+    const bc = state.settings.boundCount || {};
+    const v = res && bc[`${game}@${res}`] != null ? bc[`${game}@${res}`] : bc[game];
+    return v != null ? v : !EXPECTED_BOUND.test(game || '');
+  };
+  // Overall: first each game (its sessions together, by how long they measured), then every COUNTED game counts the
+  // SAME — so one game you played for hours doesn't decide it alone
+  function boundByGame(list, res) {
+    const games = new Map();
+    for (const x of list) {
+      const b = x.summary?.bottleneck;
+      if (!b || !(b.seconds > 0)) continue;
+      const g = x.game || x.summary?.game || 'Other';
+      if (!games.has(g)) games.set(g, { game: g, secs: 0, sessions: 0, sum: { gpu: 0, cpu: 0, limit: 0, fast: 0 }, whys: {} });
+      const e = games.get(g);
+      e.secs += b.seconds; e.sessions++;
+      for (const k of BOUND_KEYS) e.sum[k] += (b[k] || 0) * b.seconds;
+      if (b.why) e.whys[b.why] = (e.whys[b.why] || 0) + b.seconds;
+    }
+    const per = [...games.values()].map((e) => {
+      const r = { game: e.game, sessions: e.sessions, secs: e.secs, counted: boundCounted(e.game, res), why: Object.keys(e.whys).sort((a, b) => e.whys[b] - e.whys[a])[0] || null };
+      for (const k of BOUND_KEYS) r[k] = Math.round(e.sum[k] / e.secs);
+      r.main = BOUND_KEYS.slice().sort((x, y) => r[y] - r[x])[0];
+      return r;
+    }).sort((a, b) => b.secs - a.secs);
+    const use = per.filter((r) => r.counted);
+    const out = { per, games: use.length, left: per.length - use.length, sessions: use.reduce((a, r) => a + r.sessions, 0) };
+    if (!use.length) return { ...out, none: true };
+    for (const k of BOUND_KEYS) out[k] = Math.round(use.reduce((a, r) => a + r[k], 0) / use.length);
+    out.main = BOUND_KEYS.slice().sort((x, y) => out[y] - out[x])[0];
+    return out;
+  }
+  // The one thing that matters overall: how much of the time the PROCESSOR held your FPS back (the graphics card being
+  // the limit, or reaching your FPS limit, are both good). Good under 10%, OK under 30%, else CPU-bound.
+  function overallBoundTile(b, resLabel = '') {
+    const lbl = `Bottleneck overall${resLabel ? ' · ' + resLabel : ''}`;
+    if (!b || (b.none && !b.per?.length)) return tile(lbl, '--', '', resLabel ? `No session played at ${resLabel} yet` : 'Record a session to see it');
+    if (b.none) return tile(lbl, '--', '', `All ${b.left} game${b.left > 1 ? 's' : ''} at ${resLabel} ${b.left > 1 ? 'are' : 'is'} left out (Include)`);
+    const v = b.cpu < 10 ? 'Good' : b.cpu < 30 ? 'OK' : 'CPU-bound';
+    return tile(lbl, v, '', `The processor held your FPS back ${b.cpu}% of the time · ${b.games} game${b.games > 1 ? 's' : ''}${b.left ? `, ${b.left} left out` : ''}`, boundChip(b.cpu));
+  }
+
+  pages.fps = () => {
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>FPS</h1><p>Frames per second of the game in the foreground (measured with Intel PresentMon). What limits them: the Bottleneck page.</p></div><div class="grow"></div>${hiddenBar('fps')}</div>
+      <div id="fpsNote"></div>
+      <div class="tiles fps-tiles one-row" id="tiles"></div>
+      ${chartsArea('fps', [
+        ['c-fps-main', card('FPS', 'Average each second, and the 1% low (the slowest frames)', 'cF', [{ label: 'FPS', color: S[0] }, { label: '1% low', color: S[1], dash: true }], true), { w: 'full', h: 'l' }],
+        ['c-ft', card('Frame time', 'Milliseconds per frame — lower is smoother, spikes are stutters', 'cFt', [{ label: 'Average', color: S[0] }, { label: 'Worst frame', color: S[1] }]), { w: 'full', h: 'm' }],
+      ])}`;
+    const ups = [
+      liveChart('cF', [{ label: 'FPS', color: S[0], get: (r) => r.fps?.fps }, { label: '1% low', color: S[1], dash: true, get: (r) => r.fps?.low1 }], { suggestedMin: 0, suggestedMax: 120 }),
+      liveChart('cFt', [{ label: 'Average', color: S[0], get: (r) => r.fps?.frametime }, { label: 'Worst frame', color: S[1], get: (r) => r.fps?.maxFrametime }], { unit: ' ms', suggestedMin: 0 }),
+    ];
+    const draw = () => {
+      const s = last();
+      const st = state.status;
+      $('#fpsNote').innerHTML = st && !st.admin
+        ? `<div class="banner"><div><b>FPS needs administrator rights.</b> Windows only lets programs that run as administrator see the frames of other apps.</div><button class="btn" data-admin>Restart as administrator</button></div>`
+        : !s?.fps ? '<div class="banner"><div><b>No game detected.</b> Start a game and click into it — the FPS of the window in front is shown. Tip: use <b>Borderless / Windowed fullscreen</b> so the overlay can show on top.</div></div>' : '';
+      if (!s) return;
+      const v = state.history.map((r) => r.fps?.fps).filter((x) => x != null);
+      const T = (id, html) => [id, hx('fps', id, html)];
+      if (!state.dragTile) $('#tiles').innerHTML = ordered('fps', [
+        T('fps-now', tile('FPS now', s.fps ? s.fps.fps : '--', '', s.fps ? esc(s.fps.app) : '—', '', 'big')),
+        T('fps-low', tile('1% low', s.fps?.low1 ?? '--', '', 'Last few seconds')),
+        T('fps-ft', tile('Frame time', s.fps ? f1(s.fps.frametime) : '--', 'ms', s.fps ? `Worst ${f1(s.fps.maxFrametime)} ms` : '')),
+        T('fps-avg', tile('Average', v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : '--', '', 'Since the app started')),
+      ]);
+    };
+    draw();
+    bindRange();
+    onTick = () => {
+      draw();
+      ups.forEach((u) => u && u());
+    };
+  };
+
+  // ---------------- fans
+  // Case types (settings.caseType) and how many fans fit on each side
+  const CASE_TYPES = {
+    standard: { name: 'SFF / Mini-ITX – Mid Tower', max: { front: 3, top: 3, rear: 1, bottom: 3, side: 0 } },
+    fishbowl: { name: 'Mid Tower fishbowl', hint: 'glass front, fans on the side — e.g. Corsair 3500X', max: { front: 0, top: 3, rear: 1, bottom: 3, side: 3 } },
+    tower: { name: 'Full / Super Tower', max: { front: 4, top: 4, rear: 2, bottom: 3, side: 3 } },
+  };
+  const caseType = () => (CASE_TYPES[state.settings.caseType] ? state.settings.caseType : 'standard');
+  const caseMax = () => CASE_TYPES[caseType()].max;
+  const ALL_POS = ['front', 'top', 'rear', 'bottom', 'side'];
+  const casePos = () => ALL_POS.filter((p) => caseMax()[p] > 0);
+  const POS_NAME = { front: 'Front', top: 'Top', rear: 'Rear', bottom: 'Bottom', side: 'Side' };
+  const NO_FANS = { front: 0, top: 0, rear: 0, bottom: 0, side: 0 };
+  // Side view of the case: the FRONT is on the right, the back (rear) on the left, like looking through the glass panel.
+  // Side-panel fans (fishbowl / big towers) face you: they sit INSIDE the case, between the motherboard and the front.
+  // A fishbowl has no front fans, so its front is only a thin glass strip (the drawing gets narrower).
+  function caseGeom() {
+    const t = caseType();
+    if (t === 'fishbowl') return { sideX: 440, stripX: 494, stripW: 26, glass: true, bodyW: 512, vbW: 524 };
+    if (t === 'tower') return { sideX: 440, frontX: 622, stripX: 576, stripW: 92, bodyW: 662, vbW: 674 };
+    return { frontX: 530, stripX: 486, stripW: 92, bodyW: 572, vbW: 584 };
+  }
+  function slotXY() {
+    const m = caseMax(), G = caseGeom();
+    const col = (x, n, y0, y1) => (n === 1 ? [[x, (y0 + y1) / 2]] : Array.from({ length: n }, (_, i) => [x, Math.round(y0 + (i * (y1 - y0)) / (n - 1))]));
+    const row = (y, n, x0, x1) => (n === 1 ? [[(x0 + x1) / 2, y]] : Array.from({ length: n }, (_, i) => [Math.round(x0 + (i * (x1 - x0)) / (n - 1)), y]));
+    return {
+      front: m.front ? (m.front > 3 ? col(G.frontX, m.front, 100, 340) : col(G.frontX, m.front, 130, 310)) : [],
+      top: m.top ? (m.top > 3 ? row(62, m.top, 152, 362) : row(62, m.top, 160, 340)) : [],
+      rear: m.rear > 1 ? [[68, 120], [68, 240]] : m.rear ? [[68, 150]] : [],
+      bottom: m.bottom ? row(378, m.bottom, 160, 340) : [],
+      side: m.side ? col(G.sideX, m.side, 142, 352) : [],
+    };
+  }
+  const AIR = { intake: '#6da7ec', exhaust: '#ec835a' };
+  const spinDur = (rpm) => (rpm > 0 ? Math.max(0.22, Math.min(4, 650 / rpm)) : 0);
+  const caseDir = () => ({ front: 'intake', top: 'exhaust', rear: 'exhaust', bottom: 'intake', side: 'intake', ...(state.settings.caseDir || {}) });
+
+  function fanIcon(x, y, r, rpm, active) {
+    const blades = [];
+    for (let i = 0; i < 7; i++)
+      blades.push(`<path transform="rotate(${(360 / 7) * i})" d="M -1.6 -${r * 0.3} Q 0 -${r * 0.78} ${r * 0.52} -${r * 0.74} Q ${r * 0.28} -${r * 0.45} ${r * 0.2} -${r * 0.24} Z"/>`);
+    const d = spinDur(rpm);
+    return `<g transform="translate(${x} ${y})" class="case-fan ${active ? '' : 'off'}">
+      <rect x="-${r + 5}" y="-${r + 5}" width="${2 * r + 10}" height="${2 * r + 10}" rx="7" class="cf-frame"/>
+      <circle r="${r}" class="cf-ring"/>
+      <g class="cf-rotor" style="${d ? `animation-duration:${d}s` : 'animation-play-state:paused'}">${blades.join('')}</g>
+      <circle r="${r * 0.24}" class="cf-hub"/></g>`;
+  }
+
+  // Arrow outside the case wall: shows if the fan pulls air in (intake) or pushes it out (exhaust)
+  // A small round badge in the fan's corner (inside the case) with an arrow: which way the air goes
+  function airArrow(p, x, y, dir) {
+    const inward = dir === 'intake';
+    // direction of the air: into the case or out of it, depending on the side
+    const v = { front: [inward ? -1 : 1, 0], side: [inward ? -1 : 1, 0], rear: [inward ? 1 : -1, 0], top: [0, inward ? 1 : -1], bottom: [0, inward ? -1 : 1] }[p];
+    const cx = x + 23, cy = y - 23;
+    const x1 = cx - v[0] * 5, y1 = cy - v[1] * 5, x2 = cx + v[0] * 5, y2 = cy + v[1] * 5;
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const h = (a) => `${x2 - 4.5 * Math.cos(ang + a)},${y2 - 4.5 * Math.sin(ang + a)}`;
+    return `<g><title>${inward ? 'Intake — pulls air in' : 'Exhaust — pushes air out'}</title><circle cx="${cx}" cy="${cy}" r="9" fill="${AIR[dir]}"/>
+      <g stroke="#0b0b0c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><polyline points="${h(0.7)} ${x2},${y2} ${h(-0.7)}"/></g></g>`;
+  }
+
+  // The AIO pump sits in the centre of the case, on the CPU.
+  // settings.casePump = a fan header key, 'icue' (a pump the motherboard can't read, e.g. Corsair iCUE LINK) or '' (none)
+  const rawPump = () => state.settings.casePump ?? Object.keys(state.settings.fanKinds || {}).find((k) => state.settings.fanKinds[k] === 'pump') ?? '';
+  // CPU cooler type: 'air' (a fan on a heatsink) or 'aio' (liquid: pump on the CPU, fans on a radiator). '' = not chosen yet.
+  const coolerType = () => state.settings.cooler || (rawPump() ? 'aio' : guessCooler());
+  // Not chosen yet? Guess from the "CPU Fan" header: an AIO pump spins fast (~2000+ RPM) on little power,
+  // and its speed stays the same when the BIOS changes the power. A heatsink fan does neither.
+  function guessCooler() {
+    const cpu = liveFans().find((f) => f.src === 'board' && /cpu fan/i.test(f.name));
+    if (!cpu) return '';
+    const rows = state.history.map((r) => fanOf(r, cpu.key)).filter((x) => x && x.rpm > 0);
+    if (!rows.length) return 'air';
+    const rpms = rows.map((x) => x.rpm), pcts = rows.map((x) => x.pct).filter((x) => x != null);
+    const avg = rpms.reduce((a, b) => a + b, 0) / rpms.length;
+    const steady = (Math.max(...rpms) - Math.min(...rpms)) / avg < 0.05;
+    const pctMoved = pcts.length ? Math.max(...pcts) - Math.min(...pcts) >= 5 : false;
+    const fastOnLowPower = avg >= 1800 && pcts.length && pcts[pcts.length - 1] <= 75;
+    return (steady && pctMoved) || fastOnLowPower ? 'aio' : 'air';
+  }
+  // (automatic = the CPU Fan header, where AIO pumps report their speed)
+  const pumpKey = () => FanNames.pumpKey({ ...state.settings, cooler: coolerType() }, liveFans().filter((f) => f.src === 'board').map((f) => ({ key: f.key, name: f.raw })), state.status?.static?.board);
+  // Air cooler: which header drives the cooler's fan (default: the "CPU Fan" header)
+  const coolerFanKey = () =>
+    coolerType() !== 'air' ? '' : state.settings.coolerFan ?? (liveFans().find((f) => f.src === 'board' && /cpu fan/i.test(f.name))?.key || '');
+  // Fans/pumps that sit on the CPU are drawn in the centre, not on a side of the case
+  const isPump = (key) => !!key && (pumpKey() === key || coolerFanKey() === key);
+
+  // Fans on the Corsair iCUE LINK hub (e.g. the AIO radiator fans). iCUE controls them and doesn't share
+  // their speed with other apps, so they are drawn without RPM. By default: 3 on top (where the radiator usually is).
+  const ICUE_KEY = 'virtual:icue';
+  const icueFan = () => ({ key: ICUE_KEY, raw: 'Corsair iCUE LINK hub', name: state.settings.fanNames?.[ICUE_KEY] || 'iCUE fans', src: 'board', virtual: true, maxRpm: 0, minRpm: Infinity, any: true });
+  const icueCfg = () => state.settings.caseFans?.[ICUE_KEY] || (coolerType() === 'aio' ? { top: 3 } : {});
+  const ICUE_INFO = 'These fans are plugged into the Corsair iCUE LINK hub. iCUE controls them and does not share their speed with other apps, so SysPulse cannot read their RPM. You can see it in iCUE.';
+  const approxRpm = (rpm) => (rpm == null ? '--' : `≈ ${Math.round(rpm / 50) * 50} RPM`);
+  const approxNum = (rpm) => (rpm == null ? '--' : `≈ ${Math.round(rpm / 50) * 50}`); // (the "RPM" goes on its own line)
+
+  function caseSvg(fans, s, colorOf) {
+    const cfg = { ...(state.settings.caseFans || {}), [ICUE_KEY]: icueCfg() };
+    const pk = pumpKey();
+    const ck = coolerFanKey();
+    const ckRpm = ck ? fanOf(s, ck)?.rpm || 0 : 0;
+    fans = [...fans.filter((f) => !isPump(f.key)), icueFan()];
+    const dirs = caseDir();
+    const MAX = caseMax(), XY = slotXY(), POS = casePos();
+    const slots = { front: [], top: [], rear: [], bottom: [], side: [] };
+    for (const f of fans) {
+      const c = cfg[f.key];
+      if (!c) continue;
+      for (const p of POS) for (let i = 0; i < (c[p] || 0); i++) if (slots[p].length < MAX[p]) slots[p].push(f);
+    }
+    const parts = [];
+    for (const p of POS) {
+      XY[p].forEach(([x, y], i) => {
+        const f = slots[p][i];
+        if (!f) {
+          parts.push(`<g transform="translate(${x} ${y})"><circle r="28" class="cf-empty"/><text class="cf-plus" y="5" text-anchor="middle">+</text></g>`);
+          return;
+        }
+        const rpm = f.virtual ? 900 : fanOf(s, f.key)?.rpm || 0; // iCUE fans: unknown speed, drawn spinning
+        parts.push(`<g>${f.virtual ? `<title>${esc(ICUE_INFO)}</title>` : ''}${fanIcon(x, y, 28, rpm, rpm > 0)}</g>`);
+        parts.push(`<rect x="${x - 26}" y="${y + 37}" width="52" height="4" rx="2" fill="${colorOf(f)}"/>`); // colour stripe = which header
+        parts.push(airArrow(p, x, y, dirs[p]));
+        // (side fans are stacked closer, so their two label lines sit tighter)
+        const lbl = { front: [x - 44, y - 3, 'end'], top: [x, y + 56, 'middle'], rear: [x, y + 56, 'middle'], bottom: [x, y - 50, 'middle'], side: [x, y + 53, 'middle'] }[p];
+        const gap = p === 'side' ? 11 : 14;
+        parts.push(`<text class="cf-name" x="${lbl[0]}" y="${lbl[1]}" text-anchor="${lbl[2]}">${esc(f.name)}</text>` + (f.virtual
+          ? `<text class="cf-rpm cf-icue" x="${lbl[0]}" y="${lbl[1] + gap}" text-anchor="${lbl[2]}"><title>${esc(ICUE_INFO)}</title>by iCUE ⓘ</text>`
+          : `<text class="cf-rpm" data-rpm="${esc(f.key)}" x="${lbl[0]}" y="${lbl[1] + gap}" text-anchor="${lbl[2]}">${rpm} RPM</text>`));
+      });
+    }
+    const gpuFans = s ? s.gpu.fans.map((g) => g.rpm) : [];
+    const G = caseGeom();
+    const sx = G.stripX + G.stripW / 2;
+    return `<svg viewBox="8 8 ${G.vbW} 424" class="case-svg" role="img" aria-label="PC case with fans, front on the right">
+      <rect x="14" y="14" width="${G.bodyW}" height="412" rx="18" class="case-body"/>
+      <rect x="${G.stripX}" y="22" width="${G.stripW}" height="396" rx="10" class="case-front"/>
+      ${G.glass ? `<text x="${sx}" y="220" text-anchor="middle" class="case-lbl" transform="rotate(90 ${sx} 220)">FRONT · GLASS</text>`
+        : `<text x="${sx}" y="46" text-anchor="middle" class="case-lbl">FRONT</text>`}
+      <text x="68" y="${MAX.rear > 1 ? 330 : 236}" text-anchor="middle" class="case-lbl">REAR</text>
+      ${G.sideX ? `<rect x="${G.sideX - 42}" y="86" width="84" height="334" rx="12" class="case-side"/>
+        <text x="${G.sideX}" y="101" text-anchor="middle" class="case-unit">SIDE PANEL</text>` : ''}
+      <text x="${MAX.top > 3 ? 108 : 118}" y="66" text-anchor="end" class="case-lbl">TOP</text>
+      <text x="118" y="382" text-anchor="end" class="case-lbl">BOTTOM</text>
+      <rect x="116" y="138" width="240" height="160" rx="6" class="case-mb"/>
+      <rect x="146" y="150" width="76" height="62" rx="8" class="case-cpu"/>
+      <text x="184" y="174" text-anchor="middle" class="case-chip">CPU</text>
+      <text x="184" y="196" text-anchor="middle" class="case-val" id="caseCpu">${f0(s?.cpu.temp)}°C</text>
+      ${pk ? `<rect x="232" y="150" width="114" height="62" rx="8" class="case-cpu"/>
+        <circle cx="255" cy="181" r="15" class="pump-cap"/>
+        <g class="pump-spin"><circle cx="255" cy="181" r="9" class="pump-ring"/><path d="M255 172 L258 181 L255 190 L252 181 Z" class="pump-blade"/></g>
+        <text x="278" y="170" class="case-chip">PUMP</text>
+        <text x="278" y="189" class="case-val" ${pk === 'icue' ? '' : `data-pump="${esc(pk)}"`}>${pk === 'icue' ? 'iCUE' : (fanOf(s, pk)?.rpm ?? '--')}</text>
+        <text x="278" y="203" class="case-unit">${pk === 'icue' ? 'speed hidden' : 'RPM'}</text>` : ''}
+      ${coolerType() === 'air' ? `<rect x="232" y="150" width="114" height="62" rx="8" class="case-cpu"/>
+        ${fanIcon(255, 181, 17, ckRpm, ckRpm > 0)}
+        <text x="282" y="170" class="case-chip">COOLER</text>
+        <text x="282" y="189" class="case-val" ${ck ? `data-rpmnum="${esc(ck)}"` : ''}>${ck ? ckRpm : '--'}</text>
+        <text x="282" y="203" class="case-unit">RPM</text>` : ''}
+      <rect x="126" y="244" width="220" height="38" rx="6" class="case-gpu"/>
+      <text x="140" y="268" class="case-chip">GPU</text>
+      <text x="334" y="268" text-anchor="end" class="case-val" id="caseGpu">${f0(s?.gpu.temp)}°C · ${gpuFans.length ? Math.max(...gpuFans) + ' RPM' : '--'}</text>
+      ${parts.join('')}
+    </svg>
+    <div class="legend" style="justify-content:center"><span><i style="background:${AIR.intake}"></i>Intake — pulls air in</span><span><i style="background:${AIR.exhaust}"></i>Exhaust — pushes air out</span><span style="color:var(--muted)">The coloured line under each fan = its header (same colour as in the charts)</span></div>
+    ${slots.top.concat(slots.front, slots.rear, slots.bottom, slots.side).some((f) => f.virtual) ? `<div class="icue-note"><b>ⓘ iCUE fans</b> — ${esc(ICUE_INFO)}</div>` : ''}`;
+  }
+
+  // Desktop or laptop: your choice in Fans (settings.pcType), otherwise what Windows says (battery-powered chassis)
+  const isLaptop = () => (state.settings.pcType ? state.settings.pcType === 'laptop' : !!state.status?.static?.laptop);
+
+  pages.fans = () => {
+    const st = state.status?.static || {};
+    let editing = !!state.caseEdit;
+    // Motherboard headers that never spun (empty headers) are not shown at all. GPU fans always show (they stop on purpose when cool).
+    // The header chosen as the AIO pump is called "AIO pump" (unless you gave it your own name)
+    const all = () => {
+      const pk = pumpKey();
+      return liveFans()
+        .filter((f) => f.any && (f.src === 'gpu' || f.maxRpm > 0))
+        .map((f) => (f.key === pk && !state.settings.fanNames?.[f.key] ? { ...f, name: 'AIO pump' } : f));
+    };
+    let fans = all();
+    const conn = fans.filter((f) => f.maxRpm > 0);
+    const colorOf = (f) => (conn.includes(f) || conn.some((c) => c.key === f.key) ? S[conn.findIndex((c) => c.key === f.key) % 8] : '#55554f');
+    const rpmSeries = conn.map((f) => ({ label: f.name, color: colorOf(f) }));
+    const T = (id, html) => [id, hx('fans', id, html)];
+    // Laptop: no case to place fans in — the laptop controls its own fans
+    const laptop = isLaptop();
+    const pcName = [st.pcMaker, st.pcModel].filter((x) => x && !/to be filled|system product|default string/i.test(x)).join(' ');
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Fans</h1><p>Every fan in your PC: how fast it spins now and how much power the BIOS gives it.</p></div><div class="grow"></div>
+        <div class="cooler-pick"><span class="range-l">This PC is a</span><div class="seg" id="pcTypeSeg">
+          <button data-pctype="desktop" class="${!laptop ? 'on' : ''}">Desktop</button>
+          <button data-pctype="laptop" class="${laptop ? 'on' : ''}">Laptop</button></div>
+          ${!state.settings.pcType ? '<span class="fd">found automatically</span>' : ''}</div>
+        ${hiddenBar('fans')}</div>
+      ${setupBanner()}
+      <div class="tiles" id="tiles">${ordered('fans', [
+        T('fan-board', laptop
+          ? tile('Laptop', '', '', esc(pcName || st.board || '—'))
+          : tile('Motherboard', '', '', esc((st.board || '—').replace('Micro-Star International Co., Ltd.', 'MSI')))),
+        T('fan-bios', tile('BIOS version', esc(st.bios || '--'), '', st.biosDate ? `Released ${esc(st.biosDate)}` : '')),
+        T('fan-ctrl', tile('Fan control', '<span id="ctrlMode">--</span>', '', 'Who decides the fan speed')),
+      ])}</div>
+      ${chartsArea('fans', [
+        laptop ? ['c-laptop', `<div class="card"><h2>Laptop fans</h2>
+          <div class="sub">On a laptop there is no case to place fans in: the laptop's own chip (the "EC") controls its fans by itself.
+          Most laptops don't share their fan speeds with Windows apps, so they may be missing below — that is normal, not a problem with your laptop.
+          Temperatures, usage, power and FPS still work. The graphics card fan is shown if the laptop reports it.</div></div>`, { w: 'full', fixedHeight: true }] : null,
+        laptop ? null : ['c-case', `<div class="card case-card">
+        <div class="page-head" style="margin-bottom:6px"><div><h2>My PC</h2><div class="sub">Choose your case type, then put each fan where it is (seen from the side, front on the right): ${(() => { const m = caseMax(); return casePos().map((p) => `${m[p]} ${p === 'side' ? 'on the side panel' : POS_NAME[p].toLowerCase()}`).join(', '); })()}.</div></div>
+          <div class="grow"></div>
+          <div class="cooler-pick"><span class="range-l">Case</span><div class="seg" id="caseTypeSeg">${Object.entries(CASE_TYPES).map(([id, t]) =>
+            `<button data-casetype="${id}" class="${caseType() === id ? 'on' : ''}" title="${esc(t.hint || t.name)}">${esc(t.name)}</button>`).join('')}</div></div>
+          <div class="cooler-pick"><span class="range-l">CPU cooler</span><div class="seg" id="coolerSeg">
+            <button data-cooler="air" class="${coolerType() === 'air' ? 'on' : ''}">Air cooler (CPU fan)</button>
+            <button data-cooler="aio" class="${coolerType() === 'aio' ? 'on' : ''}">AIO liquid (pump)</button></div>
+            ${!state.settings.cooler && coolerType() ? '<span class="fd">found automatically</span>' : ''}</div>
+          <button class="btn ${editing ? 'primary' : ''}" id="caseEdit">${editing ? 'Done' : 'Place fans'}</button></div>
+        <div class="case-wrap ${editing ? 'editing' : ''} ${state.settings.fanAnimations === false ? 'no-anim' : ''}">
+          <div id="caseBox"></div>
+          <div id="caseEditor" ${editing ? '' : 'hidden'}></div>
+        </div>
+      </div>`, { w: 'full', fixedHeight: true }],
+        ['c-curve', `<div class="card"><h2>Fan speed % by temperature</h2>
+          <div class="temp-which">Which temperature? <b>CPU temperature</b> for the motherboard fans and the pump · <b>GPU temperature</b> for the graphics card fans. (The BIOS speeds these fans up by the CPU temperature, and the graphics card by its own.)</div>
+          <div class="sub">How much power (%) the BIOS / GPU gives each fan at each temperature — your fan curve, learned from what the BIOS really does. Solid = really seen, dashed = estimate for temperatures your PC hasn't reached yet (the real curve inside the BIOS can't be read from Windows). It keeps learning every time the app runs.</div>
+          <div id="curveLegend"></div><div class="chart"><canvas id="cCurve"></canvas></div></div>`, { w: 'half', h: 'm' }],
+        ['c-rpm', conn.length
+          ? card('Live fan speed', 'RPM of every fan that spins, right now', 'cRpm', rpmSeries)
+          : '<div class="card"><h2>Live fan speed</h2><div class="empty">No spinning fans found yet.</div></div>', { w: 'half', h: 'm', fixedHeight: !conn.length }],
+        ['c-fantable', '<div class="card"><h2>Fans right now</h2><div class="sub">Duty = how much power the BIOS / GPU gives the fan (0–100%). RPM = how fast it actually spins.</div><div id="fanTable"></div></div>', { w: 'full', fixedHeight: true }],
+      ].filter(Boolean))}`;
+
+    // ---- case drawing + editor (skipped when you hid the "My PC" card)
+    const drawCase = () => $('#caseBox') && ($('#caseBox').innerHTML = caseSvg(fans.filter((f) => f.src === 'board'), last(), colorOf));
+    const drawEditor = () => {
+      if (!editing || !$('#caseEditor')) return;
+      const cfg = { ...(state.settings.caseFans || {}), [ICUE_KEY]: icueCfg() };
+      const dirs = caseDir();
+      const used = { ...NO_FANS };
+      const POS = casePos(), MAX = caseMax();
+      // one column per side this case type has (+ the centre column) — the grid adapts to it
+      const cols = `grid-template-columns: minmax(150px, 1.4fr) repeat(${POS.length}, minmax(70px, 1fr))${coolerType() ? ' minmax(92px, 1fr)' : ''}`;
+      const board = [...fans.filter((f) => f.src === 'board'), ...(coolerType() === 'aio' ? [icueFan()] : [])];
+      // count only fans that are shown (not old / hidden / pump headers)
+      for (const k in cfg) if (board.some((f) => f.key === k) && !isPump(k)) for (const p of POS) used[p] += cfg[k][p] || 0;
+      // The 5th column = what sits in the centre, on the CPU: the AIO pump, or the air cooler's fan
+      const ct = coolerType();
+      const centreKey = ct === 'aio' ? pumpKey() : ct === 'air' ? coolerFanKey() : null;
+      const centreName = ct === 'aio' ? 'Pump' : 'CPU cooler';
+      const top = ct
+        ? ''
+        : `<div class="ce-pump"><div><div class="fl">Which CPU cooler do you have?</div><div class="fd">Choose "Air cooler" or "AIO liquid" at the top right of this card. Then you can choose which header is your ${'pump / cooler fan'}.</div></div></div>`;
+      $('#caseEditor').innerHTML = `
+        ${top}
+        <div class="ce-h" style="${cols}"><span>Fan header</span>${POS.map((p) => `<span>${POS_NAME[p]} <em>${used[p]}/${MAX[p]}</em>
+          <button class="dir-btn" data-dir="${p}" style="--c:${AIR[dirs[p]]}" title="Click to switch">${dirs[p] === 'intake' ? '← Intake' : 'Exhaust →'}</button></span>`).join('')}
+          ${ct ? `<span>${centreName} <em>${centreKey ? 1 : 0}/1</em><span class="fd" style="font-weight:500">centre, on the CPU</span></span>` : ''}</div>
+        ${board.map((f) => {
+          const c = cfg[f.key] || {};
+          const isCentre = centreKey === f.key || (f.virtual && centreKey === 'icue');
+          const def = f.virtual ? 'iCUE fans' : isCentre && ct === 'aio' ? 'AIO pump' : FanNames.defaultName(f.key, f.raw, state.status?.static?.board) || f.raw;
+          const lockSides = isCentre && !f.virtual; // a pump / cooler fan is not on a side of the case
+          const sub = f.virtual ? 'On the Corsair iCUE LINK hub — speed not readable (controlled by iCUE)' : `Fan #${f.key.split('/').pop() * 1 + 1} · ${f.maxRpm > 0 ? 'now ' + (fanOf(last(), f.key)?.rpm ?? '--') + ' RPM' : 'not spinning'}`;
+          const centreCell = !ct ? '' : f.virtual && ct !== 'aio' ? '<span></span>'
+            : `<button class="centre-btn ${isCentre ? 'on' : ''}" data-centre="${esc(f.virtual ? 'icue' : f.key)}" title="${isCentre ? 'Click to remove' : `Make this your ${centreName.toLowerCase()}`}">${isCentre ? `✓ ${centreName}` : centreName}</button>`;
+          return `<div class="ce-row" style="${cols}">
+            <div class="ce-n"><i class="ce-sw" style="background:${colorOf(f)}"></i><div style="flex:1"><input class="ce-name" data-key="${esc(f.key)}" value="${esc(state.settings.fanNames?.[f.key] || '')}" placeholder="${esc(def)}">
+              <div class="fd">${esc(sub)}</div>
+              </div></div>
+            ${POS.map((p) => `<div class="stepper"><button data-step="-1" data-key="${esc(f.key)}" data-p="${p}" ${lockSides || (c[p] || 0) === 0 ? 'disabled' : ''}>−</button><b>${lockSides ? '–' : c[p] || 0}</b><button data-step="1" data-key="${esc(f.key)}" data-p="${p}" ${lockSides || used[p] >= MAX[p] ? 'disabled' : ''}>+</button></div>`).join('')}
+            ${centreCell}
+          </div>`;
+        }).join('')}
+        <div class="fd" style="margin-top:10px">Tip: one header can drive several fans (with a splitter) — then press + more than once. Intake / Exhaust is set per side of the case: click it to switch. ${ct === 'aio' ? 'Pump: press it on the header your pump is plugged into (with Corsair iCUE LINK the pump is usually on the "CPU Fan" header, or on the hub = "iCUE fans").' : ''}</div>`;
+    };
+    drawCase();
+    drawEditor();
+    on($('#page'), 'click', (e) => {
+      const ctb = e.target.closest('[data-casetype]');
+      if (ctb) return cp.setSettings({ caseType: ctb.dataset.casetype }).then((s) => { state.settings = s; render(); });
+      const pt = e.target.closest('[data-pctype]');
+      if (pt) return cp.setSettings({ pcType: pt.dataset.pctype }).then((s) => { state.settings = s; render(); });
+      if (e.target.closest('#caseEdit')) {
+        state.caseEdit = !editing;
+        return render();
+      }
+      const cb = e.target.closest('[data-cooler]');
+      if (cb) {
+        return cp.setSettings({ cooler: cb.dataset.cooler }).then((s) => {
+          state.settings = s;
+          $$('#coolerSeg button').forEach((x) => x.classList.toggle('on', x === cb));
+          drawCase();
+          drawEditor();
+        });
+      }
+      // Pump / CPU cooler column: one header at a time; press again to remove
+      const cn = e.target.closest('[data-centre]');
+      if (cn) {
+        const key = cn.dataset.centre;
+        const ct = coolerType();
+        const current = ct === 'aio' ? pumpKey() : coolerFanKey();
+        const off = current === key;
+        const patch = ct === 'aio' ? { cooler: 'aio', casePump: off ? 'none' : key } : { cooler: 'air', coolerFan: off ? '' : key };
+        if (!off && key !== 'icue') patch.caseFans = { [key]: { ...NO_FANS } }; // it moves to the centre
+        return cp.setSettings(patch).then((s) => { state.settings = s; render(); });
+      }
+      const d = e.target.closest('[data-dir]');
+      if (d) {
+        const p = d.dataset.dir;
+        const nu = caseDir()[p] === 'intake' ? 'exhaust' : 'intake';
+        return cp.setSettings({ caseDir: { ...caseDir(), [p]: nu } }).then((s) => { state.settings = s; drawCase(); drawEditor(); });
+      }
+      const b = e.target.closest('[data-step]');
+      if (b) {
+        const key = b.dataset.key, p = b.dataset.p;
+        const now = key === ICUE_KEY ? icueCfg() : state.settings.caseFans?.[key] || {};
+        const cur = now[p] || 0;
+        cp.setSettings({ caseFans: { [key]: { ...now, [p]: Math.max(0, cur + Number(b.dataset.step)) } } }).then((s) => {
+          state.settings = s;
+          drawCase();
+          drawEditor();
+        });
+      }
+    });
+    on($('#page'), 'change', (e) => {
+      if (e.target.id === 'coolerFanSel') {
+        const key = e.target.value;
+        const patch = { coolerFan: key };
+        if (key) patch.caseFans = { [key]: { ...NO_FANS } };
+        return cp.setSettings(patch).then((s) => { state.settings = s; drawCase(); drawEditor(); });
+      }
+      if (e.target.id === 'pumpSel') {
+        const key = e.target.value;
+        const patch = { casePump: key };
+        if (key && key !== 'icue') patch.caseFans = { [key]: { ...NO_FANS } }; // a pump is not on a side of the case
+        return cp.setSettings(patch).then((s) => { state.settings = s; drawCase(); drawEditor(); });
+      }
+      const inp = e.target.closest('.ce-name');
+      if (!inp) return;
+      cp.setSettings({ fanNames: { [inp.dataset.key]: inp.value.trim() } }).then((s) => {
+        state.settings = s;
+        render();
+      });
+    });
+
+    // ---- live RPM chart (only fans that actually spin)
+    const upRpm = conn.length && $('#cRpm') ? liveChart('cRpm', conn.map((f) => ({ label: f.name, color: colorOf(f), get: (r) => fanOf(r, f.key)?.rpm })), { unit: '', suggestedMin: 0 }) : null;
+
+    // ---- fan curve (remembered by the app across restarts)
+    // Each fan's name also says which temperature it follows
+    const curveLabel = (f) => `${f.name} · ${f.src === 'gpu' ? 'GPU' : 'CPU'} temp`;
+    // Solid line = what the BIOS really did. Dashed line = estimate for temperatures not reached yet.
+    const curveChart = $('#cCurve') && make($('#cCurve'), {
+      type: 'scatter', unit: '%', min: 0, max: 100, xUnit: '°C', xTitle: 'Temperature (°C) — CPU for motherboard fans & pump, GPU for GPU fans', xMax: 95,
+      series: [...conn.map((f) => ({ label: curveLabel(f), color: colorOf(f) })), ...conn.map((f) => ({ label: `${curveLabel(f)} (estimated)`, color: colorOf(f), dash: true }))],
+    });
+    if (curveChart) {
+      curveChart.data.datasets.forEach((ds, i) => {
+        if (i >= conn.length) { ds.pointRadius = 0; ds.pointHoverRadius = 3; ds.borderWidth = 1.5; ds.tension = 0; }
+      });
+      charts.push(curveChart);
+    }
+    if ($('#curveLegend')) $('#curveLegend').innerHTML = legend(conn.map((f) => ({ label: curveLabel(f), color: colorOf(f) }))).replace('</div>', '<span><i class="dash" style="color:var(--ink-2)"></i>Estimated — not reached yet</span></div>') ||
+      `<div class="legend"><span><i class="dash" style="color:var(--ink-2)"></i>Estimated — not reached yet</span></div>`;
+    // Most BIOS curves reach 100% by about 85 °C, so the estimate climbs at least that fast from the last real point
+    function estimate(points) {
+      if (!points.length) return [];
+      const lastP = points[points.length - 1];
+      if (lastP.temp >= 95) return [];
+      if (lastP.pct >= 100) return [{ x: lastP.temp, y: 100 }, { x: 95, y: 100 }];
+      const tail = points.slice(-4);
+      const seen = tail.length > 1 && lastP.temp > tail[0].temp ? (lastP.pct - tail[0].pct) / (lastP.temp - tail[0].temp) : 0;
+      const needed = lastP.temp < 85 ? (100 - lastP.pct) / (85 - lastP.temp) : 100;
+      const slope = Math.max(seen, needed);
+      const out = [{ x: lastP.temp, y: lastP.pct }];
+      const full = lastP.temp + (100 - lastP.pct) / slope; // where it reaches 100%
+      for (let t = Math.ceil((lastP.temp + 1) / 5) * 5; t <= 95; t += 5) {
+        if (t > full && out[out.length - 1].y < 100) out.push({ x: Math.round(full * 10) / 10, y: 100 });
+        out.push({ x: t, y: Math.min(100, Math.round(lastP.pct + slope * (t - lastP.temp))) });
+      }
+      return out;
+    }
+    const drawCurve = async () => {
+      if (!curveChart) return; // hidden
+      const pts = await cp.fanCurves();
+      conn.forEach((f, i) => {
+        const real = pts[f.key] || [];
+        curveChart.data.datasets[i].data = real.map((p) => ({ x: p.temp, y: p.pct }));
+        curveChart.data.datasets[i + conn.length].data = estimate(real);
+      });
+      curveChart.update('none');
+    };
+    drawCurve();
+
+    // ---- table, grouped like MSI Center (CPU cooling / System fans / Graphics card)
+    const draw = () => {
+      const s = last();
+      if (!s) return;
+      const byGroup = {};
+      for (const f of fans) (byGroup[FanNames.group(f.name, f.src)] = byGroup[FanNames.group(f.name, f.src)] || []).push(f);
+      const rows = [];
+      for (const g of FanNames.GROUPS) {
+        if (!byGroup[g]) continue;
+        rows.push(`<tr class="grp"><td colspan="5">${g}</td></tr>`);
+        for (const f of byGroup[g]) {
+          const now = fanOf(s, f.key);
+          const pct = now?.pct;
+          const isOn = f.maxRpm > 0;
+          rows.push(`<tr class="${isOn ? '' : 'dim'}"><td><i class="ce-sw" style="background:${colorOf(f)}"></i>${esc(f.name)}</td>
+            <td>${isOn ? (now ? now.rpm : '--') + ' RPM' : 'Not connected'}</td>
+            <td><div class="bar-cell"><div class="mini-bar"><i style="width:${pct ?? 0}%;background:${colorOf(f)}"></i></div>${pct != null ? pct + '%' : '--'}</div></td>
+            <td>${isOn ? `${f.minRpm} – ${f.maxRpm} RPM` : '—'}</td>
+            <td>${ctrlText(now?.mode, f.src)}</td></tr>`);
+        }
+      }
+      if ($('#fanTable')) $('#fanTable').innerHTML = fans.length
+        ? `<table class="fan-table"><tr><th>Fan</th><th>Speed now</th><th>Duty now</th><th>Range since start</th><th>Controlled by</th></tr>${rows.join('')}</table>
+           <div class="sub" style="margin-top:8px">Empty fan headers (0 RPM) are hidden. GPU fans stop at low temperature on purpose ("0 RPM mode"). Rename a fan with <b>Place fans</b>.</div>`
+        : '<div class="empty">No fans found yet. Motherboard fans need administrator + PawnIO (see Setup).</div>';
+      const modes = s.board.fans.map((f) => f.mode).filter((m) => m && m !== 'Undefined');
+      if ($('#ctrlMode')) $('#ctrlMode').textContent = s.board.fans.length ? (modes.some((m) => m === 'Software') ? 'Software' : 'BIOS') : s.gpu.fans.length ? 'BIOS / GPU' : '--';
+      $$('[data-rpm]').forEach((el) => (el.textContent = `${fanOf(s, el.dataset.rpm)?.rpm ?? '--'} RPM`));
+      $$('[data-pump]').forEach((el) => (el.textContent = fanOf(s, el.dataset.pump)?.rpm ?? '--'));
+      $$('[data-rpmnum]').forEach((el) => (el.textContent = fanOf(s, el.dataset.rpmnum)?.rpm ?? '--'));
+      const gf = s.gpu.fans.map((g) => g.rpm);
+      if ($('#caseCpu')) $('#caseCpu').textContent = `${f0(s.cpu.temp)}°C`;
+      if ($('#caseGpu')) $('#caseGpu').textContent = `${f0(s.gpu.temp)}°C · ${gf.length ? Math.max(...gf) + ' RPM' : '--'}`;
+    };
+    draw();
+    bindRange();
+    let ticks = 0;
+    onTick = () => {
+      const now = all();
+      if (now.length !== fans.length || now.filter((f) => f.maxRpm > 0).length !== conn.length) return render(); // a fan appeared / started
+      fans = now;
+      draw();
+      upRpm && upRpm();
+      if (++ticks % 10 === 0) {
+        drawCurve();
+        if (!document.activeElement?.classList.contains('ce-name')) drawCase(); // refresh spin speeds
+      }
+    };
+  };
+
+  // ---------------- sessions
+  pages.sessions = async () => {
+    if (state.compare) return compareView(state.compare);
+    if (state.sessionId) return sessionDetail(state.sessionId);
+    const list = (await cp.listSessions()).filter((s) => !state.pick || !s.live);
+    const picking = Array.isArray(state.pick);
+    const total = list.reduce((a, s) => a + (s.size || 0), 0);
+    const byGame = state.settings.sessionsView === 'game';
+    // By game: each game shows its latest N sessions (Setup: 3 / 4 / 5); older ones are a scroll away
+    const perGame = [3, 4, 5].includes(state.settings.sessionsPerGame) ? state.settings.sessionsPerGame : 3;
+    const when = (s) => new Date(s.startedAt).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    // Latest first: every session, newest on top, whatever the game
+    const fullRow = (s) => {
+      const m = s.summary || {};
+      const tl = tagLine(s.tags);
+      return `<button class="session-row" data-id="${esc(s.id)}">
+        <div><div class="nm">${esc(s.name || 'Recording…')}${s.live ? '<span class="live">● RECORDING</span>' : ''}</div><div class="dt">${when(s)}<span class="sz">${fmtSize(s.size)}</span>${s.shots ? `<span class="sz">· ${s.shots} screenshot${s.shots > 1 ? 's' : ''}</span>` : ''}</div>
+          ${tl ? `<div class="tagline">${tl}</div>` : ''}</div>
+        <div class="c">Duration<b>${fmtDur(m.duration || 0)}</b></div>
+        <div class="c">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
+        <div class="c">CPU max<b>${m.cpuTemp ? Math.round(m.cpuTemp.max) + '°' : '--'}</b></div>
+        <div class="c">GPU max<b>${m.gpuTemp ? Math.round(m.gpuTemp.max) + '°' : '--'}</b></div>
+        <div class="c">›</div></button>`;
+    };
+    // By game: only the FPS and the key settings, so you can compare sessions of the same game at a glance
+    const gameRow = (s) => {
+      const m = s.summary || {};
+      return `<button class="session-row game-row" data-id="${esc(s.id)}">
+        <div><div class="nm">${when(s)}${s.live ? '<span class="live">● RECORDING</span>' : ''}</div><div class="dt">${fmtDur(m.duration || 0)}${s.shots ? ` · ${s.shots} screenshot${s.shots > 1 ? 's' : ''}` : ''}</div></div>
+        <div class="c">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
+        <div class="c">1% low<b>${m.low1 ?? '--'}</b></div>
+        <div class="c">›</div>
+        <div class="tagline gr-tags">${tagLine(s.tags) || '<span class="fd">No graphics settings saved</span>'}</div></button>`;
+    };
+    let body;
+    if (!list.length) body = '<div class="card"><div class="empty">No sessions yet. Press <b>Start recording</b>, play for a while, then press it again.</div></div>';
+    else if (!byGame) body = list.map(fullRow).join('');
+    else {
+      const groups = new Map();
+      for (const s of list) {
+        const g = s.game || 'No game detected';
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push(s);
+      }
+      // each game is a card like the charts: 2 per row, drag ⠿ to move, ⇔ for full width, × to hide
+      body = chartsArea('sessions', [...groups.entries()].map(([g, ss]) => {
+        const best = Math.max(...ss.map((s) => s.summary?.avgFps || 0));
+        const more = ss.length - perGame;
+        return [g, `<div class="card game-card"><h2>${esc(g)}</h2><div class="sub">${ss.length} session${ss.length > 1 ? 's' : ''}${best ? ` · best average ${best} FPS` : ''}</div>
+          <div class="gc-list ${more > 0 ? 'scrolls' : ''}">${ss.map(gameRow).join('')}</div>
+          ${more > 0 ? `<div class="gc-more">↓ ${more} older — scroll the list</div>` : ''}</div>`, { w: 'half', fixedHeight: true }];
+      }));
+    }
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Sessions</h1><p>Press <b>Start recording</b> (top right) or <span class="kbd">${esc(hk().record)}</span> in a game${state.settings.recSound !== false ? ' (you hear a beep)' : ''}. When you stop, the whole session is saved here with its charts.</p></div>
+      <div class="grow"></div>${list.length ? `<span class="sz-total">${fmtSize(total)} total</span>` : ''}
+        ${byGame ? hiddenBar('sessions') : ''}
+        <div class="seg" id="viewSeg" title="How to list the sessions"><button data-v="latest" class="${byGame ? '' : 'on'}">Latest first</button><button data-v="game" class="${byGame ? 'on' : ''}">By game</button></div>
+        ${list.length > 1 ? `<button class="btn ${picking ? 'primary' : ''}" id="cmpBtn" title="Pick two sessions and see them side by side">Compare</button>` : ''}
+        <button class="btn" id="openFolder">Open folder</button></div>
+      ${picking ? `<div class="banner pick-banner"><div><b>Compare: pick ${state.pick.length ? 'one more session' : 'two sessions'}</b> (${state.pick.length} of 2) — e.g. the same game on High and on Ultra, or DLSS Quality and Balanced.</div><button class="btn" id="pickCancel">Cancel</button></div>`
+        : '<div class="sub" style="margin:-8px 0 12px">Sessions shorter than 20 seconds are not kept.</div>'}
+      <div class="session-list ${picking ? 'picking' : ''}">${body}</div>`;
+    $('#openFolder').onclick = () => cp.openSessionsFolder();
+    if ($('#cmpBtn')) $('#cmpBtn').onclick = () => { state.pick = picking ? null : []; render(); };
+    if ($('#pickCancel')) $('#pickCancel').onclick = () => { state.pick = null; render(); };
+    if (picking) $$('.session-row').forEach((b) => b.classList.toggle('picked', state.pick.includes(b.dataset.id)));
+    // each game's list is exactly as tall as its first N sessions (rows can be 1 or 2 lines tall)
+    $$('.gc-list.scrolls').forEach((l) => {
+      const rows = l.children, top = l.getBoundingClientRect().top;
+      l.style.maxHeight = Math.ceil(rows[perGame - 1].getBoundingClientRect().bottom - top) + 'px';
+      const more = l.nextElementSibling;
+      l.onscroll = () => {
+        const end = l.scrollTop + l.clientHeight >= l.scrollHeight - 4;
+        l.classList.toggle('at-end', end);
+        if (more) more.classList.toggle('done', end);
+      };
+    });
+    $('#viewSeg').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      cp.setSettings({ sessionsView: b.dataset.v }).then((s) => { state.settings = s; render(); });
+    };
+    $$('.session-row').forEach((b) => (b.onclick = () => {
+      const id = b.dataset.id;
+      if (!picking) { state.sessionId = id; return render(); }
+      // compare mode: click to pick / un-pick; the second pick opens the comparison
+      state.pick = state.pick.includes(id) ? state.pick.filter((x) => x !== id) : [...state.pick, id];
+      if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; }
+      render();
+    }));
+    onTick = null;
+  };
+
+  // ---------------- compare two sessions side by side
+  async function compareView(ids) {
+    const got = await Promise.all(ids.map((id) => cp.getSession(id)));
+    if (got.some((x) => !x)) { state.compare = null; return render(); }
+    // A = the older one, B = the newer one ("what changed since"); ⇄ swaps them
+    let [A, B] = got.sort((x, y) => x.startedAt - y.startedAt);
+    if (state.compareSwap) [A, B] = [B, A];
+    const list = (s, k) => s.samples.map((r) => r[k]).filter((v) => v != null && v > 0);
+    const av = (s, k) => { const v = list(s, k); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const mx = (s, k) => { const v = list(s, k); return v.length ? Math.max(...v) : null; };
+    const power = (s) => av(s, 'sp') ?? av(s, 'tp');
+    const fps = (s) => s.summary?.avgFps ?? av(s, 'fps');
+    // [label, value(session), unit, which is better ('high' | 'low' | null), decimals, show % difference]
+    const METRICS = [
+      ['FPS', null],
+      ['Average FPS', fps, '', 'high', 0, true],
+      ['1% low', (s) => s.summary?.low1 ?? null, '', 'high', 0, true],
+      ['0.1% low', (s) => s.summary?.low01 ?? null, '', 'high', 0, true],
+      ['Frame time', (s) => av(s, 'ft'), ' ms', 'low', 1, false],
+      ['Temperatures', null],
+      ['CPU max', (s) => mx(s, 'ct'), '°C', 'low', 0, false],
+      ['CPU average', (s) => av(s, 'ct'), '°C', 'low', 0, false],
+      ['GPU max', (s) => mx(s, 'gt'), '°C', 'low', 0, false],
+      ['GPU average', (s) => av(s, 'gt'), '°C', 'low', 0, false],
+      ['GPU hot spot max', (s) => mx(s, 'gh'), '°C', 'low', 0, false],
+      ['Power', null],
+      ['Whole PC ≈ average', power, ' W', 'low', 0, true],
+      ['CPU average', (s) => av(s, 'cp'), ' W', 'low', 0, true],
+      ['GPU average', (s) => av(s, 'gp'), ' W', 'low', 0, true],
+      ['FPS per watt', (s) => (fps(s) && power(s) ? fps(s) / power(s) : null), '', 'high', 2, true],
+      ['More', null],
+      ['CPU usage', (s) => av(s, 'cl'), '%', null, 0, false],
+      ['GPU usage', (s) => av(s, 'gl'), '%', null, 0, false],
+      ['VRAM max', (s) => { const v = mx(s, 'vr'); return v ? v / 1024 : null; }, ' GB', 'low', 1, false],
+      ['Render latency', (s) => av(s, 'lat'), ' ms', 'low', 1, false],
+      ['PC latency (Reflex)', (s) => av(s, 'pcl'), ' ms', 'low', 1, false],
+    ];
+    const fmt = (v, d) => (v == null ? '--' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }));
+    const diff = (a, b, unit, better, d, pct) => {
+      if (a == null || b == null) return '<span class="fd">—</span>';
+      const x = b - a;
+      if (Math.abs(x) < 0.5 * 10 ** -d) return '<span class="fd">same</span>';
+      const good = better ? (better === 'high' ? x > 0 : x < 0) : null;
+      const p = pct && a ? ` (${x > 0 ? '+' : ''}${Math.round((x / a) * 100)}%)` : '';
+      return `<span class="${good == null ? '' : good ? 'up' : 'down'}">${x > 0 ? '+' : '−'}${fmt(Math.abs(x), d)}${unit.trim() === '°C' ? '°' : unit}${p}</span>`;
+    };
+    const rowsHtml = METRICS.map(([label, get, unit, better, d, pct]) => {
+      if (!get) return `<div class="cmp-sec">${label}</div>`;
+      const a = get(A), b = get(B);
+      if (a == null && b == null) return '';
+      return `<div class="cmp-row"><span>${label}</span><b>${fmt(a, d)}${a == null ? '' : unit}</b><b>${fmt(b, d)}${b == null ? '' : unit}</b>${diff(a, b, unit, better, d, pct)}</div>`;
+    }).join('');
+    // what held the FPS back in each
+    const bnText = (s) => { const b = boundShare(s.samples); return b ? `${BOUND_NAME[b.main]} ${b[b.main]}%` : '--'; };
+    // the key graphics settings, differences marked
+    const tags = (s) => ({ ...(s.autoTags || {}), ...(s.tags || {}) });
+    const tA = tags(A), tB = tags(B);
+    const KEYS = [['Quality', (t) => t.quality?.join(' / ')], ['Upscaling', (t) => t.upscaling], ['Ray tracing', (t) => t.rt], ['Frame generation', (t) => t.fg], ['Resolution', (t) => t.res]];
+    const setRows = KEYS.map(([label, g]) => {
+      const a = g(tA) || '--', b = g(tB) || '--';
+      if (a === '--' && b === '--') return '';
+      return `<div class="cmp-row ${a !== b ? 'changed' : ''}"><span>${label}</span><b>${esc(a)}</b><b>${esc(b)}</b>${a !== b ? '<span class="chg-dot">changed</span>' : '<span class="fd">same</span>'}</div>`;
+    }).join('');
+    const head = (s, letter) => `<div class="cmp-head"><span class="cmp-l">${letter}</span><div><div class="nm">${esc(s.name || 'Session')}</div>
+      <div class="dt">${new Date(s.startedAt).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${fmtDur(s.summary?.duration || 0)}</div></div></div>`;
+    // the headline: what B does differently from A
+    const fa = fps(A), fb = fps(B), pa = power(A), pb = power(B), ga = mx(A, 'gt'), gb = mx(B, 'gt');
+    const big = (label, a, b, unit, better, pct) => {
+      if (a == null || b == null) return tile(label, '--', '', 'Not in both sessions');
+      const x = b - a, p = a ? Math.round((x / a) * 100) : 0;
+      const good = better === 'high' ? x > 0 : x < 0;
+      const val = pct ? `${p > 0 ? '+' : ''}${p}` : `${x > 0 ? '+' : ''}${Math.round(x)}`;
+      return tile(label, val, pct ? '%' : unit, `A ${Math.round(a)}${unit} → B ${Math.round(b)}${unit}`, Math.round(x) ? `<span class="status-chip ${good ? 'good' : 'critical'}">${good ? 'better' : 'worse'}</span>` : '');
+    };
+    const CH = [['fps', 'FPS', '', 0], ['gt', 'GPU temp', '°', 30], ['ct', 'CPU temp', '°', 30], ['sp', 'Power ≈', ' W', 0], ['gl', 'GPU usage', '%', 0], ['gb', 'GPU busy', '%', 0]];
+    if (!CH.find((c) => c[0] === state.compareChart)) state.compareChart = 'fps';
+
+    $('#page').innerHTML = `
+      <button class="back" id="back">‹ All sessions</button>
+      <div class="page-head"><div><h1>Compare</h1><p>B compared with A — green is better, red is worse.</p></div><div class="grow"></div>
+        <button class="btn" id="swap" title="Swap A and B">⇄ Swap</button><button class="btn" id="again">Pick other sessions</button></div>
+      <div class="cmp-heads">${head(A, 'A')}${head(B, 'B')}</div>
+      <div class="tiles">
+        ${big('Average FPS', fa, fb, ' FPS', 'high', true)}
+        ${big('1% low', A.summary?.low1, B.summary?.low1, ' FPS', 'high', true)}
+        ${big('GPU temperature max', ga, gb, '°C', 'low', false)}
+        ${big('Power usage ≈', pa, pb, ' W', 'low', false)}
+      </div>
+      <div class="cmp-grid">
+        <div class="card"><h2>Numbers</h2><div class="cmp-table"><div class="cmp-row cmp-th"><span></span><b>A</b><b>B</b><span>B vs A</span></div>${rowsHtml}
+          <div class="cmp-row"><span>Bottleneck</span><b>${bnText(A)}</b><b>${bnText(B)}</b><span></span></div></div></div>
+        <div>
+          <div class="card"><h2>Graphics settings</h2><div class="cmp-table"><div class="cmp-row cmp-th"><span></span><b>A</b><b>B</b><span></span></div>${setRows || '<div class="empty">No graphics settings saved for these sessions.</div>'}</div></div>
+          <div class="card"><h2>Over time</h2><div class="sub">Both sessions from their start, 5-second averages</div>
+            <div class="seg cmp-seg" id="cmpSeg">${CH.map(([k, n]) => `<button data-v="${k}" class="${state.compareChart === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+            ${legend([{ label: 'A', color: S[0] }, { label: 'B', color: S[1] }])}<div class="chart tall"><canvas id="cmpC"></canvas></div></div>
+        </div>
+      </div>`;
+    $('#back').onclick = () => { state.compare = null; render(); };
+    $('#again').onclick = () => { state.compare = null; state.pick = []; render(); };
+    $('#swap').onclick = () => { state.compareSwap = !state.compareSwap; render(); };
+    $('#cmpSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) { state.compareChart = b.dataset.v; render(); } };
+    destroyCharts();
+    const [k, , unit, sugMin] = CH.find((c) => c[0] === state.compareChart);
+    const smooth = (s) => {
+      const key = k === 'sp' && !s.samples.some((r) => r.sp != null) ? 'tp' : k; // old sessions: CPU + GPU
+      const b = new Map();
+      for (const r of s.samples) { if (r[key] == null) continue; const i = Math.floor(r.t / 5); if (!b.has(i)) b.set(i, []); b.get(i).push(r[key]); }
+      return [...b.entries()].map(([i, v]) => ({ x: i * 5 + 2.5, y: v.reduce((a, c) => a + c, 0) / v.length }));
+    };
+    const dA = smooth(A), dB = smooth(B);
+    const xMax = Math.max(dA.at(-1)?.x || 0, dB.at(-1)?.x || 0) || undefined;
+    const ch = make($('#cmpC'), { series: [{ label: 'A', color: S[0] }, { label: 'B', color: S[1] }], unit, suggestedMin: sugMin, xMode: 'duration', xMin: 0, xMax, ...(unit === '%' ? { min: 0, max: 100 } : {}) });
+    ch.data.datasets[0].data = dA;
+    ch.data.datasets[1].data = dB;
+    ch.update('none');
+    charts.push(ch);
+    onTick = null;
+  }
+
+  // "Ultra / High · DLSS Quality · RT off · 2560 x 1440" — the key settings of a session as small chips
+  function tagLine(t) {
+    if (!t) return '';
+    const parts = [
+      t.quality?.length ? t.quality.join(' / ') : null,
+      t.upscaling ? (t.upscaling === 'Off' ? 'Upscaling off' : t.upscaling) : null,
+      t.rt ? (t.rt === 'Off' ? 'RT off' : t.rt === 'On' ? 'RT on' : t.rt === 'Path tracing' ? t.rt : `RT ${t.rt}`) : null,
+      t.fg && t.fg !== 'Off' ? `Frame gen ${t.fg === 'On' ? 'on' : t.fg}` : null,
+      t.res || null,
+    ].filter(Boolean);
+    return parts.map((p) => `<span class="tag">${esc(p)}</span>`).join('');
+  }
+
+  const SESSION_CHARTS = [
+    { id: 'temps', name: 'Temperatures', sub: '°C over the whole session', unit: '°', sugMin: 30, series: [['CPU', 'ct'], ['GPU core', 'gt'], ['GPU hot spot', 'gh']] },
+    { id: 'fps', name: 'FPS', sub: 'Average FPS each second and the 1% low', unit: '', sugMin: 0, series: [['FPS', 'fps'], ['1% low', 'low', true]] },
+    { id: 'graphics', name: 'Graphics', panel: true }, // the game's graphics settings + your screenshots (not a chart)
+    { id: 'usage', name: 'Usage', sub: 'CPU, GPU and RAM, %', unit: '%', min: 0, max: 100, series: [['CPU', 'cl'], ['GPU', 'gl'], ['RAM', 'rl']] },
+    { id: 'vram', name: 'VRAM', sub: 'Graphics card memory used, GB — near the top = the game may stutter or lower textures', unit: ' GB', sugMin: 0, vram: true, series: [['VRAM used', 'vrg']] },
+    { id: 'power', name: 'Power', sub: 'Watts — CPU and GPU are measured; whole PC ≈ adds an estimate for the motherboard, RAM, drives and fans', unit: ' W', sugMin: 0, stats: true,
+      series: [['CPU', 'cp'], ['GPU', 'gp'], ['CPU + GPU', 'tp'], ['Whole PC ≈', 'sp']] },
+    { id: 'clocks', name: 'Clock speed', sub: 'MHz — CPU = its fastest core', unit: ' MHz', sugMin: 0, stats: true, series: [['CPU', 'cc'], ['GPU', 'gc']] },
+    { id: 'latency', name: 'Latency', sub: 'ms — lower feels more responsive. Render latency: from the start of a frame until it is on the screen (every game). PC latency: only games with NVIDIA Reflex', unit: ' ms', sugMin: 0, stats: true, series: [['Render latency', 'lat'], ['PC latency (Reflex)', 'pcl']] },
+    { id: 'bottleneck', name: 'Bottleneck', sub: '% of each frame the graphics card and the processor were busy. Near 100% = that part is the limit (GPU-bound / CPU-bound). Both lower = an FPS cap, V-Sync or the game holds the FPS', unit: '%', min: 0, max: 100, stats: true, series: [['GPU busy', 'gb'], ['CPU busy', 'cb']], note: BOUND_NOTE },
+    { id: 'drives', name: 'Drives', sub: '°C of each SSD — NVMe drives get hot while loading; around 70–80 °C they slow down', unit: '°', sugMin: 25, arr: 'dt' },
+    { id: 'diskio', name: 'Drive speed', sub: 'MB/s read and written by all drives together — loading screens show as spikes', unit: ' MB/s', sugMin: 0, stats: true, series: [['Read', 'dr'], ['Write', 'dw']] },
+    { id: 'battery', name: 'Battery', sub: 'Laptop: battery charge % during the session — green where it went up (charging), red where it went down (on battery)', unit: '%', min: 0, max: 100, laptop: true, series: [['Battery', 'bp']] },
+    { id: 'fanrpm', name: 'Fan speed', sub: 'RPM of every fan', unit: '', sugMin: 0, fans: 'rpm' },
+    { id: 'fanpct', name: 'Fan duty (BIOS)', sub: 'The % the BIOS / GPU gave each fan', unit: '%', min: 0, max: 100, fans: 'pct' },
+    { id: 'curve', name: 'Fan curve (observed)', sub: 'Duty % at each temperature, rebuilt from this session', curve: true },
+  ];
+
+  // What held the FPS back in a session, from its saved seconds: share of seconds GPU-bound / CPU-bound / limited
+  // gpu / cpu / limit (FPS limit or V-Sync) / fast (processor-bound, but faster than the screen — no real loss)
+  const BOUND_NAME = { gpu: 'GPU-bound', cpu: 'CPU-bound', limit: 'At the limit', fast: 'Faster than screen' };
+  const BOUND_KEYS = ['gpu', 'cpu', 'limit', 'fast'];
+  const boundShort = (k) => ({ gpu: 'GPU', cpu: 'CPU', limit: 'Limit', fast: 'CPU' }[k]);
+  function boundShare(rows) {
+    const b = rows.filter((r) => r.bn);
+    if (b.length < 5) return null;
+    const pc = (k) => Math.round((b.filter((r) => r.bn === k).length / b.length) * 100);
+    const out = { gpu: pc('gpu'), cpu: pc('cpu'), limit: pc('limit'), fast: pc('fast') };
+    out.main = BOUND_KEYS.slice().sort((x, y) => out[y] - out[x])[0];
+    return out;
+  }
+  // what the main result means, in a few words ("V-Sync 240 Hz", "faster than your 240 Hz screen")
+  const boundHint = (k, why) => (k === 'limit' ? (why ? ` (${why})` : ' (FPS limit / V-Sync)') : k === 'fast' ? ' — no real loss' : '');
+  function boundTile(rows, why) {
+    const b = boundShare(rows);
+    if (!b) return tile('Bottleneck', '--', '', 'Not recorded (older session)');
+    const others = BOUND_KEYS.filter((k) => k !== b.main && b[k] > 0).map((k) => `${BOUND_NAME[k]} ${b[k]}%`).join(' · ');
+    return tile('Bottleneck', boundShort(b.main), `${b[b.main]}%`, `${BOUND_NAME[b.main]}${boundHint(b.main, why)} of the time${others ? ' · ' + others : ''}`, boundChip(b.cpu));
+  }
+
+  async function sessionDetail(id) {
+    const s = await cp.getSession(id);
+    if (!s) {
+      state.sessionId = null;
+      return render();
+    }
+    const m = s.summary || {};
+    const rows = s.samples;
+    // VRAM (graphics card memory): saved every second as MB → GB for the box and the chart (works for old sessions too)
+    for (const r of rows) r.vrg = r.vr != null ? Math.round((r.vr / 1024) * 100) / 100 : null;
+    const vrams = rows.map((r) => r.vrg).filter((v) => v != null);
+    const vramTotalGB = (m.vramTotal || s.vramTotal || last()?.gpu?.vramTotal || 0) / 1024;
+    const vramMax = vrams.length ? Math.max(...vrams) : null;
+    const vramAvg = vrams.length ? vrams.reduce((a, b) => a + b, 0) / vrams.length : null;
+    const boardName = s.hardware?.board || state.status?.static?.board;
+    // only fans that actually spun during the session
+    const fanIdx = s.fans.map((f, i) => i).filter((i) => !FanNames.phantom(s.fans[i].key, boardName) && rows.some((r) => (r.rpm[i] || 0) > 0));
+    const fanName = (i) => FanNames.name(s.fans[i].key, s.fans[i].name, state.settings, boardName);
+    const has = (c) => {
+      if (c.panel) return true;
+      if (c.curve) return (m.curves || []).some((x) => x.points.length);
+      if (c.fans) return fanIdx.some((i) => rows.some((r) => r[c.fans][i] != null));
+      if (c.arr) return rows.some((r) => (r[c.arr] || []).some((v) => v != null));
+      return c.series.some(([, k]) => rows.some((r) => r[k] != null));
+    };
+    if (!SESSION_CHARTS.find((c) => c.id === state.sessionChart)) state.sessionChart = 'temps';
+
+    $('#page').innerHTML = `
+      <button class="back" id="back">‹ All sessions</button>
+      <div class="page-head"><div><h1 id="sName">${esc(s.name || 'Recording…')}</h1><p>${new Date(s.startedAt).toLocaleString('en-GB')} · ${fmtDur(m.duration || 0)} · ${fmtSize(s.size)}${s.hardware?.cpu ? ' · ' + esc(s.hardware.cpu) : ''}${s.hardware?.gpu ? ' · ' + esc(s.hardware.gpu) : ''}</p></div>
+        <div class="grow"></div><div class="head-btns">${hiddenBar('session')}${s.live ? '' : '<button class="btn" id="cmpWith" title="Pick another session to see both side by side">Compare with…</button>'}<button class="btn" id="rename">Rename</button><button class="btn danger" id="del">Delete</button></div></div>
+      <div class="tiles one-row many" id="tiles">${ordered('session', [
+        // × hides a box, drag a box onto another to swap them (the same for every session)
+        ['s-fps', tile('Average FPS', m.avgFps ?? '--', '', m.fps ? `min ${m.fps.min} · max ${m.fps.max}` : '')],
+        ['s-low', tile('1% low', m.low1 ?? '--', '', `0.1% low ${m.low01 ?? '--'}`)],
+        ['s-cpu', tile('CPU temp', m.cpuTemp ? Math.round(m.cpuTemp.max) : '--', '°C', m.cpuTemp ? `max · avg ${Math.round(m.cpuTemp.avg)}°` : 'Not available', m.cpuTemp ? tempChip(m.cpuTemp.max, 'cpu') : '')],
+        ['s-gpu', tile('GPU temp', m.gpuTemp ? Math.round(m.gpuTemp.max) : '--', '°C', m.gpuTemp ? `max · avg ${Math.round(m.gpuTemp.avg)}°` : '', m.gpuTemp ? tempChip(m.gpuTemp.max, 'gpu') : '')],
+        ['s-use', tile('Usage', m.cpuLoad ? Math.round(m.cpuLoad.avg) : '--', '%', `CPU avg · GPU ${m.gpuLoad ? Math.round(m.gpuLoad.avg) + '%' : '--'}`)],
+        ['s-pow', (() => {
+          // worked out from the saved seconds, so it also works for old sessions (which only have CPU + GPU)
+          const st = (k) => { const v = rows.map((r) => r[k]).filter((x) => x != null && x > 0); return v.length ? { avg: v.reduce((a, b) => a + b, 0) / v.length, max: Math.max(...v) } : null; };
+          const sp = st('sp'), tp = st('tp');
+          // (details of what is measured / estimated: the Power chart)
+          return sp ? tile('Power ≈', Math.round(sp.avg), 'W', `whole PC avg · max ${Math.round(sp.max)} W`)
+            : tp ? tile('Power', Math.round(tp.avg), 'W', `CPU + GPU avg · max ${Math.round(tp.max)} W`)
+            : tile('Power', '--', 'W', 'Not recorded');
+        })()],
+        ['s-vram', tile('VRAM', vramMax != null ? vramMax.toFixed(1) : '--', 'GB', vramMax != null ? `max · avg ${vramAvg.toFixed(1)}${vramTotalGB ? ` of ${Math.round(vramTotalGB)} GB` : ' GB'}` : 'Not recorded',
+          vramMax != null && vramTotalGB && vramMax / vramTotalGB > 0.9 ? '<span class="status-chip warning" title="Almost full — the game may stutter or lower its textures">●</span>' : '')],
+        ['s-bound', boundTile(rows, m.bottleneck?.why)],
+        // laptops only: played plugged in or on battery (and how much charge it used)
+        ...(() => {
+          const b = rows.filter((r) => r.ba != null);
+          if (!b.length) return [];
+          const onBat = Math.round((b.filter((r) => r.ba === 0).length / b.length) * 100);
+          const from = b[0].bp, to = b[b.length - 1].bp;
+          return [['s-bat', tile('Power source', onBat >= 50 ? 'Battery' : 'Plug', '', `${onBat ? `on battery ${onBat}% of the time` : 'plugged in all the time'}${from != null && to != null ? ` · ${from}% → ${to}%` : ''}`,
+            onBat ? '<span class="status-chip warning" title="Played on battery — most laptops give games less power">●</span>' : '<span class="status-chip good" title="Plugged in — full performance">✓</span>', 'txt')]];
+        })(),
+      ].map(([id, html]) => [id, hx('session', id, html)]))}</div>
+      <div class="split">
+        <div class="chart-list"><div class="cl-h">CHARTS</div>${SESSION_CHARTS.filter((c) => !c.laptop || has(c)).map((c) => `<button data-c="${c.id}" class="${state.sessionChart === c.id ? 'on' : ''}" ${has(c) ? '' : 'style="opacity:.45"'}><i></i>${c.name}</button>`).join('')}</div>
+        <div><div class="card" id="sCard"></div>
+          <div class="card" id="sFansCard"><h2>Fans in this session</h2><div class="sub">BIOS setting at the start of the session and the speeds measured during it.</div><div id="sFans"></div></div>
+        </div>
+      </div>`;
+
+    $('#back').onclick = () => { state.sessionId = null; render(); };
+    if ($('#cmpWith')) $('#cmpWith').onclick = () => { state.sessionId = null; state.pick = [id]; render(); };
+    $('#del').onclick = async () => {
+      if (!confirm('Delete this session? This cannot be undone.')) return;
+      await cp.deleteSession(id);
+      state.sessionId = null;
+      render();
+      toast('Session deleted');
+    };
+    // Electron has no prompt(), so the title turns into a text box
+    $('#rename').onclick = () => {
+      const h = $('#sName');
+      if (h.querySelector('input')) return;
+      h.innerHTML = `<input id="nameIn" maxlength="80" style="font:inherit;color:inherit;background:var(--surface-2);border:1px solid var(--accent);border-radius:8px;padding:2px 8px;width:min(520px,60vw)">`;
+      const inp = $('#nameIn');
+      inp.value = s.name || '';
+      inp.focus();
+      inp.select();
+      const done = async (saveIt) => {
+        const name = inp.value.trim();
+        if (saveIt && name) {
+          await cp.renameSession(id, name);
+          s.name = name;
+        }
+        h.textContent = s.name || 'Recording…';
+      };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+      inp.onblur = () => done(true);
+    };
+    $$('.chart-list button').forEach((b) => (b.onclick = () => { state.sessionChart = b.dataset.c; $$('.chart-list button').forEach((x) => x.classList.toggle('on', x === b)); drawSessionChart(); }));
+
+    // ---- Graphics settings of each game in this session (read from the game's own settings file + measured by PresentMon)
+    const games = Object.values(s.games || {}).sort((a, b) => (b.app === m.game) - (a.app === m.game));
+    // Changes are shown only for the main settings (clear names like "RT shadows"), never the file's technical ones
+    // (like "RT Shadows Quality 3 → 2") — this also cleans up sessions recorded before
+    const mainKeys = new Set(games.flatMap((g) => [...(g.items || []), ...(g.end || [])].map((x) => x.k)));
+    const mainOnly = (ds) => (ds || []).filter((d) => mainKeys.has(d.k));
+    const sessChanges = (s.changes || []).map((c) => ({ ...c, diffs: mainOnly(c.diffs) })).filter((c) => c.diffs.length);
+    const gfxFileHtml = !s.games
+      ? '<div class="empty">Not saved for this session — graphics settings are recorded for sessions made from now on.</div>'
+      : !games.length
+        ? '<div class="empty">No game was detected in this session (FPS needs administrator rights and a game in front).</div>'
+        : games.map((g) => {
+            const endMap = g.changed ? Object.fromEntries((g.end || []).map((x) => [x.k, x.v])) : {};
+            const cell = (k, v, extra = '') => `<div class="gs-item"><span>${esc(k)}</span><b>${esc(v)}${extra}</b></div>`;
+            const items = g.items.map((x) => cell(x.k, x.v, g.changed && endMap[x.k] != null && endMap[x.k] !== x.v ? ` <em>→ ${esc(endMap[x.k])}</em>` : ''));
+            return `<div class="gs-game">${games.length > 1 ? `<h3>${esc(g.game)}</h3>` : ''}
+              <div class="sub">${g.items.length ? `From the game's settings file${g.changed && g.items.some((x) => endMap[x.k] != null && endMap[x.k] !== x.v) ? ' — <b>you changed some settings during this session</b> (old → new)' : ''}.` : 'This game\'s settings file is not supported yet — below is only what was measured while it ran.'}</div>
+              <div class="gs-grid">${items.join('')}${(g.measured || []).map((x) => cell(x.k, x.v)).join('')}</div>
+</div>`;
+            // (the full technical list of the file is kept only for spotting changes — it is not shown)
+          }).join('');
+
+    const curveMap = Object.fromEntries((m.curves || []).map((c) => [c.key, c]));
+    $('#sFans').innerHTML = fanIdx.length
+      ? `<table><tr><th>Fan</th><th>Controlled by</th><th>Duty at start</th><th>Average</th><th>Max</th></tr>${fanIdx
+          .map((i) => {
+            const b = s.bios[i] || {};
+            const c = curveMap[s.fans[i].key];
+            return `<tr><td><span style="display:inline-block;width:10px;height:3px;border-radius:2px;background:${S[i % 8]};margin-right:8px;vertical-align:middle"></span>${esc(fanName(i))}</td>
+              <td>${ctrlText(b.mode, s.fans[i].source)}</td>
+              <td>${b.pctAtStart != null ? b.pctAtStart + '%' : '--'} · ${b.rpmAtStart ?? '--'} RPM</td>
+              <td>${c?.rpm ? c.rpm.avg + ' RPM' : '--'}</td><td>${c?.rpm ? c.rpm.max + ' RPM' : '--'}</td></tr>`;
+          })
+          .join('')}</table>`
+      : '<div class="empty">No fan data in this session.</div>';
+
+    // Settings that changed since your previous session of this game (e.g. ones the game only saves after a restart)
+    function sinceLastHtml() {
+      const sl = s.sinceLast && { ...s.sinceLast, diffs: mainOnly(s.sinceLast.diffs) };
+      if (!sl || !sl.diffs.length) return '';
+      const when = new Date(sl.startedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+      return `<div class="chg-list since-last"><div class="fd">Changed since your previous ${esc(sl.game || '')} session (${when}):</div>
+        <div class="chg"><b class="chg-n">↺</b><span>${sl.diffs.map((d) => `${esc(d.k)}: ${esc(d.from)} → <b>${esc(d.to)}</b>`).join(' · ')}</span></div></div>`;
+    }
+
+    // ---- "Graphics" category: the 5 key settings (filled in from the game's file, you can change them),
+    //      your screenshots, and every setting read from the game's file
+    function drawGraphics(box) {
+      const auto = s.autoTags || {};
+      const own = { ...(s.tags || {}) };
+      const cur = (k) => own[k] ?? auto[k];
+      const QUAL = ['Low', 'Medium', 'High', 'Very High', 'Ultra', 'Epic', 'Max'];
+      const UPS = ['Off', 'DLAA', 'DLSS Quality', 'DLSS Balanced', 'DLSS Performance', 'DLSS Ultra Performance', 'FSR Quality', 'FSR Balanced', 'FSR Performance',
+        'XeSS Quality', 'XeSS Balanced', 'XeSS Performance', 'TSR'];
+      const src = (k) => own[k] != null ? `<button class="key-reset" data-reset="${k}" title="Use what the game's settings file says">↺ automatic</button>`
+        : auto[k] != null ? '<span class="key-auto">from the game file</span>' : '<span class="key-auto">not set</span>';
+      const chips = (k, opts, multi) => {
+        const v = cur(k);
+        const sel = multi ? v || [] : v;
+        const all = [...opts, ...(multi ? sel : sel ? [sel] : []).filter((x) => !opts.includes(x))];
+        return all.map((o) => `<button class="key-chip ${(multi ? sel.includes(o) : sel === o) ? 'on' : ''}" data-k="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('');
+      };
+      const ups = cur('upscaling');
+      // "Edit by hand" off (default): only what was read from the game's file is shown, no buttons.
+      // On: you can pick / change each of the 5 yourself.
+      const manual = !!state.settings.gfxManual;
+      const KEYS = [['quality', 'Quality'], ['upscaling', 'Upscaling'], ['rt', 'Ray tracing'], ['fg', 'Frame generation'], ['res', 'Resolution']];
+      const shown = (k) => { const v = cur(k); return Array.isArray(v) ? v.join(' / ') : v; };
+      const anyKnown = KEYS.some(([k]) => shown(k));
+      const readOnly = `<div class="gs-grid key-read">${KEYS.map(([k, l]) => `<div class="gs-item"><span>${l}</span><b>${esc(shown(k) || '—')}</b></div>`).join('')}</div>
+        ${anyKnown ? '' : '<div class="fd" style="margin-top:8px">This game\'s settings file isn\'t supported yet, so nothing could be read. Turn on <b>Edit by hand</b> to set them yourself.</div>'}`;
+      const editor = `<div class="key-grid">
+            <div class="kl">Quality ${src('quality')}</div><div class="key-chips">${chips('quality', QUAL, true)}</div>
+            <div class="kl">Upscaling ${src('upscaling')}</div><div class="key-chips"><select class="key-in" data-sel="upscaling"><option value="">—</option>${[...UPS, ...(ups && !UPS.includes(ups) ? [ups] : [])].map((o) => `<option ${o === ups ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
+            <div class="kl">Ray tracing ${src('rt')}</div><div class="key-chips">${chips('rt', ['Off', 'Low', 'Medium', 'High', 'Ultra', 'Path tracing'])}</div>
+            <div class="kl">Frame generation ${src('fg')}</div><div class="key-chips">${chips('fg', ['Off', 'On', '2x', '3x', '4x'])}</div>
+            <div class="kl">Resolution ${src('res')}</div><div class="key-chips"><input class="key-in" data-in="res" list="resList" placeholder="e.g. 2560 x 1440" value="${esc(cur('res') || '')}">
+              <datalist id="resList"><option>1920 x 1080</option><option>2560 x 1440</option><option>3440 x 1440</option><option>3840 x 2160</option></datalist></div>
+          </div>`;
+      box.innerHTML = `
+        <div class="gfx-sec"><div class="page-head" style="margin:0"><div><h2>Graphics settings</h2>
+          <div class="sub">The 5 that matter most for FPS, read by themselves from the game's settings file when the game is supported.${manual ? ' Change any of them, e.g. pick two qualities for a mix like Ultra / High.' : ''}</div></div>
+          <div class="grow"></div><span style="font-weight:600;font-size:13px">Edit by hand</span><label class="switch" title="Show the buttons to set these yourself"><input type="checkbox" id="gfxManual" ${manual ? 'checked' : ''}><span></span></label></div>
+          ${manual ? editor : readOnly}${sinceLastHtml()}</div>
+        <div class="gfx-sec"><div class="page-head" style="margin:0"><div><h3>Screenshots</h3><div class="sub">Add pictures of the game's settings menu (or anything else) to remember exactly how it was set.</div></div><div class="grow"></div><button class="btn" id="addShots">+ Add screenshots</button></div>
+          <div class="shots" id="shots">${(s.shots || []).length ? '' : '<div class="fd">No screenshots yet.</div>'}</div></div>
+        <div class="gfx-sec"><h3>Main settings from the game's file</h3>${gfxFileHtml}</div>`;
+      const save = (patch) => cp.setSessionTags(id, patch).then(() => {
+        Object.assign(own, patch);
+        for (const k of Object.keys(patch)) if (patch[k] == null) delete own[k];
+        s.tags = { ...own };
+        drawGraphics(box);
+      });
+      box.onclick = async (e) => {
+        const ch = e.target.closest('.key-chip');
+        if (ch) {
+          const k = ch.dataset.k, v = ch.dataset.v;
+          if (k === 'quality') {
+            const q = [...(cur('quality') || [])];
+            const i = q.indexOf(v);
+            if (i >= 0) q.splice(i, 1); else q.push(v);
+            const ordered = q.slice(-3).sort((a, b) => QUAL.indexOf(b) - QUAL.indexOf(a)); // best first, at most 3
+            return save({ quality: ordered });
+          }
+          return save({ [k]: v });
+        }
+        const rs = e.target.closest('[data-reset]');
+        if (rs) return save({ [rs.dataset.reset]: null });
+        if (e.target.closest('#addShots')) {
+          const shots = await cp.addSessionShots(id);
+          if (shots) { s.shots = shots; drawGraphics(box); toast('Screenshots added to this session'); }
+          return;
+        }
+        const del = e.target.closest('.shot .x');
+        if (del) {
+          e.stopPropagation();
+          if (!confirm('Remove this screenshot from the session?')) return;
+          s.shots = await cp.deleteSessionShot(id, del.dataset.name);
+          return drawGraphics(box);
+        }
+        const sh = e.target.closest('.shot');
+        if (sh) {
+          const lb = document.createElement('div');
+          lb.className = 'lightbox';
+          lb.innerHTML = `<img src="${sh.querySelector('img').src}">`;
+          lb.onclick = () => lb.remove();
+          document.body.appendChild(lb);
+        }
+      };
+      if (manual) {
+        $('[data-sel="upscaling"]', box).onchange = (e) => save({ upscaling: e.target.value || null });
+        $('[data-in="res"]', box).onchange = (e) => save({ res: e.target.value.trim() || null });
+      }
+      $('#gfxManual', box).onchange = (e) => cp.setSettings({ gfxManual: e.target.checked }).then((st) => { state.settings = st; drawGraphics(box); });
+      // load the screenshots (they live next to the session file)
+      for (const name of s.shots || []) {
+        cp.sessionShot(id, name).then((url) => {
+          if (!url || !$('#shots')) return;
+          const d = document.createElement('div');
+          d.className = 'shot';
+          d.innerHTML = `<img src="${url}" alt=""><button class="x" data-name="${esc(name)}" title="Remove">✕</button>`;
+          $('#shots').appendChild(d);
+        });
+      }
+    }
+
+    // "CPU: average 4,520 MHz · max 4,850 · min 3,610" — the exact numbers of each line of the chart
+    function statsLine(c) {
+      const parts = c.series.map(([label, k]) => {
+        const v = rows.map((r) => r[k]).filter((x) => x != null && x > 0);
+        if (!v.length) return '';
+        const f = (x) => Math.round(x).toLocaleString('en-GB');
+        return `<span><b>${esc(label)}:</b> average ${f(v.reduce((a, b) => a + b, 0) / v.length)}${c.unit} · max ${f(Math.max(...v))} · min ${f(Math.min(...v))}</span>`;
+      }).filter(Boolean);
+      // RAM speed doesn't change while playing, so it's one fixed line under the clock speeds
+      if (c.id === 'clocks') {
+        const hw = { ...(state.status?.static || {}), ...(s.hardware || {}) };
+        if (hw.ramMTs) parts.push(`<span><b>RAM:</b> ${hw.ramMTs.toLocaleString('en-GB')} MT/s = ${Math.round(hw.ramMTs / 2).toLocaleString('en-GB')} MHz${hw.ramType ? ' ' + esc(hw.ramType) : ''}${hw.ramRatedMTs && hw.ramRatedMTs !== hw.ramMTs ? ` (rated ${hw.ramRatedMTs})` : ''}</span>`);
+      }
+      return parts.length ? `<div class="chart-stats">${parts.join('')}</div>` : '';
+    }
+
+    function drawSessionChart() {
+      destroyCharts();
+      $('#sCard').onclick = null;
+      const c = SESSION_CHARTS.find((x) => x.id === state.sessionChart);
+      const box = $('#sCard');
+      // the fans table only belongs to the fan charts (Fan speed, Fan duty, Fan curve)
+      $('#sFansCard').hidden = !(c.fans || c.curve);
+      if (c.panel) return drawGraphics(box);
+      if (!has(c)) {
+        box.innerHTML = `<h2>${c.name}</h2><div class="empty">No data for this chart in this session.${c.id === 'fps' || c.id === 'frametime' ? ' FPS needs administrator rights and a game in the foreground.' : c.fans || c.curve ? ' Motherboard fans need administrator + PawnIO.' : c.arr || c.id === 'diskio' ? ' Drives are recorded since this version, and need administrator.' : ''}</div>`;
+        return;
+      }
+      if (c.curve) {
+        const spun = new Set(fanIdx.map((i) => s.fans[i].key));
+        const curves = (m.curves || []).filter((x) => x.points.length && spun.has(x.key));
+        const ser = curves.map((x) => {
+          const i = s.fans.findIndex((f) => f.key === x.key);
+          return { label: `${fanName(i)} (${x.driver})`, color: S[i % 8] };
+        });
+        box.innerHTML = `<h2>${c.name}</h2><div class="sub">${c.sub}. Motherboard fans follow the CPU temperature, GPU fans follow the GPU temperature.</div>${legend(ser)}<div class="chart tall"><canvas id="sc"></canvas></div>`;
+        const ch = make($('#sc'), { type: 'scatter', series: ser, unit: '%', min: 0, max: 100, xUnit: '°C', xTitle: 'Temperature (°C)' });
+        ch.data.datasets.forEach((ds, k) => (ds.data = curves[k].points.map((p) => ({ x: p.temp, y: p.pct }))));
+        ch.update('none');
+        charts.push(ch);
+        return;
+      }
+      let ser, getters;
+      if (c.fans) {
+        const idx = fanIdx.filter((i) => rows.some((r) => r[c.fans][i] != null));
+        ser = idx.map((i) => ({ label: fanName(i), color: S[i % 8] }));
+        getters = idx.map((i) => (r) => r[c.fans][i]);
+      } else if (c.arr) {
+        // one line per drive (s.drives keeps their names in the same order as each second's values)
+        const list = s.drives || [];
+        const idx = list.map((_, i) => i).filter((i) => rows.some((r) => r[c.arr]?.[i] != null));
+        ser = idx.map((i) => ({ label: list[i].name, color: S[i % 8] }));
+        getters = idx.map((i) => (r) => r[c.arr]?.[i] ?? null);
+      } else {
+        const avail = c.series.filter(([, k]) => rows.some((r) => r[k] != null));
+        ser = avail.map(([label, , dash]) => ({ label, dash, color: S[c.series.findIndex((x) => x[0] === label)] }));
+        getters = avail.map(([, k]) => (r) => r[k]);
+      }
+      const steps = [1, 3, 5, 10];
+      box.innerHTML = `<div class="page-head" style="margin:0 0 4px"><div><h2>${c.name}</h2><div class="sub">${c.sub}</div></div><div class="grow"></div>
+          <span class="range-l">One point every</span><div class="seg" id="stepSeg" title="Average the data over a few seconds — fewer, smoother points">${steps.map((v) => `<button data-v="${v}" class="${state.sessionStep === v ? 'on' : ''}">${v} s</button>`).join('')}</div></div>
+        ${legend(ser)}${c.stats ? statsLine(c) : ''}<div class="chart tall"><canvas id="sc"></canvas></div>${c.note ? `<div class="chart-note">${lineIc('bulb', 'tip')} ${c.note}</div>` : ''}`;
+      $('#stepSeg').onclick = (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        state.sessionStep = Number(b.dataset.v);
+        drawSessionChart();
+      };
+      // Average every N seconds into one point
+      const step = state.sessionStep;
+      let pts = rows, gets = getters, getX = (r) => r.t;
+      if (step > 1) {
+        const buckets = new Map();
+        for (const r of rows) {
+          const k = Math.floor(r.t / step);
+          if (!buckets.has(k)) buckets.set(k, []);
+          buckets.get(k).push(r);
+        }
+        pts = [...buckets.entries()].map(([k, rs]) => ({
+          t: k * step + step / 2,
+          v: getters.map((g) => {
+            const vals = rs.map(g).filter((x) => x != null);
+            return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+          }),
+        }));
+        getX = (p) => p.t;
+        gets = getters.map((_, i) => (p) => p.v[i]);
+      }
+      // Graphics settings you changed while recording: a dashed line at that moment, with a number (details below the chart)
+      const changes = sessChanges;
+      const markers = {
+        id: 'gfxChanges',
+        afterDatasetsDraw(chart) {
+          if (!changes.length) return;
+          const { ctx, chartArea: a, scales: { x } } = chart;
+          ctx.save();
+          changes.forEach((chg, i) => {
+            const px = x.getPixelForValue(chg.t);
+            if (px < a.left || px > a.right) return;
+            ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5a1f';
+            ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.beginPath(); ctx.arc(px, a.top + 9, 9, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Bahnschrift, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(i + 1), px, a.top + 9.5);
+          });
+          ctx.restore();
+        },
+      };
+      box.insertAdjacentHTML('beforeend', sinceLastHtml());
+      if (changes.length) box.insertAdjacentHTML('beforeend', `<div class="chg-list"><div class="fd">Graphics settings changed during this session:</div>${changes.map((chg, i) =>
+        `<div class="chg"><b class="chg-n">${i + 1}</b><span class="chg-t">${fmtDur(chg.t)}</span><span>${chg.diffs.map((d) => `${esc(d.k)}: ${esc(d.from)} → <b>${esc(d.to)}</b>`).join(' · ')}</span></div>`).join('')}</div>`);
+      // (VRAM chart: the top of the chart = the card's whole memory, so you see how close to full it got)
+      const ch = make($('#sc'), { series: ser, unit: c.unit, min: c.min, max: c.vram && vramTotalGB ? Math.ceil(vramTotalGB) : c.max, suggestedMin: c.sugMin, xMode: 'duration', xMin: 0, xMax: rows.length ? rows[rows.length - 1].t : 1, plugins: [markers] });
+      if (step > 1) ch.data.datasets.forEach((ds) => { ds.pointRadius = 2.5; ds.pointBackgroundColor = ds.borderColor; });
+      // battery: green where it went up (charging), red where it went down (on battery)
+      if (c.id === 'battery') colorUpDown(ch.data.datasets[0]);
+      setData(ch, pts, getX, gets);
+      charts.push(ch);
+    }
+    drawSessionChart();
+    onTick = null;
+  }
+
+  // ---------------- overlay settings
+  pages.overlay = () => {
+    const { ITEMS, byId, COLS, ROWS } = window.OverlayItems;
+    const o = state.settings.overlay;
+    let items = o.items.map((x) => ({ ...x }));
+    const corners = [['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']];
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>In-game overlay</h1><p>${PANEL ? `Quick settings — press <span class="kbd">${esc(hk().panel || 'Esc')}</span> or Esc to close` : 'Small boxes on top of your game, like the NVIDIA overlay. Mouse clicks go through them to the game.'}</p></div>
+        <div class="grow"></div><label class="switch" title="Show overlay (${esc(hk().overlay)})"><input type="checkbox" id="ovVis" ${o.visible ? 'checked' : ''}><span></span></label><span style="font-weight:600">Show overlay</span>
+        ${PANEL ? '<button class="btn panel-close" id="panelClose" title="Close (Esc)">✕</button>' : ''}</div>
+      <div class="card">
+        <div class="ov-steps">
+          <div><div class="ov-step"><b>1</b> Choose the corner</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <div><div class="ov-step"><b>2</b> Drag each item into a box</div><div class="fd">Drag it back down to remove it. Drop on a full box to swap.</div></div>
+        </div>
+        <div class="ov-screen ${o.position}" id="ovScreen">
+          <div class="ov-screen-label">YOUR SCREEN</div>
+          <div class="ov-grid ov-editor ${o.noBg ? 'nobg' : ''}" id="ovGrid" style="--op:${o.opacity}"></div>
+        </div>
+        <div class="ov-palette-h">Not on the overlay — drag onto the screen or click to add</div>
+        <div class="ov-palette" id="ovPal"></div>
+      </div>
+      <div class="card">
+        <div class="field" id="ovScreenRow"><div><div class="fl">Screen</div><div class="fd">Which screen the overlay is on. If that screen is turned off or unplugged, it moves to the main screen and comes back by itself.</div></div><div class="seg" id="ovDisp"><button class="on">Main screen</button></div></div>
+        <div class="field"><div><div class="fl">No background</div><div class="fd">Only the numbers, with a dark outline so you can read them</div></div><label class="switch"><input type="checkbox" id="ovNoBg" ${o.noBg ? 'checked' : ''}><span></span></label></div>
+        <div class="field" id="ovOpRow" ${o.noBg ? 'style="opacity:.4;pointer-events:none"' : ''}><div><div class="fl">Black background</div><div class="fd">How dark the boxes are</div></div><input type="range" id="ovOp" min="0.2" max="1" step="0.05" value="${o.opacity}"></div>
+        <div class="field"><div><div class="fl">Size</div></div><input type="range" id="ovSc" min="0.8" max="1.6" step="0.1" value="${o.scale}"></div>
+        <div class="field hk-row"><div><div class="fl">Start / stop recording</div><div class="fd">Works inside games too. ${state.settings.recSound !== false ? 'You hear 1 beep when it starts, 2 when it stops (Setup → Recording sound).' : 'No beep: Recording sound is off in Setup.'} <span id="hkSt-record"></span></div></div><button class="btn hk-btn" data-hk="record">${esc(hk().record)}</button></div>
+        <div class="field hk-row"><div><div class="fl">Show / hide overlay</div><div class="fd">Click the button, then press the keys you want. <span id="hkSt-overlay"></span></div></div><button class="btn hk-btn" data-hk="overlay">${esc(hk().overlay)}</button></div>
+        <div class="field hk-row"><div><div class="fl">Overlay settings in the game</div><div class="fd">Opens these overlay settings in a small window on top of the game. <span id="hkSt-panel"></span></div></div><button class="btn hk-btn" data-hk="panel">${esc(hk().panel || 'Off')}</button></div>
+      </div>
+      <div class="banner fs-tip"><div><b>Fullscreen games:</b> the overlay shows on top of games in <b>Borderless</b>, <b>Windowed</b>, and in most modern <b>Fullscreen</b> games (Windows 11 runs them like borderless).
+        It can't show in old-style <b>Exclusive fullscreen</b> — there Windows hides every window, also the NVIDIA one would need to be built into the game. If you don't see it in a game:
+        <br>1. In the game's video settings choose <b>Borderless</b> / <b>Windowed fullscreen</b>.
+        <br>2. Keep Windows' <b>Optimizations for windowed games</b> on (Settings → System → Display → Graphics). On your PC it is on.
+        <br>3. Don't tick <b>Disable fullscreen optimizations</b> in the game's .exe → Properties → Compatibility.
+        <br>The record shortcut and its beep work in every mode, even when the overlay is hidden.</div></div>`;
+
+    const save = (patch) => cp.setSettings({ overlay: patch }).then((s) => (state.settings = s));
+    // Screen picker: "Main screen" + one button per screen (numbered left to right, like Windows)
+    const drawDisplays = async () => {
+      const ds = (await cp.displays?.()) || [];
+      const want = state.settings.overlay.screen || 'main';
+      const box = $('#ovDisp');
+      if (!box) return;
+      if (ds.length < 2) { $('#ovScreenRow').hidden = true; return; } // one screen: nothing to choose
+      box.innerHTML = `<button data-scr="main" class="${want === 'main' ? 'on' : ''}">Main screen</button>` + ds.map((d) =>
+        `<button data-scr="${esc(d.id)}" data-label="${esc(d.label || '')}" class="${want === d.id ? 'on' : ''}" title="${esc([d.label, d.res, d.primary ? 'main screen' : ''].filter(Boolean).join(' · '))}">${d.internal ? 'Laptop screen' : `Screen ${d.n}`}${d.label ? ` · ${esc(d.label)}` : ''}</button>`).join('');
+      box.onclick = (e) => {
+        const b = e.target.closest('[data-scr]');
+        if (!b) return;
+        save({ screen: b.dataset.scr, screenLabel: b.dataset.label || null }).then(drawDisplays);
+      };
+    };
+    drawDisplays();
+    const saveItems = () => save({ items: items.map((x) => ({ ...x })) });
+    const at = (c, r) => items.find((x) => x.c === c && x.r === r);
+
+    const chip = (id, s) => {
+      const def = byId[id];
+      const val = (s && def.get(s, state.settings)) || { v: id === 'rec' ? '0:00' : '--', cls: id === 'rec' ? 'rec' : '' };
+      return `<div class="ov-item ${val.big ? 'big' : ''} ${val.cls || ''}" draggable="true" data-id="${id}" title="${def.name}">
+        <span class="ov-k">${def.k}</span><span class="ov-v">${val.v}${val.u ? `<small>${val.u}</small>` : ''}</span><button class="ov-x" data-rm="${id}" title="Remove">×</button></div>`;
+    };
+    function draw() {
+      const s = last();
+      const cells = [];
+      for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++) {
+          const it = at(c, r);
+          cells.push(`<div class="ov-cell" data-c="${c}" data-r="${r}">${it ? chip(it.id, s) : ''}</div>`);
+        }
+      $('#ovGrid').innerHTML = cells.join('');
+      const placed = new Set(items.map((x) => x.id));
+      const now = last();
+      // (items this PC can't measure, e.g. the hot spot of RTX 50 cards, aren't offered)
+      $('#ovPal').innerHTML = ITEMS.filter((d) => !placed.has(d.id) && (!d.has || !now || d.has(now)))
+        .map((d) => `<button class="ov-chip" draggable="true" data-id="${d.id}">${d.name}</button>`).join('') || '<span class="fd">Everything is on the overlay.</span>';
+    }
+    draw();
+
+    // ---- drag & drop
+    let dragId = null;
+    const page = $('#page');
+    on(page, 'dragstart', (e) => {
+      const el = e.target.closest('[data-id]');
+      if (!el) return;
+      dragId = el.dataset.id;
+      e.dataTransfer.setData('text/plain', dragId);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    on(page, 'dragover', (e) => {
+      if (!dragId) return;
+      const cell = e.target.closest('.ov-cell');
+      const pal = e.target.closest('#ovPal');
+      if (cell || pal) e.preventDefault();
+      $$('.ov-cell.over').forEach((x) => x !== cell && x.classList.remove('over'));
+      if (cell) cell.classList.add('over');
+    });
+    on(page, 'dragend', () => {
+      dragId = null;
+      $$('.ov-cell.over').forEach((x) => x.classList.remove('over'));
+    });
+    on(page, 'drop', (e) => {
+      if (!dragId) return;
+      e.preventDefault();
+      const cell = e.target.closest('.ov-cell');
+      const from = items.find((x) => x.id === dragId);
+      if (cell) {
+        const c = Number(cell.dataset.c), r = Number(cell.dataset.r);
+        const other = at(c, r);
+        if (other && other.id !== dragId) {
+          if (from) { other.c = from.c; other.r = from.r; } // swap places
+          else items = items.filter((x) => x !== other); // the old one goes back down
+        }
+        if (from) { from.c = c; from.r = r; } else items.push({ id: dragId, c, r });
+      } else if (e.target.closest('#ovPal')) {
+        items = items.filter((x) => x.id !== dragId);
+      }
+      dragId = null;
+      draw();
+      saveItems();
+    });
+    on(page, 'click', (e) => {
+      const rm = e.target.closest('[data-rm]');
+      if (rm) {
+        items = items.filter((x) => x.id !== rm.dataset.rm);
+        draw();
+        return saveItems();
+      }
+      const add = e.target.closest('.ov-chip');
+      if (add) {
+        // put it in the free box closest to the corner
+        const right = state.settings.overlay.position.endsWith('right');
+        const bottom = state.settings.overlay.position.startsWith('bottom');
+        const free = [];
+        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!at(c, r)) free.push({ c, r, d: (right ? COLS - 1 - c : c) + (bottom ? ROWS - 1 - r : r) * 1.1 });
+        free.sort((a, b) => a.d - b.d);
+        if (!free.length) return toast('The overlay is full — remove something first.');
+        items.push({ id: add.dataset.id, c: free[0].c, r: free[0].r });
+        draw();
+        saveItems();
+      }
+    });
+
+    $('#ovVis').onchange = (e) => save({ visible: e.target.checked });
+    if (PANEL) $('#panelClose').onclick = () => cp.closePanel();
+
+    // ---- keyboard shortcuts: click a button, then press the new keys
+    const showHkStatus = async () => {
+      const st = await cp.hotkeyStatus();
+      for (const name of ['record', 'overlay', 'panel']) {
+        const el = $(`#hkSt-${name}`);
+        if (!el) continue;
+        el.innerHTML = st[name] === 'ok' ? '<b class="hk-ok">✓ Works</b>' : st[name] === 'taken' ? '<b class="hk-bad">✗ Another program already uses these keys — pick others</b>' : '';
+      }
+    };
+    showHkStatus();
+    const keyName = (code) => {
+      let m;
+      if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+      if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+      if ((m = /^Numpad(\d)$/.exec(code))) return 'num' + m[1];
+      if (/^F\d{1,2}$/.test(code)) return code;
+      return { Space: 'Space', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown' }[code] || null;
+    };
+    let capturing = null;
+    const stopCapture = async (btn, label) => {
+      capturing = null;
+      btn.classList.remove('capturing');
+      btn.textContent = label;
+      await cp.pauseHotkeys(false);
+      showHkStatus();
+    };
+    $$('.hk-btn').forEach((btn) => (btn.onclick = async () => {
+      if (capturing) return;
+      capturing = btn.dataset.hk;
+      btn.classList.add('capturing');
+      btn.textContent = 'Press the keys… (Esc = cancel)';
+      await cp.pauseHotkeys(true);
+    }));
+    on(window, 'keydown', async (e) => {
+      if (!capturing) return;
+      e.preventDefault();
+      const btn = $(`.hk-btn[data-hk="${capturing}"]`);
+      if (e.code === 'Escape') return stopCapture(btn, hk()[capturing]);
+      const key = keyName(e.code);
+      if (!key) return; // only a modifier so far — wait for the real key
+      const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+      if (!mods.length && !/^F\d/.test(key)) {
+        btn.textContent = 'Add Ctrl / Alt / Shift (or use an F key)';
+        return;
+      }
+      const acc = [...mods, key].join('+');
+      if (Object.entries(hk()).some(([k, v]) => k !== capturing && v === acc)) {
+        btn.textContent = 'Already used for the other shortcut';
+        return;
+      }
+      const name = capturing;
+      state.settings = await cp.setSettings({ hotkeys: { ...hk(), [name]: acc } });
+      stopCapture(btn, acc);
+    });
+    $('#ovNoBg').onchange = (e) => {
+      $('#ovGrid').classList.toggle('nobg', e.target.checked);
+      $('#ovOpRow').style.cssText = e.target.checked ? 'opacity:.4;pointer-events:none' : '';
+      save({ noBg: e.target.checked });
+    };
+    $('#ovOp').oninput = (e) => {
+      $('#ovGrid').style.setProperty('--op', e.target.value);
+      save({ opacity: Number(e.target.value) });
+    };
+    $('#ovSc').oninput = (e) => save({ scale: Number(e.target.value) });
+    $('#ovPos').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const old = state.settings.overlay.position, nu = b.dataset.v;
+      // Mirror the layout, so the item that was next to the edge stays next to the edge
+      if (old.endsWith('right') !== nu.endsWith('right')) items.forEach((x) => (x.c = COLS - 1 - x.c));
+      if (old.startsWith('bottom') !== nu.startsWith('bottom')) items.forEach((x) => (x.r = ROWS - 1 - x.r));
+      $$('#ovPos button').forEach((x) => x.classList.toggle('on', x === b));
+      $('#ovScreen').className = 'ov-screen ' + nu;
+      save({ position: nu, items: items.map((x) => ({ ...x })) }).then(draw);
+    };
+    // live values in the preview (only while not dragging)
+    onTick = () => {
+      if (dragId) return;
+      const s = last();
+      $$('#ovGrid .ov-item').forEach((el) => {
+        const val = byId[el.dataset.id].get(s, state.settings);
+        if (val) el.querySelector('.ov-v').innerHTML = `${val.v}${val.u ? `<small>${val.u}</small>` : ''}`;
+      });
+    };
+  };
+
+  // ---------------- specs (hardware only, no live readings)
+  const RAM_MAKERS = [[/^CM/, 'Corsair'], [/^F[345]-/, 'G.Skill'], [/^(KF|KHX|KVR)/, 'Kingston'], [/^(BL|CT)/, 'Crucial'], [/^(HX|HMA|HMT)/, 'SK hynix'], [/^M3|^M4/, 'Samsung'], [/^TF|^TL/, 'TeamGroup']];
+  const MON_MAKERS = {
+    // laptop panel makers
+    BOE: 'BOE', AUO: 'AU Optronics', LGD: 'LG Display', SDC: 'Samsung Display', CMN: 'Innolux', IVO: 'InfoVision', SHP: 'Sharp', CSO: 'CSOT', TMA: 'Tianma', NCP: 'Nanosys', APP: 'Apple',
+    SAM: 'Samsung', AOC: 'AOC', GSM: 'LG', DEL: 'Dell', ACR: 'Acer', AUS: 'ASUS', BNQ: 'BenQ', MSI: 'MSI', HPN: 'HP', LEN: 'Lenovo', GBT: 'Gigabyte', PHL: 'Philips', VSC: 'ViewSonic', AOU: 'AOC' };
+  // Who built the graphics card (PCI subsystem vendor ID)
+  const CARD_MAKERS = { '1043': 'ASUS', '1462': 'MSI', '1458': 'Gigabyte', '3842': 'EVGA', '19DA': 'ZOTAC', '1569': 'Palit', '196E': 'PNY', '10DE': 'NVIDIA (Founders Edition)',
+    '1682': 'XFX', '148C': 'PowerColor', '1DA2': 'Sapphire', '7377': 'Colorful', '1B4C': 'KFA2 / Galax', '1849': 'ASRock', '17AA': 'Lenovo', '1028': 'Dell', '103C': 'HP',
+    '8086': 'Intel', '1002': 'AMD (reference)', '1ACC': 'Point of View', '1B0A': 'Inno3D', '174B': 'Sapphire', '1787': 'HIS', '1554': 'Inno3D', '10B0': 'Gainward', '1EAE': 'XFX', '1E50': 'Gainward' };
+  const ramMaker = (m) => (m.maker && !/unknown|undefined/i.test(m.maker) ? m.maker : (RAM_MAKERS.find(([re]) => re.test(m.part || '')) || [, ''])[1]);
+
+  // ---------------- Bottleneck: is the processor or the graphics card holding your games back — at 1080p, 1440p and 4K?
+  // Three levels, each row says which one it is:
+  //   Measured          — your sessions at the resolution you played (what really happened)
+  //   From your sessions — other resolutions worked out from your own sessions: the card's time per frame changes with the
+  //                        number of pixels, the processor's doesn't; the processor's FPS comes from the seconds where it was
+  //                        the limit (or, if there were none, the parts table)
+  //   Estimate          — no sessions yet: the parts table only (hwdb.js)
+  const RES_CLASSES = [{ id: '1080', label: '1080p', px: 1920 * 1080 }, { id: '1440', label: '1440p', px: 2560 * 1440 }, { id: '2160', label: '4K', px: 3840 * 2160 }];
+  const GPU_EXP = 0.85; // the card's time per frame grows a bit slower than the number of pixels
+  const BAL_LO = 0.42, BAL_HI = 0.58; // the bar within 8% of its middle = "Balanced — good"
+  // marks on the balance bar: green = the edge of "balanced" (42 / 58), orange = one part clearly limits (30 / 70),
+  // red = one part strongly limits (15 / 85)
+  const BAR_TICKS = [[15, 'bad'], [30, 'mid'], [42, 'good'], [58, 'good'], [70, 'mid'], [85, 'bad']]
+    .map(([p, c]) => `<i class="bn-tick ${c}" style="left:${p}%"></i>`).join('');
+  const resOf = (s) => {
+    const m = /(\d{3,5})\s*x\s*(\d{3,5})/i.exec(s?.tags?.res || '');
+    return m ? { w: +m[1], h: +m[2], px: +m[1] * +m[2] } : null;
+  };
+  const classOf = (r) => (!r ? null : r.h <= 1200 ? '1080' : r.h <= 1700 ? '1440' : '2160');
+
+  // one game → what limits it at a resolution: { gpuFps, cpuFps, cpuFrom, fps, verdict: 'gpu' | 'cpu' | 'balanced' | 'limit' }
+  // (target = the most FPS that counts for you: your screen's Hz, or the game's own FPS limit if lower — more than
+  //  that you don't see, so it isn't counted as a gain and a part that reaches it isn't "holding you back")
+  function predictGame(g, res, hw, gpuScale = 1, cpuScale = 1, target = Infinity) {
+    const gpuFps = (1000 / (g.gpuMs * Math.pow(res.px / g.res.px, GPU_EXP))) * gpuScale;
+    // the processor: measured where it was the limit; at a limit we only know it managed at least the limit
+    let cpuFps = g.cpuFps, cpuFrom = 'yours';
+    if (!cpuFps) { cpuFps = hw.cpu ? hw.cpu.fps : null; cpuFrom = 'table'; }
+    if (g.limitFps && (!cpuFps || cpuFps < g.limitFps)) { cpuFps = g.limitFps; cpuFrom = 'at least'; }
+    if (cpuFps) cpuFps *= cpuScale;
+    const lim = Math.min(g.limitFps || Infinity, target);
+    const top = Math.min(gpuFps, cpuFps || Infinity);
+    if (top >= lim * 0.97) return { gpuFps, cpuFps, cpuFrom, fps: lim, verdict: 'limit' };
+    if (!cpuFps) return { gpuFps, cpuFps, cpuFrom, fps: gpuFps, verdict: 'gpu' };
+    const x = gpuFps / (gpuFps + cpuFps);
+    // (close to the middle = balanced: both parts work well together — that's good, not a bottleneck)
+    return { gpuFps, cpuFps, cpuFrom, fps: top, x, verdict: x > BAL_HI ? 'cpu' : x < BAL_LO ? 'gpu' : 'balanced' };
+  }
+
+  pages.bottleneck = async () => {
+    const st = state.status || {};
+    const s0 = last() || {};
+    const laptop = isLaptop();
+    const cpuName = st.static?.cpu || s0.cpu?.name || '';
+    const gpuName = s0.gpu?.name || String(st.static?.gpu || '').split(',').pop().trim();
+    const hw = { cpu: window.HWDB?.cpu(cpuName), gpu: window.HWDB?.gpu(gpuName) };
+    // your target: the most FPS your screen shows (its Hz); a game's own FPS limit lowers it for that game
+    const screens = await cp.displays().catch(() => []);
+    const hz = state.history.map((r) => r.fps?.hz).filter(Boolean).pop() || (screens.find((d) => d.primary) || screens[0])?.hz || 144;
+    const target = hz;
+    const allSessions = await cp.listSessions().catch(() => []);
+    const list = allSessions.filter((x) => x.summary?.bottleneck?.v >= 3 && x.summary.bottleneck.gpuMs > 0);
+    // per game: its latest session (today's settings) — and its latest session at EACH resolution (1080p / 1440p / 4K),
+    // so every resolution keeps its own measured results
+    const games = [];
+    for (const x of list.sort((a, b) => b.startedAt - a.startedAt)) {
+      const name = x.game || x.summary?.game;
+      if (!name) continue;
+      const b = x.summary.bottleneck, res = resOf(x), cls = classOf(res);
+      const d = { id: x.id, res, gpuMs: b.gpuMs, cpuFps: b.cpuFps, limitFps: b.limitFps, b, at: x.startedAt };
+      let g = games.find((y) => y.game === name);
+      if (!g) { g = { game: name, ...d, byRes: {} }; games.push(g); }
+      if (cls && !g.byRes[cls]) g.byRes[cls] = d;
+    }
+    // (games where a bottleneck is normal — or that you switched off at that resolution — don't decide the balance or the advice)
+    const withRes = games.filter((g) => g.res);
+    const incAt = (rc) => withRes.filter((g) => boundCounted(g.game, rc));
+    const counts = {};
+    for (const g of withRes) for (const c of Object.keys(g.byRes)) if (boundCounted(g.game, c)) counts[c] = (counts[c] || 0) + 1;
+    const played = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || '1440';
+    if (!state.bnRes) state.bnRes = played;
+    const selRc = RES_CLASSES.find((r) => r.id === state.bnRes) || RES_CLASSES[1];
+    // Bottleneck overall — for the chosen resolution: only sessions played at it (older ones without a resolution count as the one you play most)
+    const overall = boundByGame(allSessions.filter((x) => (classOf(resOf(x)) || played) === selRc.id), selRc.id);
+
+    // the three rows (1080p / 1440p / 4K): a game played at that resolution uses that session (measured),
+    // otherwise its latest session worked out for that resolution
+    const rows = RES_CLASSES.map((rc) => {
+      if (incAt(rc.id).length) {
+        const per = incAt(rc.id).map((g) => { const src = g.byRes[rc.id] || g; return { g: src, game: g.game, measured: !!g.byRes[rc.id], p: predictGame(src, rc, hw, 1, 1, target) }; });
+        const free = per.filter((x) => x.p.verdict !== 'limit');
+        const x = free.length ? free.reduce((a, y) => a + (y.p.x ?? 0.3), 0) / free.length : 0.5;
+        const n = (v) => per.filter((y) => y.p.verdict === v).length;
+        return { rc, per, x, src: per.every((y) => y.measured) ? 'Measured' : per.some((y) => y.measured) ? 'Partly measured' : 'From your sessions', n };
+      }
+      if (hw.cpu && hw.gpu) {
+        const gpuFps = hw.gpu.fps / Math.pow(rc.px / RES_CLASSES[1].px, GPU_EXP);
+        const x = gpuFps / (gpuFps + hw.cpu.fps);
+        return { rc, per: [], x, src: 'Estimate', gpuFps, cpuFps: hw.cpu.fps, atTarget: Math.min(gpuFps, hw.cpu.fps) >= target * 0.97, n: () => 0 };
+      }
+      return { rc, per: [], x: null, src: 'Unknown', n: () => 0 };
+    });
+    const verdictOf = (r) => (r.x == null ? 'unknown' : (r.per.length && r.per.every((y) => y.p.verdict === 'limit')) || r.atTarget ? 'limit' : r.x > BAL_HI ? 'cpu' : r.x < BAL_LO ? 'gpu' : 'balanced');
+    const VERDICT = { cpuLittle: '<b class="bn-cpu">The processor limits a little</b>', cpu: '<b class="bn-cpu">The processor limits</b>', gpu: '<b class="bn-gpu">The graphics card limits</b>', balanced: '<b class="bn-ok">Balanced — good</b>', limit: `<b class="bn-ok">Reaches your ${target} FPS</b>`, unknown: '<span class="fd">Not known for these parts</span>' };
+    const bar = (r) => {
+      let v = verdictOf(r);
+      // between the green and the orange marks: the processor limits only a little
+      if (v === 'cpu' && r.x <= 0.7) v = 'cpuLittle';
+      const cpuW = r.x == null ? 50 : Math.round(r.x * 100);
+      const games = r.per.length ? `${r.n('limit') ? `reaches your target in ${r.n('limit')}` : ''}${r.n('cpu') ? ` · processor short in ${r.n('cpu')}` : ''}${r.n('gpu') ? ` · card short in ${r.n('gpu')}` : ''}${r.n('balanced') ? ` · both short in ${r.n('balanced')}` : ''} of ${r.per.length} game${r.per.length > 1 ? 's' : ''}`
+        : r.gpuFps ? `about ${Math.round(Math.min(r.gpuFps, r.cpuFps, target))} of your ${target} FPS` : '';
+      return `<button class="bn-row ${state.bnRes === r.rc.id ? 'on' : ''}" data-bnres="${r.rc.id}"><span class="bn-rl">${r.rc.label}${r.rc.id === played && withRes.length ? '<span class="bn-you">you play most</span>' : ''}</span>
+        <span class="bn-barw" title="Processor ${cpuW} / ${100 - cpuW} graphics card — 50 / 50 is perfectly balanced">
+          <span class="bn-bar"><i class="bn-c" style="width:${cpuW}%"></i><i class="bn-g" style="width:${100 - cpuW}%"></i><i class="bn-mid"></i></span>
+          ${BAR_TICKS}
+          <span class="bn-pct">CPU ${cpuW} / ${100 - cpuW} GPU</span></span>
+        <span class="bn-rv">${VERDICT[v]}<span class="fd">${games.replace(/^ · /, '')}</span></span><span class="bn-src ${r.src.replace(/\s/g, '-').toLowerCase()}">${r.src}</span></button>`;
+    };
+
+    // what holds THIS system back (at the resolution you play): only that part is suggested, in price tiers
+    const sel = rows.find((r) => r.rc.id === state.bnRes) || rows[1];
+    const lag = { cpu: 0, gpu: 0 };
+    for (const y of sel.per) if ((y.p.verdict === 'cpu' || y.p.verdict === 'gpu') && y.p.fps < hz * 0.9) lag[y.p.verdict] += 1;
+    if (!sel.per.length && sel.x != null) lag[sel.x > 0.5 ? 'cpu' : 'gpu'] = 1;
+    let weak = lag.cpu > lag.gpu ? 'cpu' : lag.gpu > 0 ? 'gpu' : null;
+    const upgrade = () => {
+      if (laptop) return ''; // (a laptop's processor and graphics card can't be changed: no upgrade advice at all)
+      // almost no bottleneck (the two parts are balanced): that's a good PC — not "something holds you back".
+      // The options are still there, folded, for whoever wants even more FPS (the part slightly behind).
+      const balancedNow = verdictOf(sel) === 'balanced' || (!weak && sel.per.some((y) => y.p.verdict === 'balanced'));
+      if (!weak && balancedNow) weak = sel.x > 0.5 ? 'cpu' : 'gpu';
+      if (!weak) return `<div class="card bn-good"><h2>Nothing holds you back at ${sel.rc.label}</h2><div class="sub">In your games the FPS reaches your FPS limit, or more than your ${hz} Hz screen can show. An upgrade wouldn't show on screen.</div></div>`;
+      if (balancedNow && !state.bnShowUp) return `<div class="card bn-good"><h2>Your PC is well balanced at ${sel.rc.label}</h2>
+        <div class="sub">Neither part really holds the other back: the processor and the graphics card are working well together. Where a game doesn't reach your ${target} FPS,
+        it's because it is a heavy game, not because one part is too weak for the other.</div>
+        <button class="btn" data-bnup style="margin-top:10px">Show upgrade options anyway</button></div>`;
+      const part = weak === 'gpu' ? hw.gpu : hw.cpu;
+      if (!part) return `<div class="card"><h2>The ${weak === 'gpu' ? 'graphics card' : 'processor'} holds you back most</h2><div class="sub">This ${weak === 'gpu' ? 'card' : 'processor'} isn't in SysPulse's list yet, so no upgrade can be worked out for it.</div></div>`;
+      const options = (weak === 'gpu' ? HWDB.gpuBuy : HWDB.cpuBuy(hw.cpu.socket)).filter((o) => o.fps >= part.fps * 1.12).sort((a, b) => a.fps - b.fps);
+      // the gain in YOUR games at this resolution (the other part stays the same — so it can become the limit)
+      const gainOf = (o) => {
+        const sc = o.fps / part.fps;
+        const g = sel.per.filter((y) => y.p.verdict !== 'limit');
+        if (!g.length) {
+          if (!sel.gpuFps) return { pct: null };
+          // (only up to your target: more than your screen shows isn't a gain)
+          const now = Math.min(sel.gpuFps, sel.cpuFps, target), nu = Math.min(weak === 'gpu' ? sel.gpuFps * sc : sel.gpuFps, weak === 'cpu' ? sel.cpuFps * sc : sel.cpuFps, target);
+          return { pct: Math.round((nu / now - 1) * 100), capped: nu < target && (weak === 'gpu' ? sel.gpuFps * sc > sel.cpuFps : sel.cpuFps * sc > sel.gpuFps), reaches: nu >= target * 0.97 };
+        }
+        let sum = 0, capped = false, reaches = true;
+        for (const y of g) {
+          const nu = predictGame(y.g, sel.rc, hw, weak === 'gpu' ? sc : 1, weak === 'cpu' ? sc : 1, target);
+          if (nu.verdict !== 'limit') reaches = false;
+          sum += nu.fps / y.p.fps - 1;
+          if (nu.fps < target * 0.97 && (weak === 'gpu' ? nu.gpuFps > nu.cpuFps : nu.cpuFps > nu.gpuFps)) capped = true;
+        }
+        return { pct: Math.round((sum / g.length) * 100), capped, reaches };
+      };
+      // (options from slower to faster — and so, roughly, from cheaper to more expensive)
+      const opts = options.map((o) => ({ ...o, gain: gainOf(o) })).filter((o) => o.gain.pct == null || o.gain.pct > 0);
+      if (!opts.length) return `<div class="card"><h2>The ${weak === 'gpu' ? 'graphics card' : 'processor'} holds you back most</h2><div class="sub">${options.length ? `A faster ${weak === 'gpu' ? 'card' : 'processor'} alone wouldn't bring you closer to your ${target} FPS: the other part would hold it back.` : 'You already have one of the fastest — there\'s nothing much faster to buy.'}</div></div>`;
+      // tiers: the smallest step that helps · something in between · the first one that gets everything your other part / your target allow
+      const best = Math.max(...opts.map((o) => o.gain.pct ?? 0));
+      const budget = opts[0];
+      const top = opts.find((o) => o.gain.reaches || (o.gain.pct ?? 0) >= best - 2) || opts[opts.length - 1];
+      const mid = opts.find((o) => o !== budget && o !== top && o.fps > budget.fps && o.fps < top.fps);
+      const tiers = [['Budget', budget], ['Mid', mid], ['High', top]].filter(([, o], i, a) => o && a.findIndex(([, z]) => z === o) === i);
+      const other = weak === 'gpu' ? 'processor' : 'graphics card';
+      // prices change all the time: today's prices on skroutz.gr instead of numbers in the app — one link per product
+      // (a new processor on another platform = processor + motherboard + memory: three links in the same box)
+      const priceUrl = (q) => 'https://www.skroutz.gr/search?keyphrase=' + encodeURIComponent(q);
+      const priceLinks = (o) => (o.links || [{ label: o.name, q: o.search || o.name }])
+        .map((l, i, a) => `<button class="btn bn-price" data-ext="${esc(priceUrl(l.q))}">Check price${a.length > 1 ? ': ' + esc(l.label) : ''}</button>`).join('');
+      return `<div class="card"><h2>${balancedNow ? `If you still want more FPS: the ${weak === 'gpu' ? 'graphics card' : 'processor'} is the part slightly behind` : `What holds your PC back most: the ${weak === 'gpu' ? 'graphics card' : 'processor'}`} <span class="fd" style="font-weight:500">— at ${sel.rc.label}, for your ${target} FPS</span>${balancedNow ? ' <button class="btn bn-fold" data-bnup>Hide</button>' : ''}</h2>
+        <div class="sub">Your ${weak === 'gpu' ? 'card' : 'processor'}: <b>${esc(part.name)}</b>. From the smallest step to the biggest, with the FPS you'd gain in your games — counted only up to your ${target} FPS.</div>
+        <div class="bn-tiers">${tiers.map(([t, o]) => `<div class="bn-tier"><div class="bn-tt">${t}</div><div class="bn-tn">${esc(o.name)}</div>
+          <div class="bn-tg">${o.gain.pct != null ? `<b>+${Math.max(0, o.gain.pct)}%</b> FPS in your games${o.gain.reaches ? ` <span class="fd">· reaches your ${target} FPS</span>` : ''}` : 'gain not known'}</div>
+          ${o.note ? `<div class="fd">${esc(o.note)}</div>` : ''}${o.gain.capped ? `<div class="fd bn-warn">Your ${other} becomes the limit with this one</div>` : ''}
+          <div class="bn-prices">${priceLinks(o)}</div></div>`).join('')}</div>
+        ${top.gain.capped && opts.some((o) => o.fps > top.fps) ? `<div class="chart-note">Faster than <b>${esc(top.name)}</b> won't help much: your ${other} would hold it back. For more than that you would need both.</div>`
+          : top.gain.capped ? `<div class="chart-note">With the ${tiers.length > 1 ? 'higher options' : 'upgrade'} your ${other} becomes the limit — for even more FPS you would need both.</div>` : ''}
+        <div class="chart-note">Prices change all the time, so they aren't in the app: "Check price" opens today's prices on skroutz.gr.</div></div>`;
+    };
+
+    // a game's name opens its session (the one this row's result comes from)
+    // …with, in small letters next to it, when that session was recorded
+    const gameLink = (name, id, at) => (id ? `<button class="bn-game" data-open-game="${esc(id)}" title="Open this session">${esc(name)}</button>` : `<b>${esc(name)}</b>`)
+      + (at ? ` <span class="bn-when">${new Date(at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>` : '');
+    // (the switch is for the CHOSEN resolution only)
+    const countSwitch = (game) => {
+      const on = boundCounted(game, selRc.id);
+      return `<label class="switch sm" title="${on ? `Included at ${selRc.label} — switch off to leave this game out of the ${selRc.label} results` : `Left out at ${selRc.label} — switch on to include this game in the ${selRc.label} results`}"><input type="checkbox" data-bcount="${esc(`${game}@${selRc.id}`)}" ${on ? 'checked' : ''}><span></span></label>`;
+    };
+    // every game you recorded — at the CHOSEN resolution: its latest session played at it (measured), or, if you
+    // never played it at that resolution, what your other session works out to (marked as worked out)
+    const extra = (overall.per || []).filter((r) => !games.some((g) => g.game === r.game)); // (older sessions, before the details were saved)
+    const gameRow = (g) => {
+      const d = g.byRes[selRc.id];
+      const src = d || g;
+      const tgt = Math.min(src.limitFps || Infinity, target);
+      const p = src.res ? predictGame(src, selRc, hw, 1, 1, target) : null;
+      const who = p && p.verdict !== 'limit' ? (p.cpuFps && p.cpuFps < p.gpuFps ? 'the processor' : 'the graphics card') : null;
+      const reached = !p ? '--' : p.verdict === 'limit' ? '<b class="bn-ok">Yes</b>' : `<b class="bn-${who === 'the processor' ? 'cpu' : 'gpu'}">No</b> <span class="fd">~${Math.round(p.fps)} FPS — ${who}</span>`;
+      if (!d) {
+        return `<tr class="bn-est"><td>${gameLink(g.game, g.id, g.at)}</td><td><span class="fd">not played at ${selRc.label}</span></td>
+          <td><span class="fd">worked out from your ${g.res ? `${g.res.w} x ${g.res.h}` : 'other'} session</span></td><td>${tgt} FPS</td><td>${reached}</td><td>${countSwitch(g.game)}</td></tr>`;
+      }
+      const k = BOUND_KEYS.slice().sort((a, b) => d.b[b] - d.b[a])[0];
+      return `<tr><td>${gameLink(g.game, d.id, d.at)}</td><td>${d.res ? `${d.res.w} x ${d.res.h}` : '--'}</td>
+        <td><span class="bg-main">${BOUND_NAME[k]} ${d.b[k]}%</span>${boundChip(d.b.cpu)}${d.b.why && (k === 'limit' || k === 'fast') ? ` <span class="fd">${esc(d.b.why)}</span>` : ''}</td>
+        <td>${tgt} FPS${src.limitFps && src.limitFps < target ? ' <span class="fd">(game limit)</span>' : ''}</td><td>${reached}</td><td>${countSwitch(g.game)}</td></tr>`;
+    };
+    // the table: the latest games first (the card shows the latest 3 or 5, "Show all" opens every game over the page)
+    const allRows = [...games.map(gameRow), ...extra.map((r) => `<tr><td><b>${esc(r.game)}</b></td><td>--</td><td><span class="bg-main">${BOUND_NAME[r.main]} ${r[r.main]}%</span>${boundChip(r.cpu)}</td><td>--</td><td><span class="fd">older session</span></td><td>${countSwitch(r.game)}</td></tr>`)];
+    const gamesTable = (rowsHtml) => `<table class="bg-table bn-gt"><colgroup><col style="width:27%"><col style="width:13%"><col style="width:20%"><col style="width:11%"><col style="width:21%"><col style="width:8%"></colgroup>
+      <tr><th>Game</th><th>Resolution</th><th>Result</th><th>Your target</th><th>Reached?</th><th>Include</th></tr>${rowsHtml.join('')}</table>`;
+    const nShow = [3, 5].includes(state.settings.bnGamesN) ? state.settings.bnGamesN : 5;
+    window.__bnAllGames = { title: `Your games — at ${selRc.label}`, html: gamesTable(allRows) }; // (for "Show all")
+    const measured = allRows.length ? `<div class="card"><div class="bn-gh"><h2>Your games <span class="fd" style="font-weight:500">— at ${selRc.label}: the latest session of each game</span></h2><div class="grow"></div>
+        <div class="seg" title="How many of your latest games to show here">${[3, 5].map((n) => `<button data-bngn="${n}" class="${nShow === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <button class="btn bn-all" data-bnall>Show all (${allRows.length})</button></div>
+      <div class="sub"><b>Include</b> (for ${selRc.label} only — each resolution has its own): switched on, the game is used for "Bottleneck overall", the balance and the upgrade advice at ${selRc.label}; switched off, it is still listed here but doesn't change them.
+        Games where the processor being the limit is normal (esports at very high FPS, simulators, strategy, big online worlds) start switched off, so they don't make your PC look worse than it is.
+        Each resolution (top right) keeps its own results. Click a game to open its session.</div>
+      ${gamesTable(allRows.slice(0, nShow))}</div>` : '';
+
+    // boxes and cards: move (drag), hide (×), wider / narrower (⇔) and the live chart taller / lower (↕), like the other pages
+    const balanceCard = `<div class="card"><h2>Balance by resolution</h2><div class="sub">${rows.some((r) => r.per.length) ? `Each resolution is worked out from the games included at it (Include in "Your games" — ${RES_CLASSES.map((rc) => `${rc.label}: ${incAt(rc.id).length}`).join(', ')}), with the same settings (DLSS included). Click a resolution to see what to upgrade for it.` : games.length ? 'None of your games is included — switch one on in "Your games" (Include).' : 'No sessions with this information yet — this is an estimate from the two parts. Record a session for a real result.'}</div>
+        <div class="bn-rows">${rows.map(bar).join('')}</div>
+        <div class="bn-legend"><span>the processor limits</span><span>balanced</span><span>the graphics card limits</span></div></div>`;
+    const liveCard = card('Bottleneck right now', '% of each frame the graphics card and the processor were busy — near 100% = that part limits your FPS', 'cBn', [{ label: 'GPU busy', color: S[0] }, { label: 'CPU busy', color: S[1] }])
+      .replace(/<\/div>$/, `<div class="chart-note">${BOUND_NOTE}</div></div>`);
+    const up = upgrade();
+    // laptops: everything works, but some numbers are less exact — say so
+    const laptopNote = laptop ? `<div class="banner bn-laptop"><div><b>This is a laptop — a few things to know.</b> What SysPulse <b>measures</b> in your sessions is exact.
+      The <b>estimates</b> (resolutions you didn't play, and the parts list) are less exact on laptops: the same laptop graphics card can run at very different power
+      (e.g. an RTX 4060 Laptop at 35 W or at 140 W). And on <b>battery</b> or in a <b>silent / quiet mode</b> the laptop gives the processor and the card less power,
+      so a session played like that can show a different bottleneck than one played plugged in, in performance mode.</div></div>` : '';
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Bottleneck</h1><p>Is your processor or your graphics card holding your games back — and at which resolution?</p></div><div class="grow"></div>${hiddenBar('bottleneck')}
+        <div class="seg" title="The resolution the whole page shows: Bottleneck overall, your games and the advice">${RES_CLASSES.map((r) => `<button data-bnres="${r.id}" class="${selRc.id === r.id ? 'on' : ''}">${r.label}</button>`).join('')}</div></div>
+      ${laptopNote}
+      <div class="tiles one-row many" id="tiles"></div>
+      ${chartsArea('bottleneck', [
+        ['c-bn-res', balanceCard, { w: 'full', fixedHeight: true }],
+        ['c-bn-live', liveCard, { w: 'full', h: 'm' }],
+        ...(measured ? [['c-bn-games', measured, { w: 'full', fixedHeight: true }]] : []),
+        ...(up ? [['c-bn-up', up, { w: 'full', fixedHeight: true }]] : []),
+      ], { noResize: true })}
+      <div class="chart-note" style="margin:4px 4px 0">How it's worked out: Measured = your sessions. From your sessions = the card's time per frame (it changes with the number of pixels) and the processor's FPS where it was the limit. Estimate = average benchmark results for your parts, not your games. Everything is counted only up to your target: your screen's Hz, or a game's own FPS limit.</div>`;
+    const upLive = liveChart('cBn', [{ label: 'GPU busy', color: S[0], get: (r) => r.fps?.gpuBusy }, { label: 'CPU busy', color: S[1], get: (r) => r.fps?.cpuBusy }], { unit: '%', min: 0, max: 100 });
+    const cpuShort = cpuName.replace(/\s+\d+-Core Processor|\(R\)|\(TM\)|^AMD |^Intel /gi, '').trim();
+    const drawTiles = () => {
+      if (state.dragTile) return;
+      const T = (id, html) => [id, hx('bottleneck', id, html)];
+      $('#tiles').innerHTML = ordered('bottleneck', [
+        T('bn-now', liveBoundTile(last())),
+        T('bn-all', overallBoundTile(overall, selRc.label)),
+        T('bn-target', tile('Your target', target, 'FPS', `Your ${hz} Hz screen — a game's own FPS limit counts instead when lower`)),
+        T('bn-cpu', tile('Processor', esc(cpuShort || 'Unknown'), '', hw.cpu ? (hw.cpu.socket === 'laptop' ? 'Laptop processor' : 'Socket ' + hw.cpu.socket) : 'Not in SysPulse\'s list', '', 'txt')),
+        T('bn-gpu', tile('Graphics card', esc(gpuName.replace(/^NVIDIA GeForce |^AMD Radeon |^Intel\(R\) /i, '') || 'Unknown'), '', hw.gpu ? (hw.gpu.laptop ? 'Laptop graphics card' : 'Desktop graphics card') : 'Not in SysPulse\'s list', '', 'txt')),
+      ]);
+    };
+    drawTiles();
+    // a resolution row: its advice · a game's "Counted" switch: saved, and the page worked out again
+    $('#page').querySelectorAll('[data-bnres]').forEach((b) => (b.onclick = () => { state.bnRes = b.dataset.bnres; render(); }));
+    $('#page').querySelectorAll('[data-bnup]').forEach((b) => (b.onclick = () => { state.bnShowUp = !state.bnShowUp; render(); }));
+    $('#page').querySelectorAll('[data-bngn]').forEach((b) => (b.onclick = () => cp.setSettings({ bnGamesN: Number(b.dataset.bngn) }).then((s) => { state.settings = s; render(); })));
+    onTick = () => { drawTiles(); upLive && upLive(); };
+  };
+
+  // ---------------- drives (SSD / NVMe)
+  // Temperature colours: from each drive's OWN warning temperature when it reports one (NVMe: e.g. 81 °C on a
+  // Samsung 990 PRO, 76 °C on an Intel 660p) — red from there, orange 15° before. Otherwise usual values.
+  const DRIVE_LIMITS = { nvme: { warm: 60, hot: 70 }, ssd: { warm: 55, hot: 65 } };
+  const driveKind = (d) => (/nvme/i.test(d.key) ? 'nvme' : 'ssd');
+  const driveLimits = (d) => (d.warnTemp > 40 ? { warm: d.warnTemp - 15, hot: d.warnTemp, own: true } : DRIVE_LIMITS[driveKind(d)]);
+  function driveTempChip(d) {
+    if (d.temp == null) return '';
+    const L = driveLimits(d);
+    if (d.temp >= L.hot) return `<span class="status-chip critical" title="Hot — ${L.hot}°C or more${L.own ? ' (this drive\'s own warning temperature)' : ''}: the drive slows down to cool off">▲</span>`;
+    if (d.temp >= L.warm) return `<span class="status-chip warning" title="Warm — ${L.warm}°C or more${L.own ? ` (${L.hot}°C is this drive's own warning temperature)` : ''}">●</span>`;
+    return `<span class="status-chip good" title="OK — under ${L.warm}°C${L.own ? ` (this drive warns at ${L.hot}°C)` : ''}">✓</span>`;
+  }
+  // health % (life left): 80+ fine, 50–80 keep an eye on it / have a backup, under 50 plan a new one
+  function healthChip(h, good = 80, bad = 50) {
+    if (h == null) return '';
+    if (h < bad) return `<span class="status-chip critical" title="Under ${bad}%">▲</span>`;
+    if (h < good) return `<span class="status-chip warning" title="${bad}–${good}%">●</span>`;
+    return `<span class="status-chip good" title="${good}% or more">✓</span>`;
+  }
+  const tb = (gb) => (gb == null ? '--' : gb >= 1000 ? `${(gb / 1000).toFixed(1)} TB` : `${Math.round(gb)} GB`);
+  const mbs = (v) => (v == null ? '--' : v >= 100 ? Math.round(v) : v.toFixed(1));
+
+  pages.drives = () => {
+    const s0 = last();
+    const drives = s0?.drives || [];
+    const st = state.status;
+    const hdds = (st?.static?.drives || []).filter((x) => x === 'hdd').length;
+    const tSeries = drives.map((d, i) => ({ label: d.name, color: S[i % 8], get: (r) => r.drives?.find((x) => x.key === d.key)?.temp }));
+    const ioSeries = [
+      { label: 'Read', color: S[0], get: (r) => (r.drives?.length ? r.drives.reduce((a, d) => a + (d.read || 0), 0) : null) },
+      { label: 'Write', color: S[1], get: (r) => (r.drives?.length ? r.drives.reduce((a, d) => a + (d.write || 0), 0) : null) },
+    ];
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Drives</h1><p>Your SSDs: temperature, health, how much has been written, and speed right now.</p></div><div class="grow"></div>${hiddenBar('drives')}</div>
+      ${st && !st.admin ? '<div class="banner"><div><b>Drives need administrator rights.</b> Windows only lets programs that run as administrator read a drive\'s temperature and health.</div><button class="btn" data-admin>Restart as administrator</button></div>' : ''}
+      <div class="tiles one-row" id="tiles"></div>
+      ${drives.length ? chartsArea('drives', [
+        ['c-drv-list', '<div class="card"><h2>Your drives</h2><div class="sub">Health = how much of its rated life is left (it goes down slowly as data is written). Written = everything ever saved on it.</div><div id="drvList"></div></div>', { w: 'full', fixedHeight: true }],
+        // (no drive shares its temperature, e.g. some laptops: no empty chart)
+        ...(drives.some((d) => d.temp != null) ? [['c-drv-temp', card('Drive temperature', '°C — NVMe drives get hot during loading and installs; around 70–80 °C they slow down', 'cDt', tSeries), { w: 'half', h: 'm' }]] : []),
+        ['c-drv-io', card('Read & write speed', 'MB/s of all drives together — loading screens show as spikes', 'cDio', ioSeries), { w: 'half', h: 'm' }],
+      ]) : `<div class="card"><div class="empty">${st && !st.admin ? 'Open SysPulse as administrator to see your drives.'
+        // the window was updated but SysPulse kept running in the background with its old sensor reader
+        : s0 && !('drives' in s0) ? '<b>SysPulse needs a full restart</b> to read your drives: right-click its icon next to the clock → <b>Quit</b>, then open SysPulse again.'
+        : 'No SSD found yet — it shows up a few seconds after the app starts.'}</div></div>`}
+      ${hdds ? `<div class="sub" style="margin-top:12px">${hdds} hard disk${hdds > 1 ? 's are' : ' is'} not read on purpose: asking a hard disk for its health can wake it up when it sleeps.</div>` : ''}`;
+    const ups = drives.length ? [
+      liveChart('cDt', tSeries, { unit: '°', suggestedMin: 25, suggestedMax: 60 }),
+      liveChart('cDio', ioSeries, { unit: ' MB/s', suggestedMin: 0, suggestedMax: 50 }),
+    ] : [];
+    const draw = () => {
+      const s = last();
+      const ds = s?.drives || [];
+      if (!ds.length) return;
+      const T = (id, html) => [id, hx('drives', id, html)];
+      const hot = ds.filter((d) => d.temp != null).sort((a, b) => b.temp - a.temp)[0];
+      const low = ds.filter((d) => d.health != null).sort((a, b) => a.health - b.health)[0];
+      const sum = (k) => ds.reduce((a, d) => a + (d[k] || 0), 0);
+      // (null = no drive shared this number, so "--" and not "0 GB")
+      const sumOrNull = (k) => (ds.some((d) => d[k] != null) ? sum(k) : null);
+      if (!state.dragTile) $('#tiles').innerHTML = ordered('drives', [
+        T('d-hot', tile('Hottest drive', hot ? f0(hot.temp) : '--', '°C', hot ? esc(hot.name) : 'Not available', hot ? driveTempChip(hot) : '')),
+        T('d-health', tile('Lowest health', low ? low.health : '--', '%', low ? esc(low.name) : 'Not available', low ? healthChip(low.health) : '')),
+        T('d-read', tile('Reading now', mbs(sum('read')), 'MB/s', 'All drives together')),
+        T('d-write', tile('Writing now', mbs(sum('write')), 'MB/s', 'All drives together')),
+        T('d-written', tile('Written in total', tb(sumOrNull('writtenGB')), '', sumOrNull('writtenGB') != null ? 'All drives, over their life' : 'Not shared by the drive')),
+      ]);
+      const hidden = ds.filter((d) => d.smart === false);
+      const list = $('#drvList');
+      if (list) list.innerHTML = `<table class="drv-table"><tr><th>Drive</th><th>Temp</th><th>Health</th><th>Written</th><th>Read</th><th>Write</th><th>Space used</th></tr>${ds.map((d) => `
+        <tr><td><b>${esc(d.name)}</b><div class="fd">${driveKind(d) === 'nvme' ? 'NVMe SSD' : 'SSD'}</div></td>
+          <td><span class="drv-v">${d.temp != null ? f0(d.temp) + ' °C' : '--'}</span>${driveTempChip(d)}</td>
+          <td>${d.smart === false ? '<span class="fd" title="This drive doesn\'t share its health data with Windows on this PC">Not shared</span>' : `<span class="drv-v">${d.health != null ? d.health + '%' : '--'}</span>${healthChip(d.health)}`}</td>
+          <td>${tb(d.writtenGB)}</td><td>${mbs(d.read)} MB/s</td><td>${mbs(d.write)} MB/s</td>
+          <td>${d.used != null ? `<div class="bar"><i style="width:${Math.min(100, d.used)}%"></i></div><span class="fd">${Math.round(d.used)}%</span>` : '--'}</td></tr>`).join('')}</table>
+        ${hidden.length ? `<div class="sub" style="margin-top:10px">${hidden.map((d) => esc(d.name)).join(', ')}: the drive doesn't share its temperature and health with Windows on this PC — common on laptops, where the maker's storage controller keeps them to itself. Speed and space used still work.</div>` : ''}`;
+    };
+    draw();
+    onTick = () => {
+      // a drive showed up after the page opened (the app has just started): draw the page again
+      if ((last()?.drives || []).length !== drives.length) return pages.drives();
+      draw();
+      ups.forEach((u) => u && u());
+    };
+  };
+
+  // Battery line colours: green = going up (charging), red = going down (on battery), grey = not changing
+  const BAT_C = { up: '#3fbf6f', down: '#e5484d', flat: '#8a8a85' };
+  // A line coloured by its direction. The battery moves in 1% steps, so a flat piece keeps the colour of the
+  // last move before it (a slow charge stays green between its steps).
+  function colorUpDown(ds) {
+    ds.segment = {
+      borderColor: (ctx) => {
+        const data = ctx.chart.data.datasets[ctx.datasetIndex].data;
+        for (let i = ctx.p1DataIndex; i > 0; i--) {
+          const a = data[i - 1]?.y, b = data[i]?.y;
+          if (a == null || b == null) break;
+          if (b > a) return BAT_C.up;
+          if (b < a) return BAT_C.down;
+        }
+        return BAT_C.flat;
+      },
+    };
+    ds.borderColor = BAT_C.flat;
+  }
+
+  // ---------------- laptop (battery). On a desktop the menu entry is greyed out and the page says why.
+  const fmtLeft = (sec) => {
+    if (sec == null || sec <= 0) return '--';
+    const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${Math.max(1, m)} min`; // "2 h", not "2 h 0 min"
+  };
+  const fmtSpan = (ms) => fmtLeft(Math.max(60, ms / 1000));
+  // A battery period (on battery / charging): how much it changed, in how long, and the pace per hour.
+  // The pace needs at least 3 minutes and 2% of change, otherwise it says "measuring".
+  function batPace(mode, fromPct, toPct, ms) {
+    const diff = toPct - fromPct;
+    const ok = ms >= 180000 && Math.abs(diff) >= 2;
+    return { diff, ms, ok, perHour: ok ? Math.abs(diff) / (ms / 3600000) : null };
+  }
+  const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const dayClock = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  pages.laptop = () => {
+    const s0 = last();
+    if (!s0?.battery) {
+      $('#page').innerHTML = `
+        <div class="page-head"><div><h1>Laptop</h1><p>Battery: charge, health, and whether you play plugged in or on battery.</p></div></div>
+        <div class="card off-card"><div class="off-ic">⏻</div><h2>No battery in this PC</h2><div class="sub">This page is for laptops. On a desktop PC it stays off — nothing to set up.</div></div>`;
+      onTick = () => { if (last()?.battery) pages.laptop(); };
+      return;
+    }
+    const pSeries = [{ label: 'Charge', color: BAT_C.flat, get: (r) => r.battery?.pct }];
+    const rSeries = [{ label: 'Power in (+) / out (−)', color: BAT_C.flat, get: (r) => r.battery?.rate }];
+    // (only for the legends: what the colours mean)
+    const pLegend = [{ label: 'Charging', color: BAT_C.up }, { label: 'On battery', color: BAT_C.down }, { label: 'Plugged in, not charging', color: BAT_C.flat }];
+    const rLegend = [{ label: 'Charging (+)', color: BAT_C.up }, { label: 'Using the battery (−)', color: BAT_C.down }];
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Laptop</h1><p>Battery: charge, health, and whether you play plugged in or on battery.</p></div><div class="grow"></div>${hiddenBar('laptop')}</div>
+      <div id="batNote"></div>
+      <div class="tiles one-row many" id="tiles"></div>
+      ${chartsArea('laptop', [
+        ['c-bat-log', '<div class="card"><h2>Recent charging & battery use</h2><div class="sub">Each time you unplug or plug in, SysPulse notes how much the battery went down or up, and in how long (kept while SysPulse runs).</div><div id="batLog"></div></div>', { w: 'full', fixedHeight: true }],
+        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last hours (kept 7 days). Click a green or red part of the line to see that period and what you played.</div></div><div class="grow"></div>
+            <div class="seg" id="bhRange">${[5, 12, 24, 48, 168].map((h) => `<button data-h="${h}" class="${(state.batRange || 5) === h ? 'on' : ''}">${h >= 48 ? h / 24 + ' d' : h + ' h'}</button>`).join('')}</div>
+            <div class="bh-nav"><button class="btn" id="bhPrev" title="Earlier">‹ Earlier</button><button class="btn" id="bhNow">Now</button><button class="btn" id="bhNext" title="Later">Later ›</button></div></div>
+          ${legend(pLegend)}<div class="chart"><canvas id="cBh"></canvas></div><div id="bhPick" class="bh-pick"></div></div>`, { w: 'full', h: 'l' }],
+        ['c-bat-rate', card('Charging / using', 'Watts: + = charging, − = running on the battery', 'cBr', rLegend), { w: 'full', h: 'm' }],
+      ])}`;
+    // the watts line is coloured by its sign
+    const rUp = liveChart('cBr', rSeries, { unit: ' W' });
+    const chR = rUp ? charts[charts.length - 1] : null; // (a hidden chart isn't created)
+    if (chR) chR.data.datasets[0].segment = { borderColor: (ctx) => (ctx.p1.parsed.y > 0 ? BAT_C.up : ctx.p1.parsed.y < 0 ? BAT_C.down : BAT_C.flat) };
+    const ups = [rUp, batteryHistoryChart()];
+    ups.forEach((u) => u && u());
+    // the list of finished periods (asked again whenever a new period starts)
+    let logFor = null;
+    const drawLog = async () => {
+      const box = $('#batLog');
+      if (!box || !cp.batteryLog) return;
+      const all = await cp.batteryLog().catch(() => []);
+      // the latest 3; "Show all" opens the rest (up to 30)
+      const log = state.batLogAll ? all : all.slice(0, 3);
+      const more = all.length > 3 ? `<button class="btn bl-more" id="batAll">${state.batLogAll ? 'Show less' : `Show all (${all.length})`}</button>` : '';
+      box.innerHTML = log.length ? `<table class="bat-log">${log.map((x) => {
+        const p = batPace(x.mode, x.from, x.to, x.endT - x.startT);
+        const on = x.mode === 'battery';
+        return `<tr><td><span class="bl-k"><span class="bl-dot ${on ? 'bat' : 'chg'}"></span><b>${on ? 'On battery' : 'Charging'}</b></span></td>
+          <td>${dayClock(x.startT)} – ${clock(x.endT)}</td><td>${x.from}% → ${x.to}%</td>
+          <td><b>${p.diff > 0 ? '+' : '−'}${Math.abs(p.diff)}%</b> in ${fmtSpan(p.ms)}</td><td class="fd">${p.perHour != null ? `≈ ${Math.round(p.perHour)}% per hour` : ''}</td></tr>`;
+      }).join('')}</table>${more}` : '<div class="empty">Nothing yet — unplug or plug in your laptop, and the time it took is noted here.</div>';
+      if ($('#batAll')) $('#batAll').onclick = () => { state.batLogAll = !state.batLogAll; drawLog(); };
+    };
+    const draw = () => {
+      const b = last()?.battery;
+      if (!b) return;
+      if (b.since && b.since.t !== logFor) { logFor = b.since.t; drawLog(); }
+      const T = (id, html) => [id, hx('laptop', id, html)];
+      // playing on battery: most laptops cut CPU / GPU power → fewer FPS
+      $('#batNote').innerHTML = !b.ac && last()?.fps ? '<div class="banner"><div><b>You are playing on battery.</b> Most laptops lower the processor and graphics card power on battery, so games get fewer FPS. Plug in for full performance.</div></div>' : '';
+      const src = b.ac ? (b.charging ? 'Charging' : 'Plugged in') : 'On battery';
+      // the period running now: "−25% in 40 min" on battery, "+30% in 45 min" while charging
+      const sn = b.since;
+      const now = last().t;
+      const pace = sn && b.pct != null ? batPace(sn.mode, sn.pct, b.pct, now - sn.t) : null;
+      const since = sn?.fromAppStart ? 'since SysPulse started' : sn?.mode === 'battery' ? 'since unplugged' : 'since plugged in';
+      // charging: time to full at the pace measured so far (≈)
+      const toFull = sn?.mode === 'charging' && pace?.perHour > 0 && b.pct < 100 ? ((100 - b.pct) / pace.perHour) * 3600 : null;
+      const periodTile = !sn ? tile('This period', '--', '', 'Measuring…')
+        : sn.mode === 'full' ? tile('Plugged in', b.pct >= 99 ? 'Full' : 'Not charging', '', `for ${fmtSpan(now - sn.t)}${sn.fullAt ? '' : b.pct < 99 ? ' — the laptop may hold the charge lower to protect the battery' : ''}`, '', 'txt')
+        : tile(sn.mode === 'battery' ? 'Battery used' : 'Charged', pace.diff ? `${pace.diff > 0 ? '+' : '−'}${Math.abs(pace.diff)}` : '0', '%',
+          `in ${fmtSpan(pace.ms)} ${since}${pace.perHour != null ? ` · ≈ ${Math.round(pace.perHour)}%/h` : ' · measuring…'}`);
+      if (!state.dragTile) $('#tiles').innerHTML = ordered('laptop', [
+        T('b-pct', tile('Battery', b.pct ?? '--', '%', src, b.pct != null ? healthChip(b.pct, 30, 15) : '', 'big')),
+        T('b-period', periodTile),
+        T('b-src', tile('Power source', b.ac ? 'Plug' : 'Battery', '', b.ac ? 'Full performance' : 'Games may get fewer FPS', b.ac ? '<span class="status-chip good" title="Plugged in">✓</span>' : '<span class="status-chip warning" title="On battery">●</span>', 'txt')),
+        T('b-rate', tile(b.rate != null && b.rate < 0 ? 'Using' : 'Charging at', b.rate != null ? Math.abs(b.rate) : '--', 'W', b.rate == null ? 'Not reported by this laptop' : b.rate < 0 ? 'from the battery' : 'into the battery')),
+        T('b-left', toFull != null ? tile('Full in', `≈ ${fmtLeft(toFull)}`, '', 'At the charging pace so far', '', 'txt')
+          : tile('Time left', fmtLeft(b.secLeft), '', b.ac ? (b.charging ? 'Measuring the charging pace…' : 'Only on battery') : 'At the current use (Windows estimate)', '', 'txt')),
+        T('b-health', tile('Battery health', b.health ?? '--', '%', b.fullWh && b.designWh ? `${b.fullWh} of ${b.designWh} Wh when new` : 'Not reported by this laptop', healthChip(b.health))),
+        T('b-cycles', tile('Charge cycles', b.cycles ?? '--', '', b.cycles ? 'Full charges so far' : 'Not reported by this laptop')),
+      ]);
+    };
+    draw();
+    onTick = () => { draw(); ups.forEach((u) => u && u()); };
+  };
+  // ---- Battery charge over hours (Laptop page): 5 / 12 / 24 h at a time, "Earlier" / "Later", a mark every hour.
+  // Little history yet → it shows just what there is, zoomed in. Click a part of the line → that period + the sessions played then.
+  function batteryHistoryChart() {
+    const canvas = $('#cBh');
+    if (!canvas) return null;
+    let hist = [], sessions = [], pickRun = null, tick = 0;
+    const GAP = 5 * 60000; // no point for 5 minutes = SysPulse wasn't running: the line breaks there
+    const stateOf = (b) => (!b.ac ? 'b' : b.charging ? 'c' : 'f');
+    const COL = { b: BAT_C.down, c: BAT_C.up, f: BAT_C.flat };
+    // the saved history + the newest seconds the window already has
+    const all = () => {
+      const lastT = hist.length ? hist[hist.length - 1][0] : 0;
+      return hist.concat(state.history.filter((r) => r.t > lastT && r.battery?.pct != null).map((r) => [r.t, r.battery.pct, stateOf(r.battery)]));
+    };
+    // the picked period: a light band behind the line
+    const band = {
+      id: 'batBand',
+      beforeDatasetsDraw(ch) {
+        if (!pickRun) return;
+        const x = ch.scales.x, { top, bottom } = ch.chartArea;
+        const a = Math.max(x.left, x.getPixelForValue(pickRun.a)), b = Math.min(x.right, x.getPixelForValue(pickRun.b));
+        if (b <= a) return;
+        const c = ch.ctx;
+        c.save();
+        c.fillStyle = 'rgba(255,255,255,0.07)';
+        c.fillRect(a, top, b - a, bottom - top);
+        c.strokeStyle = 'rgba(255,255,255,0.25)';
+        c.setLineDash([4, 4]);
+        c.beginPath(); c.moveTo(a, top); c.lineTo(a, bottom); c.moveTo(b, top); c.lineTo(b, bottom); c.stroke();
+        c.restore();
+      },
+    };
+    const ch = make(canvas, { series: [{ label: 'Charge', color: BAT_C.flat }], unit: '%', min: 0, max: 100, plugins: [band] });
+    charts.push(ch);
+    const ds = ch.data.datasets[0];
+    ds.segment = { borderColor: (ctx) => COL[ds.data[ctx.p1DataIndex]?.s] || BAT_C.flat };
+    ds.pointHitRadius = 6;
+    // (over more than a day the marks show the day too: "Tue 18:00", or just "Tue 3 Dec" a day apart)
+    const dayName = (v) => new Date(v).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    Object.assign(ch.options.scales.x.ticks, { display: true, autoSkip: false, maxTicksLimit: 60,
+      callback: (v) => (tickStep >= 24 * 3600e3 ? dayName(v) : (ch.scales.x.max - ch.scales.x.min) > 26 * 3600e3 ? dayClock(v) : clock(v)) });
+    // marks on round times of YOUR clock (17:00, 18:00… or :15 / :30 when zoomed in), not wherever the chart starts
+    let tickStep = 3600e3;
+    ch.options.scales.x.afterBuildTicks = (scale) => {
+      const d = new Date(scale.min);
+      d.setSeconds(0, 0);
+      const stepMin = tickStep / 60000;
+      d.setMinutes(stepMin >= 60 ? 0 : Math.ceil(d.getMinutes() / stepMin) * stepMin);
+      if (stepMin >= 24 * 60) d.setHours(0); // (a mark every day: at midnight)
+      else if (stepMin >= 120) d.setHours(Math.ceil(d.getHours() / (stepMin / 60)) * (stepMin / 60));
+      let t = d.getTime();
+      while (t < scale.min) t += tickStep;
+      const ticks = [];
+      for (; t <= scale.max; t += tickStep) ticks.push({ value: t });
+      scale.ticks = ticks;
+    };
+    ch.options.plugins.tooltip.callbacks.title = (items) => (items.length ? dayClock(items[0].parsed.x) : '');
+
+    const draw = () => {
+      const pts = all();
+      const now = last()?.t || Date.now();
+      const H = (state.batRange || 5) * 3600e3;
+      if (state.batEnd && state.batEnd >= now) state.batEnd = null;
+      const end = state.batEnd || now;
+      let start = end - H;
+      const first = pts.length ? pts[0][0] : now;
+      // not that much history yet: show just what there is (zoomed in), not an empty chart
+      if (!state.batEnd && first > start) start = Math.max(start, first - Math.max(60000, (now - first) * 0.03));
+      const span = end - start;
+      const step = span <= 1.5 * 3600e3 ? 15 * 60000 : span <= 3 * 3600e3 ? 30 * 60000 : span <= 8 * 3600e3 ? 3600e3 : span <= 14 * 3600e3 ? 2 * 3600e3
+        : span <= 26 * 3600e3 ? 3 * 3600e3 : span <= 50 * 3600e3 ? 6 * 3600e3 : 24 * 3600e3;
+      ch.options.scales.x.min = start;
+      ch.options.scales.x.max = end;
+      tickStep = step;
+      const data = [];
+      let prev = null;
+      for (const p of pts) {
+        if (p[0] < start - step || p[0] > end + 60000) { prev = p; continue; }
+        if (prev && p[0] - prev[0] > GAP && data.length) data.push({ x: prev[0] + 1, y: null, s: p[2] });
+        data.push({ x: p[0], y: p[1], s: p[2] });
+        prev = p;
+      }
+      ds.data = data;
+      ch.update('none');
+      $('#bhPrev').disabled = start <= first;
+      $('#bhNext').disabled = !state.batEnd;
+      $('#bhNow').disabled = !state.batEnd;
+    };
+    // click on the line: the whole run around that moment with the same colour (no break in between)
+    const pick = (x) => {
+      const pts = all();
+      let i = pts.findIndex((p) => p[0] > x) - 1;
+      if (i === -2) i = pts.length - 1;
+      if (i < 0) return;
+      let a = i, b = i;
+      while (a > 0 && pts[a - 1][2] === pts[i][2] && pts[a][0] - pts[a - 1][0] <= GAP) a--;
+      while (b < pts.length - 1 && pts[b + 1][2] === pts[i][2] && pts[b + 1][0] - pts[b][0] <= GAP) b++;
+      const s = pts[i][2];
+      pickRun = { a: pts[a][0], b: b === pts.length - 1 && x > pts[b][0] - GAP ? Math.max(pts[b][0], last()?.t || 0) : pts[b][0] };
+      const from = pts[a][1], to = pts[b][1];
+      const p = batPace(s, from, to, pickRun.b - pickRun.a);
+      const name = s === 'b' ? 'On battery' : s === 'c' ? 'Charging' : 'Plugged in, not charging';
+      const played = sessions.filter((x2) => x2.startedAt < pickRun.b && x2.startedAt + (x2.summary?.duration || 0) * 1000 > pickRun.a);
+      $('#bhPick').innerHTML = `<div class="bh-row"><span class="bl-k"><span class="bl-dot" style="background:${COL[s]}"></span><b>${name}</b></span>
+          <span>${dayClock(pickRun.a)} – ${clock(pickRun.b)}</span><span>${from}% → ${to}%</span>
+          <span><b>${p.diff > 0 ? '+' : p.diff < 0 ? '−' : ''}${Math.abs(p.diff)}%</b> in ${fmtSpan(p.ms)}</span>${p.perHour != null ? `<span class="fd">≈ ${Math.round(p.perHour)}% per hour</span>` : ''}
+          <button class="bh-x" id="bhX" title="Close">×</button></div>
+        <div class="bh-played">${played.length ? `<span class="fd">Played then:</span> ${played.map((x2) => `<button class="tag bh-sess" data-open-session="${esc(x2.id)}">${esc(x2.game || x2.name || 'Session')} · ${clock(x2.startedAt)} · ${fmtLeft(x2.summary?.duration || 60)} ›</button>`).join('')}`
+          : '<span class="fd">No session was recorded in this time.</span>'}</div>`;
+      ch.update('none');
+    };
+    ch.options.onClick = (evt) => {
+      const x = ch.scales.x.getValueForPixel(evt.x);
+      if (x != null) pick(x);
+    };
+    $('#bhPick').innerHTML = `<span class="fd">${lineIc('bulb', 'tip')} Click a green or red part of the line to see that period — when, how much, and which sessions you played.</span>`;
+    $('#bhPick').onclick = (e) => {
+      if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; ch.update('none'); return; }
+      const s2 = e.target.closest('[data-open-session]');
+      if (s2) { state.page = 'sessions'; state.sessionId = s2.dataset.openSession; state.compare = null; render(); }
+    };
+    $('#bhRange').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      state.batRange = Number(b.dataset.h);
+      $$('#bhRange button').forEach((x) => x.classList.toggle('on', x === b));
+      draw();
+    };
+    const H = () => (state.batRange || 5) * 3600e3;
+    $('#bhPrev').onclick = () => { state.batEnd = (state.batEnd || last()?.t || Date.now()) - H(); draw(); };
+    $('#bhNext').onclick = () => { state.batEnd = state.batEnd ? state.batEnd + H() : null; draw(); };
+    $('#bhNow').onclick = () => { state.batEnd = null; draw(); };
+    const load = () => Promise.all([cp.batteryHistory ? cp.batteryHistory().catch(() => []) : [], cp.listSessions().catch(() => [])])
+      .then(([h, ss]) => { hist = h || []; sessions = ss || []; if ($('#cBh')) draw(); });
+    load();
+    draw();
+    // every 5 s: redraw; every 5 minutes: read the saved history again
+    return () => { tick++; if (tick % 300 === 0) load(); else if (tick % 5 === 0) draw(); };
+  }
+
+  // greys out "Laptop" in the menu when there is no battery (it can still be opened)
+  function markLaptopNav() {
+    const btn = document.querySelector('#nav button[data-page="laptop"]');
+    if (btn) btn.classList.toggle('nav-off', !last()?.battery);
+  }
+
+  pages.specs = async () => {
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Specs</h1><p>What is inside your PC.</p></div></div><div class="empty">Reading your hardware…</div>`;
+    const sp = await cp.specs();
+    if (state.page !== 'specs') return;
+    if (!sp) {
+      $('#page').innerHTML = `<div class="page-head"><div><h1>Specs</h1></div></div><div class="card"><div class="empty">Could not read the specs.</div></div>`;
+      return;
+    }
+    const row = (k, v) => (v == null || v === '' ? '' : `<div class="spec"><span>${k}</span><b>${esc(v)}</b></div>`);
+    const igpu = (n) => /intel.*(uhd|iris|graphics)|radeon\(tm\) graphics$|radeon graphics$/i.test(n || '') && !/arc a\d|arc b\d/i.test(n || '');
+    // (rate = { lvl: 'good' | 'mid' | 'bad', why } — the coloured dot and its reason, when "Rate my parts" is on)
+    const block = (title, icon, body, rate) => `<div class="card spec-card"><h2>${icon}${title}${rate ? `<span class="rate-dot ${rate.lvl}" title="${esc(rate.why)}"></span>` : ''}</h2>${rate ? `<div class="rate-why ${rate.lvl}">${esc(rate.why)}</div>` : ''}${body}</div>`;
+    const gb = (v) => (v == null ? null : v >= 100 ? `${Math.round(v)} GB` : `${Math.round(v)} GB`);
+    const tb = (v) => (v == null ? null : v >= 1000 ? `${(v / 1024).toFixed(v >= 1900 ? 0 : 1)} TB` : `${Math.round(v)} GB`);
+    const c = sp.cpu || {}, b = sp.board || {}, ram = sp.ram || {};
+    const mods = ram.modules || [];
+    // Every screen: brand + model (from Windows) and resolution / refresh rate (from Electron), main screen first
+    const mons = sp.monitors || [];
+    const monName = (m) => (m ? `${MON_MAKERS[m.maker] || m.maker || ''} ${m.name || ''}`.trim() : '');
+    const disp = [...(sp.displays || [])].sort((a, b) => b.internal - a.internal || b.primary - a.primary); // laptop screen first, then the main one
+    // How the screen is plugged in (Windows "video output technology")
+    const CONN = { 0: 'VGA', 4: 'DVI', 5: 'HDMI', 6: 'Built-in (LVDS)', 10: 'DisplayPort', 11: 'Built-in (eDP)', 12: 'UDI', 13: 'Built-in', 15: 'Wireless (Miracast)', 16: 'USB (DisplayLink)', 2147483648: 'Built-in' };
+    const isBuiltIn = (m, d) => d?.internal || [6, 11, 13, 2147483648].includes(m?.conn);
+    const usedMons = new Set();
+    const screens = (disp.length ? disp : mons.map(() => ({}))).map((d, i) => {
+      // match the Windows monitor info to the screen: by name, else the built-in one, else in order
+      let m = mons.find((x) => !usedMons.has(x) && d.label && x.name && (d.label === x.name || d.label.includes(x.name)));
+      if (!m && d.internal) m = mons.find((x) => !usedMons.has(x) && isBuiltIn(x));
+      if (!m) m = mons.find((x) => !usedMons.has(x) && !d.label) || (!disp.length ? mons[i] : null);
+      if (m) usedMons.add(m);
+      const builtIn = isBuiltIn(m, d);
+      const panel = m && !m.name ? `${MON_MAKERS[m.maker] || m.maker || ''} panel${m.product ? ' ' + m.product : ''}`.trim() : '';
+      const name = builtIn ? (monName(m) && m.name ? monName(m) : 'Laptop screen') : monName(m) || d.label || `Screen ${i + 1}`;
+      const inch = m?.widthCm ? Math.round((Math.hypot(m.widthCm, m.heightCm) / 2.54) * 10) / 10 : null;
+      const year = m?.year >= 1995 && m.year <= new Date().getFullYear() + 1 ? m.year : null;
+      return `<div class="drive">${row(`<b class="drive-n">${esc(name)}</b>`, [builtIn ? 'Built-in' : 'Monitor', d.primary ? 'main' : ''].filter(Boolean).join(' · '))}
+        ${builtIn && panel ? row('Panel', panel) : ''}
+        ${row('Size', inch ? `${inch}" (${m.widthCm} × ${m.heightCm} cm)` : null)}
+        ${row('Resolution', d.width ? `${d.width} x ${d.height}${d.hz ? ` @ ${d.hz} Hz` : ''}` : null)}
+        ${row('Windows scale', d.scale && d.scale !== 100 ? `${d.scale}%` : d.scale ? '100%' : null)}
+        ${row('Connected by', m?.conn != null && m.conn >= 0 ? CONN[m.conn] || null : builtIn ? 'Built-in' : null)}
+        ${row('Made in', year)}</div>`;
+    }).join('');
+    // ---- This PC: maker, exact model, product number and serial (the serial is hidden until you click it, and never copied)
+    const sys = sp.system || {};
+    const laptopNow = state.settings.pcType ? state.settings.pcType === 'laptop' : !!sys.laptop;
+    const realName = sys.name && /[a-z]/i.test(sys.name) && sys.name !== sys.model ? sys.name : null; // (a bare "1.0" is not a name)
+    const modelTxt = realName ? `${realName}${sys.model ? ` (${sys.model})` : ''}` : sys.model;
+    const serialRow = sys.serial ? `<div class="spec private"><span>Serial number / Service Tag</span><b><button class="btn" id="showSerial" title="Only shown here — never sent anywhere, not included in Copy all">Show</button></b></div>` : '';
+    // Laptop: its own "This PC" card. Desktop: just a few rows at the top of the motherboard card (a separate card looked empty)
+    const thisPc = laptopNow
+      ? block('This PC', '', row('Type', 'Laptop') + row('Maker', (sys.maker || '').replace('Micro-Star International Co., Ltd.', 'MSI')) +
+          row('Model', modelTxt) + (sys.family && !(modelTxt || '').includes(sys.family) ? row('Series', sys.family) : '') + row('Product number (SKU)', sys.sku) + serialRow)
+      : '';
+    // a ready-made desktop (Dell, HP, Lenovo…) has its own model name; a self-built PC only repeats the board's code
+    const prebuilt = sys.model && !(b.model || '').includes(sys.model) && !/micro-star|asus|gigabyte|asrock/i.test(sys.maker || '');
+    const desktopRows = laptopNow ? '' : row('PC type', 'Desktop') + (prebuilt ? row('PC model', `${sys.maker ? sys.maker + ' ' : ''}${modelTxt}`) + row('Product number (SKU)', sys.sku) : '') + serialRow;
+    // ---- "Rate my parts": each part compared with the REST of this PC (not with the best you can buy).
+    //   Processor vs graphics card: what each can do in games (parts list, hwdb.js) at your main screen's resolution.
+    //   Memory: size, two sticks or one, running at its rated speed. Storage: NVMe / SATA SSD / hard disk only.
+    //   Screen: its Hz next to the FPS this PC can make. Green = fits the rest, yellow = a bit behind, red = holds the rest back.
+    const R = {};
+    if (state.settings.specRate === true) {
+      const realGpus = (sp.gpus || []).filter((g) => !igpu(g.name));
+      const gMain = realGpus[0] || (sp.gpus || [])[0];
+      const hc = window.HWDB?.cpu(c.name), hg = window.HWDB?.gpu(gMain?.name);
+      const mainScr = (sp.displays || []).find((d) => d.primary) || (sp.displays || [])[0] || {};
+      const px = mainScr.width && mainScr.height ? mainScr.width * mainScr.height : 2560 * 1440;
+      const resTxt = mainScr.width ? `${mainScr.width} x ${mainScr.height}` : '1440p';
+      const gAt = hg ? hg.fps / Math.pow(px / (2560 * 1440), 0.85) : null; // the card at your screen's resolution
+      const worst = (...xs) => xs.filter(Boolean).sort((a, b) => ['bad', 'mid', 'good'].indexOf(a.lvl) - ['bad', 'mid', 'good'].indexOf(b.lvl))[0];
+      if (hc && gAt) {
+        const r = hc.fps / gAt;
+        R.cpu = r >= 0.85 ? { lvl: 'good', why: `Keeps up with your graphics card at ${resTxt}.` }
+          : r >= 0.65 ? { lvl: 'mid', why: `A bit slower than your graphics card at ${resTxt} — it holds it back in processor-heavy games.` }
+          : { lvl: 'bad', why: `Much slower than your graphics card at ${resTxt} — the card often waits for it.` };
+        const r2 = gAt / hc.fps;
+        R.gpu = r2 >= 0.65 ? { lvl: 'good', why: `Fits your processor at ${resTxt}${r2 < 0.85 ? ' (the card is the limit — that is normal)' : ''}.` }
+          : r2 >= 0.45 ? { lvl: 'mid', why: `Slower than your processor could use at ${resTxt}.` }
+          : { lvl: 'bad', why: `Much slower than your processor at ${resTxt} — the card holds the PC back.` };
+      } else {
+        if (!hc && c.name) R.cpu = null;
+      }
+      const vram = gMain?.vramGB ? Math.round(gMain.vramGB) : null;
+      if (vram && R.gpu !== undefined) {
+        const v = vram < 8 ? { lvl: 'bad', why: `${vram} GB of video memory is too little for today's games.` } : vram < 10 && px >= 2560 * 1440 ? { lvl: 'mid', why: `${vram} GB of video memory can run short at ${resTxt} in new games (lower the textures).` } : null;
+        R.gpu = worst(R.gpu, v) || R.gpu;
+      }
+      // motherboard (desktops): its chipset — read from the model name, e.g. "MPG X570 GAMING PRO" → X570 — decides
+      // the graphics card slot's speed (PCIe 3.0 / 4.0 / 5.0) and roughly how strong its power delivery is
+      const chip = (/\b([ABXHZ]\d{3}E?)\b/i.exec(b.model || '') || [])[1]?.toUpperCase();
+      const CHIPS = {
+        A320: [3, 'basic'], A520: [3, 'basic'], B350: [3, 'mid'], B450: [3, 'mid'], X370: [3, 'high'], X470: [3, 'high'], B550: [4, 'mid'], X570: [4, 'high'],
+        A620: [4, 'basic'], B650: [4, 'mid'], B650E: [5, 'mid'], X670: [4, 'high'], X670E: [5, 'high'], B840: [4, 'basic'], B850: [4, 'mid'], X870: [5, 'high'], X870E: [5, 'high'],
+        H310: [3, 'basic'], B360: [3, 'mid'], B365: [3, 'mid'], H370: [3, 'mid'], Z370: [3, 'high'], Z390: [3, 'high'], H410: [3, 'basic'], B460: [3, 'mid'], H470: [3, 'mid'], Z490: [3, 'high'],
+        H510: [3, 'basic'], B560: [4, 'mid'], H570: [4, 'mid'], Z590: [4, 'high'], H610: [4, 'basic'], B660: [4, 'mid'], H670: [5, 'mid'], Z690: [5, 'high'],
+        B760: [4, 'mid'], H770: [5, 'mid'], Z790: [5, 'high'], H810: [4, 'basic'], B860: [5, 'mid'], Z890: [5, 'high'],
+      };
+      const ci = chip && CHIPS[chip];
+      if (ci && !laptopNow) {
+        const [pcie, tier] = ci;
+        const gname = gMain?.name || '';
+        const lanes = /6500|6400/i.test(gname) ? 4 : /4060|5060|6600|6650|7600|9060|B580|B570|A580|3050/i.test(gname) ? 8 : 16;
+        const highCpu = (hc && hc.fps >= 140) || /ryzen 9|core\(tm\) i9|ultra 9/i.test(c.name || '');
+        const oldSocket = /AM4|LGA1200|LGA1151/i.test(c.socket || hc?.socket || '');
+        const checks = [
+          lanes === 4 && pcie === 3 ? { lvl: 'bad', why: `Your graphics card uses only 4 PCIe lanes: in this ${chip} board's PCIe 3.0 slot it loses a lot of speed.` } : null,
+          lanes === 8 && pcie === 3 ? { lvl: 'mid', why: `Your graphics card uses 8 PCIe lanes: in this ${chip} board's PCIe 3.0 slot it loses a few % FPS.` } : null,
+          tier === 'basic' && highCpu ? { lvl: 'mid', why: `${chip} is a basic board: its power delivery can hold back a high-end processor under long, heavy load.` } : null,
+        ];
+        R.board = worst(...checks) || { lvl: 'good', why: `${chip} board (PCIe ${pcie}.0) — fits this processor and graphics card.${oldSocket ? ' No newer processors fit its socket, so a big processor upgrade would need a new board too.' : ''}` };
+      }
+      // memory
+      const strong = (hc && hc.fps >= 110) || (gAt && gAt >= 90);
+      const tot = ram.totalGB || 0, m0 = mods[0] || {};
+      const memIssues = [
+        tot && tot < 16 ? { lvl: 'bad', why: `${Math.round(tot)} GB is too little for today's games — 16 GB at least, 32 GB is better.` } : null,
+        tot && tot >= 16 && tot < 32 && strong ? { lvl: 'mid', why: `16 GB is enough for most games; for a PC this fast, some new games run better with 32 GB.` } : null,
+        mods.length === 1 ? { lvl: 'mid', why: 'One memory stick: it runs in "single channel", which costs FPS. Two sticks are faster.' } : null,
+        m0.speed && m0.configured && m0.configured < m0.speed - 100 ? { lvl: 'mid', why: `Runs at ${m0.configured} instead of its rated ${m0.speed} MT/s — turn on XMP / EXPO in the BIOS.` } : null,
+        ram.type === 'DDR4' && m0.configured && m0.configured < 3000 ? { lvl: 'mid', why: `DDR4 at ${m0.configured} MT/s is slow for gaming (3200–3600 is normal).` } : null,
+      ];
+      R.ram = worst(...memIssues) || (tot ? { lvl: 'good', why: `${Math.round(tot)} GB ${ram.type || ''}${m0.configured ? ' at ' + m0.configured + ' MT/s' : ''}, ${mods.length || 2} sticks — fits this PC.` } : undefined);
+      // storage: the best drive this PC has (games and Windows should be on it)
+      const ds = sp.drives || [];
+      const kind = (d) => (/nvme/i.test(d.bus || '') ? 'nvme' : d.type === 'SSD' || /ssd/i.test(d.name) ? 'ssd' : 'hdd');
+      const kinds = ds.map(kind);
+      if (ds.length) R.drives = kinds.includes('nvme') ? { lvl: 'good', why: 'Has a fast NVMe SSD — keep your games on it.' }
+        : kinds.includes('ssd') ? { lvl: strong ? 'mid' : 'good', why: strong ? 'SATA SSD only: fine, but an NVMe SSD loads big games faster.' : 'Has an SSD — keep your games on it.' }
+        : { lvl: 'bad', why: 'Hard disks only: long loading and stutters in new games. An SSD is the biggest upgrade for this PC.' };
+      // the main screen
+      const pcFps = Math.min(hc ? hc.fps : Infinity, gAt || Infinity);
+      if (mainScr.hz && isFinite(pcFps)) R.screen = pcFps >= mainScr.hz * 1.6 && mainScr.hz <= 75 ? { lvl: 'bad', why: `This PC makes far more FPS than a ${mainScr.hz} Hz screen can show — a 144 Hz+ screen would show it.` }
+        : pcFps >= mainScr.hz * 1.4 ? { lvl: 'mid', why: `This PC often makes more FPS than your ${mainScr.hz} Hz screen shows.` }
+        : { lvl: 'good', why: `${mainScr.hz} Hz fits what this PC can make.` };
+      for (const k of Object.keys(R)) if (!R[k]) delete R[k];
+    }
+    const html = [
+      thisPc,
+      block('Processor', '', row('Model', c.name) + row('Cores / threads', c.cores ? `${c.cores} cores · ${c.threads} threads` : null) + row('Base clock', c.baseMHz ? `${(c.baseMHz / 1000).toFixed(1)} GHz` : null) +
+        row('Cache', c.l3KB ? `L2 ${c.l2KB / 1024} MB · L3 ${c.l3KB / 1024} MB` : null) + row('Socket', c.socket), R.cpu),
+      // the gaming card first; the graphics built into the processor (laptops, Intel/AMD CPUs) after it, with its own name
+      ...[...(sp.gpus || [])].sort((a, b) => igpu(a.name) - igpu(b.name)).map((g, i, all) => block(all.length > 1 ? (igpu(g.name) ? 'Graphics built into the processor' : `Graphics card${all.filter((x) => !igpu(x.name)).length > 1 ? ' ' + (i + 1) : ''}`) : 'Graphics card', '', row('Model', g.name) +
+        row('Made by', g.cardVendorId ? (CARD_MAKERS[g.cardVendorId.toUpperCase()] || `Vendor ${g.cardVendorId}`) + ` (card ID ${g.cardVendorId}:${g.cardModelId})` : null) +
+        row('Card BIOS', g.vbios) + row('Video memory', g.vramGB ? `${Math.round(g.vramGB)} GB` : null) +
+        row('Driver', g.driver ? `${g.driver}${g.driverDate ? ' · ' + g.driverDate : ''}` : null), !igpu(g.name) && i === 0 ? R.gpu : undefined)),
+      screens ? block(disp.length > 1 || mons.length > 1 ? 'Screens' : 'Screen', '', screens, R.screen) : '',
+      block('Memory (RAM)', '', row('Total', `${gb(ram.totalGB)}${ram.type ? ' ' + ram.type : ''}`) + row('Sticks', mods.length ? `${mods.length} × ${gb(mods[0].sizeGB)}` : null) +
+        row('Speed', mods[0] ? `${mods[0].configured || mods[0].speed} MT/s${mods[0].speed && mods[0].configured && mods[0].speed !== mods[0].configured ? ` (rated ${mods[0].speed})` : ''}` : null) +
+        row('Brand', mods[0] ? ramMaker(mods[0]) : null) + row('Part number', mods[0]?.part), R.ram),
+      block('Motherboard & BIOS', '', desktopRows + row('Maker', (b.maker || '').replace('Micro-Star International Co., Ltd.', 'MSI')) + row('Model', b.model) + row('BIOS', b.bios ? `${b.bios}${b.biosDate ? ' · ' + b.biosDate : ''}` : null) + row('BIOS maker', b.biosVendor), R.board),
+      block('Storage', '', (sp.drives || []).map((d) =>
+        `<div class="drive">${row(`<b class="drive-n">${esc(d.name)}</b>`, [tb(d.sizeGB), d.type || (/ssd|nvme/i.test(d.name) ? 'SSD' : 'HDD'), d.bus].filter(Boolean).join(' · '))}${row('Firmware version', d.firmware)}</div>`).join(''), R.drives),
+      block('Network', '', (sp.network || []).filter((n) => !/bluetooth/i.test(n.name)).map((n) => row(/wi-?fi|wireless/i.test(n.name) ? 'Wi-Fi' : 'Ethernet', n.name.replace(/\(R\)/g, ''))).join('')),
+      block('Windows', '', row('Edition', sp.os?.name) + row('Version', sp.os?.version) + row('Build', sp.os?.build) + row('Installed', sp.os?.installed)),
+    ];
+    // ---- "Ask here": where / how to update each part of this PC
+    const guide = UpdateGuide.topics(sp);
+    const chipFor = (t) => t.id.startsWith('drive-') ? t.title.replace('Drive — ', '')
+      : /^gpu/.test(t.id) ? `Driver: ${t.title.split(' — ')[1].replace(/^(NVIDIA|AMD|Intel\(R\))\s+/i, '').replace(/\(R\)|\(TM\)/gi, '')}` // one button per graphics card
+      : t.title.split(' — ')[0];
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Specs</h1><p>What is inside your PC.</p></div><div class="grow"></div>
+        <label class="rate-sw" title="A green / yellow / red dot on each part: how it fits the rest of this PC"><span>Rate my parts</span><span class="switch"><input type="checkbox" id="specRate" ${state.settings.specRate === true ? 'checked' : ''}><span></span></span></label>
+        <button class="btn" id="copySpecs">Copy all</button></div>
+      ${state.settings.specRate === true ? '<div class="rate-legend"><span><i class="rate-dot good"></i>fits the rest of this PC</span><span><i class="rate-dot mid"></i>a bit behind the rest</span><span><i class="rate-dot bad"></i>holds the rest back</span><span class="fd">Compared with the other parts of this PC, not with the best you can buy.</span></div>' : ''}
+      <div class="spec-grid">${html.join('')}</div>
+      <div class="card ask-card">
+        <h2>Ask here</h2><div class="sub">How do I update…? Ask in English or Greek, e.g. "how do I update my SSD", "driver κάρτας γραφικών", "BIOS".</div>
+        <form id="askForm" class="ask-row"><input id="askIn" class="ask-in" placeholder="Type your question…" autocomplete="off"><button class="btn primary">Ask</button></form>
+        <div class="ask-chips">${guide.map((t) => `<button class="ov-chip" data-topic="${esc(t.id)}">${esc(chipFor(t))}</button>`).join('')}</div>
+        <div id="askOut"></div>
+      </div>`;
+    const answer = (list, q) => {
+      $('#askOut').innerHTML = !list.length
+        ? `<div class="ask-ans"><div class="fd">I don't know that one yet. Try: graphics driver, SSD, BIOS, chipset, Wi-Fi, Corsair or Windows — or tap a button above.</div></div>`
+        : list.map((t) => `<div class="ask-ans"><h3>${esc(t.title)}</h3>${t.now ? `<div class="ask-now">${esc(t.now)}</div>` : ''}
+            <ol>${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+            ${t.links.length ? `<div class="ask-links">${t.links.map(([l, u]) => `<button class="btn" data-ext="${esc(u)}">${esc(l)} ↗</button>`).join('')}</div>` : ''}</div>`).join('');
+      if (q) $$('.ask-chips .ov-chip').forEach((c) => c.classList.remove('on'));
+    };
+    $('#askForm').onsubmit = (e) => {
+      e.preventDefault();
+      answer(UpdateGuide.ask($('#askIn').value, guide), true);
+    };
+    $$('[data-topic]').forEach((b) => (b.onclick = () => {
+      $$('.ask-chips .ov-chip').forEach((c) => c.classList.toggle('on', c === b));
+      answer(guide.filter((t) => t.id === b.dataset.topic));
+    }));
+    if ($('#showSerial')) $('#showSerial').onclick = (e) => { e.target.closest('b').textContent = sys.serial; };
+    $('#specRate').onchange = (e) => cp.setSettings({ specRate: e.target.checked }).then((s) => { state.settings = s; render(); });
+    $('#copySpecs').onclick = () => {
+      const txt = $$('.spec-card').map((cd) => `${cd.querySelector('h2').textContent}\n` + $$('.spec:not(.private)', cd).map((r) => `  ${r.children[0].textContent}: ${r.children[1].textContent}`).join('\n')).join('\n\n');
+      navigator.clipboard.writeText(txt).then(() => toast('Specs copied — paste them anywhere'));
+    };
+  };
+
+  // ---------------- clean uninstall (a window that asks what to remove)
+  async function openUninstall() {
+    const info = await cp.uninstallInfo();
+    const opt = (id, label, desc, checked, disabled = false) => `<label class="un-opt ${disabled ? 'off' : ''}"><input type="checkbox" id="${id}" ${checked && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+      <span><b>${label}</b><span class="fd">${desc}</span></span></label>`;
+    const box = document.createElement('div');
+    box.className = 'modal-bg';
+    box.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="unTitle">
+      <h2 id="unTitle">Clean uninstall</h2>
+      <div class="sub">Choose what to remove. SysPulse closes, and everything you tick is deleted. This can't be undone.</div>
+      ${opt('unData', 'My settings and recorded sessions', esc(info.dataDir), true)}
+      ${opt('unShortcut', 'Desktop shortcut', info.shortcut ? 'SysPulse.lnk on your desktop' : 'There is no shortcut on your desktop', info.shortcut, !info.shortcut)}
+      ${opt('unApp', 'The SysPulse app files', info.appDir ? esc(info.appDir) : `You run SysPulse from its project folder (${esc(info.devDir || '')}). Delete that folder yourself if you want.`, !!info.appDir, !info.appDir)}
+      ${opt('unPawn', 'PawnIO driver', info.pawnio ? 'Only if nothing else needs it — FanControl, LibreHardwareMonitor and similar apps use it too. Its own uninstaller opens.' : 'PawnIO is not installed', false, !info.pawnio)}
+      <div class="modal-btns"><button class="btn" id="unCancel">Cancel</button><button class="btn danger-fill" id="unGo">Uninstall</button></div>
+    </div>`;
+    document.body.appendChild(box);
+    const close = () => box.remove();
+    box.addEventListener('click', (e) => e.target === box && close());
+    $('#unCancel', box).onclick = close;
+    $('#unGo', box).onclick = async () => {
+      const opts = { data: $('#unData', box).checked, shortcut: $('#unShortcut', box).checked, app: $('#unApp', box).checked, pawnio: $('#unPawn', box).checked };
+      if (!opts.data && !opts.shortcut && !opts.app && !opts.pawnio) return toast('Nothing is ticked.');
+      $('#unGo', box).disabled = true;
+      $('#unGo', box).textContent = 'Removing…';
+      await cp.uninstall(opts);
+    };
+    $('#unCancel', box).focus();
+  }
+
+  // Which games' graphics settings are read (see gamesettings.js). "Well supported" = checked against the game's
+  // menus on a real PC; the next group uses the same kind of file but hasn't been checked in-game yet.
+  const GAME_SUPPORT = [
+    { cls: 'ok', title: 'Well supported', note: 'checked against the game\'s own menus — quality, upscaling (DLSS…), ray tracing, frame generation, resolution',
+      games: ['Fortnite', 'GTA V Enhanced', 'Battlefield 6', 'Apex Legends', 'Rocket League', 'STAR WARS Battlefront'] },
+    { cls: 'mid', title: 'Supported', note: 'read the same way, not checked in-game yet — tell us if something looks wrong',
+      games: ['GTA V (Legacy)', 'Red Dead Redemption 2', 'Cyberpunk 2077', 'Call of Duty', 'Battlefield 2042', 'Battlefield V', 'Battlefield 1', 'Battlefield 4', 'STAR WARS Battlefront II'] },
+    { cls: 'part', title: 'Partly supported', note: 'other Unreal Engine games — resolution, display mode, FPS limit and quality levels; DLSS and ray tracing names differ per game, so they may be missing',
+      games: [] },
+    { cls: 'off', title: 'All other games', note: 'FPS, 1% low, latency, bottleneck, display mode and V-Sync still work. Graphics settings: set them by hand in the session → Graphics → "Edit by hand".',
+      games: [] },
+  ];
+
+  // A window over the app (the app behind is blurred). Closes with ×, Esc, or a click outside it.
+  function openModal(title, html, cls = '') {
+    closeModal();
+    document.body.insertAdjacentHTML('beforeend', `<div class="modal-back" id="modal"><div class="modal card ${cls}" role="dialog" aria-modal="true">
+      <div class="modal-head"><h2>${title}</h2><button class="modal-x" data-modal-x title="Close (Esc)">×</button></div><div class="modal-body">${html}</div></div></div>`);
+    // the sticky table header inside needs the pop-up's own solid colour (themes paint it differently)
+    const m = $('#modal .modal'), bg = getComputedStyle(m).backgroundColor;
+    if (bg && !/rgba\(.*,\s*0\)|transparent/.test(bg)) m.style.setProperty('--modal-bg', bg);
+    requestAnimationFrame(() => $('#modal')?.classList.add('show'));
+  }
+  function closeModal() { $('#modal')?.remove(); }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-modal-x]') || e.target.id === 'modal') return closeModal();
+    if (e.target.closest('[data-games]')) {
+      e.preventDefault();
+      openModal('Supported games', `<div class="sub" style="margin-top:0">Which games' graphics settings SysPulse reads by itself when you record a session. FPS, latency and bottleneck work in <b>every</b> game.</div>
+        ${GAME_SUPPORT.map((g) => `<div class="gs-group"><div class="gs-h"><span class="gs-dot ${g.cls}"></span><b>${g.title}</b></div><div class="fd gs-note">${g.note}</div>
+          ${g.games.length ? `<div class="tagline">${g.games.map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}</div>`).join('')}`);
+    }
+  });
+  // Bottleneck → "Your games": a game's name opens its session · "Show all" opens every game over the page ·
+  // the Include switches (on the page and in that window) are saved and the page is worked out again
+  document.addEventListener('click', (e) => {
+    const og = e.target.closest('[data-open-game]');
+    if (og) { closeModal(); Object.assign(state, { page: 'sessions', sessionId: og.dataset.openGame, compare: null, pick: null }); return render(); }
+    if (e.target.closest('[data-bnall]') && window.__bnAllGames) {
+      openModal(window.__bnAllGames.title, `<div class="sub" style="margin-top:0">Every game you recorded, the latest first. Click a game to open its session.</div>${window.__bnAllGames.html}`, 'wide');
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const c = e.target.closest('[data-bcount]');
+    if (!c) return;
+    cp.setSettings({ boundCount: { ...(state.settings.boundCount || {}), [c.dataset.bcount]: c.checked } }).then((s) => { state.settings = s; if (state.page === 'bottleneck') render(); });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+    if ($('#guideBody') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) showGuide(guideAt + (e.key === 'ArrowRight' ? 1 : -1));
+  });
+
+  // ---- "How to use SysPulse": a short guide in steps (opens only when you press it in Setup)
+  const GUIDE = () => {
+    const k = hk();
+    const key = (x) => `<span class="kbd">${esc(x)}</span>`;
+    return [
+      { ic: lineIc('wave', 'big'), t: 'Welcome to SysPulse', b: `<p>SysPulse shows what your PC is doing — temperatures, usage, power, fans, drives — and the <b>FPS</b> of your games, with an <b>overlay</b> on top of the game.</p>
+        <p>It only <b>reads</b> sensors. It never changes fan speeds, clocks or BIOS settings.</p>
+        <p class="g-tip">${lineIc('bulb', 'tip')} Press <b>Yes</b> when Windows asks for administrator rights — FPS, CPU temperature, fans and drives need them.</p>` },
+      { ic: lineIc('compass', 'big'), t: 'The pages', b: `<ul>
+        <li><b>Dashboard</b> — everything at a glance.</li><li><b>Temperatures · Usage · FPS</b> — live numbers and charts of the last minutes.</li>
+        <li><b>Fans</b> — every fan, its speed and a drawing of your PC case.</li><li><b>Drives</b> — your SSDs: temperature, health, data written.</li>
+        <li><b>Laptop</b> — battery (greyed out on a desktop PC).</li><li><b>Sessions</b> — your recorded gaming sessions.</li><li><b>Specs</b> — what's inside your PC.</li></ul>
+        <p class="g-tip">${lineIc('bulb', 'tip')} Boxes and charts can be moved (drag them) or hidden (×). "Show hidden" brings them back.</p>` },
+      { ic: lineIc('rec', 'big'), t: 'Record a gaming session', b: `<ol>
+        <li>Start a game.</li><li>Press ${key(k.record)}${state.settings.recSound !== false ? ' — you hear a beep —' : ''} or <b>Start recording</b> at the top.</li>
+        <li>Play. When you are done, press ${key(k.record)} again.</li></ol>
+        <p>The session is saved in <b>Sessions</b>: FPS, temperatures, power, bottleneck… second by second, and the game's <b>graphics settings</b> (in supported games).</p>
+        <p class="g-tip">${lineIc('bulb', 'tip')} Sessions shorter than 20 seconds are not kept.</p>` },
+      { ic: lineIc('desktop', 'big'), t: 'The in-game overlay', b: `<p>Small boxes with FPS, temperatures and more, on top of your game.</p>
+        <ul><li>${key(k.overlay)} shows / hides it.</li><li>On the <b>Overlay</b> page choose the corner, the screen, and drag the items you want into the boxes.</li></ul>
+        <p class="g-tip">${lineIc('bulb', 'tip')} Set the game to <b>Borderless</b> or <b>Windowed fullscreen</b> — in exclusive fullscreen Windows can hide the overlay.</p>` },
+      { ic: lineIc('chart', 'big'), t: 'Read and compare sessions', b: `<ul>
+        <li>Open a session: the boxes on top are the summary; on the left pick a chart (FPS, temperatures, power, bottleneck, drives…).</li>
+        <li><b>Graphics</b>: the game's settings, and your screenshots of its menu.</li>
+        <li><b>Compare</b> (in Sessions) — pick two sessions, e.g. High vs Ultra or DLSS Quality vs Balanced: green = better, red = worse.</li>
+        <li><b>By game</b> groups your sessions per game.</li></ul>` },
+      { ic: lineIc('gear', 'big'), t: 'Good to know', b: `<ul>
+        <li><b>Bottleneck</b>: GPU = the graphics card is the limit (normal). CPU = the processor holds the FPS back.</li>
+        <li>CPU temperature and motherboard fans need the free <b>PawnIO</b> driver — Setup shows how (2 minutes).</li>
+        <li>Closing the window keeps SysPulse running next to the clock (only the overlay). To close it fully: right-click its icon → <b>Quit SysPulse</b>.</li>
+        <li><b>Start with Windows</b> (Setup → App) opens it by itself in the background — off unless you turn it on.</li></ul>
+        <p class="g-tip">${lineIc('bulb', 'tip')} Something shows "--"? Setup's list at the top tells you why, and how to fix it.</p>` },
+    ];
+  };
+  let guideAt = 0;
+  function showGuide(i) {
+    const g = GUIDE();
+    guideAt = Math.max(0, Math.min(g.length - 1, i));
+    const s = g[guideAt];
+    const body = $('#guideBody');
+    if (!body) return;
+    body.innerHTML = `<div class="g-step"><div class="g-ic">${s.ic}</div><div class="g-n">Step ${guideAt + 1} of ${g.length}</div><h3>${s.t}</h3><div class="g-b">${s.b}</div></div>
+      <div class="g-nav"><button class="btn" data-gstep="${guideAt - 1}" ${guideAt ? '' : 'disabled'}>‹ Back</button>
+        <div class="g-dots">${g.map((_, j) => `<button class="g-dot ${j === guideAt ? 'on' : ''}" data-gstep="${j}" title="${esc(g[j].t)}"></button>`).join('')}</div>
+        ${guideAt < g.length - 1 ? `<button class="btn primary" data-gstep="${guideAt + 1}">Next ›</button>` : '<button class="btn primary" data-modal-x>Done</button>'}</div>`;
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-guide]')) { openModal('How to use SysPulse', '<div id="guideBody"></div>'); showGuide(0); return; }
+    const st = e.target.closest('[data-gstep]');
+    if (st && !st.disabled) showGuide(Number(st.dataset.gstep));
+  });
+
+  // ---------------- setup
+  pages.setup = () => {
+    const st = state.status || {};
+    // ok = true (✓), false (! needs fixing) or 'info' (i: not available here, and that is normal)
+    const item = (ok, title, desc, btn = '') => `<div class="check"><div class="ic ${ok === 'info' ? 'info' : ok ? 'ok' : 'no'}">${ok === 'info' ? 'i' : ok ? '✓' : '!'}</div><div><div class="t">${title}</div><div class="d">${desc}</div></div>${ok ? '' : btn}</div>`;
+    const laptop = isLaptop();
+    // Fans: on a laptop (or when PawnIO already works but the board has no readable fan chip) nothing is broken
+    const fansState = st.boardFans ? true : laptop || (st.admin && st.cpuTemp) ? 'info' : false;
+    const fansText = st.boardFans ? 'Working.'
+      : laptop ? 'This is a laptop: its own chip controls the fans, and most laptops don\'t share the fan speeds with Windows apps. That is normal — nothing to fix. Temperatures, usage, power and FPS work.'
+      : st.admin && st.cpuTemp ? 'PawnIO works, but this motherboard\'s sensor chip doesn\'t report any fans to LibreHardwareMonitor. Nothing to fix in SysPulse.'
+      : 'Needs administrator + PawnIO (same as CPU temperature).';
+    // ---- everything the app checks on this PC: [state, title, text, fix button, counted in the summary?]
+    const s = last() || {};
+    const sx = st.static || {};
+    const adminBtn = '<button class="btn" data-admin>Restart as administrator</button>';
+    const rows = [
+      [st.admin, 'Running as administrator', st.admin ? 'Yes.' : 'Needed for FPS, CPU temperature, fans and drives. Use <b>Start SysPulse.bat</b> — it asks Windows for administrator rights.', '<button class="btn primary" data-admin>Restart as administrator</button>'],
+      [st.lhm, 'Hardware sensors (LibreHardwareMonitor)', st.lhm ? 'Loaded. GPU temperature, usage and fans work.' : 'Could not load: ' + esc(st.error || 'unknown error')],
+      [st.cpuTemp, 'CPU temperature', st.cpuTemp ? 'Working.' : 'Needs the free <b>PawnIO</b> driver + administrator — see the step-by-step guide below.', '<button class="btn" data-ext="https://github.com/namazso/PawnIO.Setup/releases/latest">Open PawnIO page</button>'],
+      [fansState, laptop ? 'Laptop fans' : 'Motherboard fans & BIOS fan settings',
+        st.boardFans ? `Working — ${(s.board?.fans || []).filter((f) => f.rpm > 0).length || (s.board?.fans || []).length} fan${(s.board?.fans || []).length === 1 ? '' : 's'} found.` : fansText],
+      [st.fps?.running && !st.fps?.error, 'FPS counter (Intel PresentMon)', st.fps?.running ? 'Running.' : st.fps?.error === 'needs-admin' ? 'Needs administrator.' : 'Not running: ' + esc(st.fps?.error || 'starting…'), st.admin ? '' : adminBtn],
+    ];
+    // Drives: SSD / NVMe read as administrator; some laptops keep the SSD's own data to themselves
+    const drv = s.drives || [];
+    const hdds = (sx.drives || []).filter((x) => x === 'hdd').length;
+    const hddNote = hdds ? ` The hard disk${hdds > 1 ? 's are' : ' is'} left alone so ${hdds > 1 ? 'they' : 'it'} can sleep.` : '';
+    const shy = drv.filter((d) => d.smart === false);
+    rows.push(!st.admin ? [false, 'Drives (SSD)', 'Needs administrator to read temperature and health.', adminBtn]
+      : !drv.length ? ['info', 'Drives (SSD)', `No SSD to read on this PC.${hddNote}`]
+      : shy.length === drv.length ? ['info', 'Drives (SSD)', `Speed and space used work. ${drv.length > 1 ? 'These SSDs don\'t' : 'This SSD doesn\'t'} share temperature and health with Windows here — common on laptops.`]
+      : [true, 'Drives (SSD)', `${drv.length - shy.length} SSD${drv.length - shy.length > 1 ? 's' : ''}: temperature, health and data written.${shy.length ? ` ${shy.length} more only shares speed and space.` : ''}${hddNote}`]);
+    // Battery (laptops)
+    const bat = s.battery;
+    rows.push(bat ? [true, 'Battery', `Working — ${[bat.pct != null ? `charge ${bat.pct}%` : null, bat.health != null ? `health ${bat.health}%` : null, bat.cycles ? `${bat.cycles} charge cycles` : null].filter(Boolean).join(', ')}. See the Laptop page.`]
+      : ['info', 'Battery', laptop ? 'No battery found — the Laptop page stays off.' : 'No battery — this is a desktop PC, so the Laptop page stays off.']);
+    // Graphics: a second card (laptops: the one built into the processor), and the hot spot some cards no longer report
+    const gpus = String(sx.gpu || '').split(',').map((x) => x.replace(/\((R|TM)\)/gi, '').replace(/\s+/g, ' ').trim()).filter((x) => x && !/basic display|virtual|remote|parsec|meta display|indirect/i.test(x));
+    if (gpus.length > 1) rows.push(['info', `${gpus.length === 2 ? 'Two' : gpus.length} graphics cards`, `${gpus.map(esc).join(' + ')}. SysPulse reads <b>${esc(s.gpu?.name || gpus[0])}</b> — the one games should use.`, '', false]);
+    const hasHot = state.history.some((r) => r.gpu?.hotspot != null);
+    if (s.gpu?.name && !hasHot && state.history.length > 5) rows.push(['info', 'GPU hot spot', /RTX\s*50\d\d/i.test(s.gpu.name) ? 'NVIDIA RTX 50 cards don\'t report a hot spot any more, so it\'s hidden. GPU core and memory temperatures work.' : 'This graphics card doesn\'t report a hot spot, so it\'s hidden. GPU core temperature works.']);
+    rows.push([true, 'Game graphics settings', 'Read from the game\'s own settings file when you record a session. Which games: <a href="#" class="lnk" data-games>Supported games</a> (also at the top).']);
+    // Hotkeys: another app may already use one of them
+    const hs = st.hotkeys || {};
+    const taken = ['record', 'overlay'].filter((k) => hs[k] === 'taken');
+    rows.push([taken.length ? false : true, 'Hotkeys', `<span class="kbd">${esc(hk().record)}</span> record · <span class="kbd">${esc(hk().overlay)}</span> overlay on/off.${taken.length ? ` <b>${taken.map((k) => esc(hk()[k])).join(' and ')}</b> ${taken.length > 1 ? 'are' : 'is'} used by another app — pick another one on the Overlay page.` : ''}`, '<button class="btn" data-go="overlay">Open Overlay</button>']);
+    rows.push(['info', 'Start with Windows', `<span id="autoRowTxt">${state.settings.autostart ? 'On — SysPulse starts in the background when you sign in.' : 'Off — you can turn it on further down, in App.'}</span>`, '', false]);
+
+    // summary: what kind of PC, and how many things work / aren't on this PC / need fixing
+    const counted = rows.filter((r) => r[4] !== false);
+    const nOk = counted.filter((r) => r[0] === true).length, nInfo = counted.filter((r) => r[0] === 'info').length, nFix = counted.filter((r) => !r[0]).length;
+    // short maker names ("Micro-Star International Co., Ltd." → "MSI")
+    const MAKERS = [[/^micro-star(\s+international)?(\s+co\.,?)?(\s+ltd\.?)?/i, 'MSI'], [/^asustek computer inc\.?/i, 'ASUS'], [/^gigabyte technology co\.,?\s*ltd\.?/i, 'Gigabyte'],
+      [/^asrock\s*(inc\.?)?/i, 'ASRock'], [/^hewlett-packard|^hp inc\.?/i, 'HP'], [/^lenovo/i, 'Lenovo'], [/^dell inc\.?/i, 'Dell'], [/^acer inc\.?/i, 'Acer'], [/^razer inc\.?/i, 'Razer']];
+    const shortName = (x) => {
+      let t = String(x || '').trim();
+      for (const [re, nm] of MAKERS) if (re.test(t)) { t = t.replace(re, nm + ' '); break; }
+      return t.replace(/,?\s*(Inc\.?|Co\.,?\s*Ltd\.?|Ltd\.?|Corporation|Corp\.?)(?=\s|$)/gi, '').replace(/\s+/g, ' ').trim();
+    };
+    const maker = shortName(sx.pcMaker), model = shortName(sx.pcModel);
+    const pcName = laptop ? [maker && !model.toLowerCase().startsWith(maker.toLowerCase()) ? maker : null, model].filter((x) => x && !/to be filled|system product|default string/i.test(x)).join(' ') : shortName(sx.board);
+    const summary = `<div class="banner setup-sum"><div class="ss-ic">${lineIc(laptop ? 'laptop' : 'desktop')}</div>
+      <div><b>${laptop ? 'Laptop' : 'Desktop PC'}${pcName ? ' — ' + esc(pcName) : ''}</b><br>
+      ${nFix ? `<b>${nFix} thing${nFix > 1 ? 's' : ''} to fix</b> — use the button next to ${nFix > 1 ? 'them' : 'it'} below.`
+        : laptop ? 'Most things work on every laptop. A few readings depend on the laptop maker — <b>fan speeds</b> and the <b>SSD\'s temperature & health</b> are often kept hidden. That is normal, nothing is broken.'
+        : 'Everything SysPulse can read works on this PC.'}
+      <div class="ss-count"><span><b class="ok">${nOk}</b> working</span><span><b>${nInfo}</b> ${laptop ? 'not shared by this laptop' : 'not on this PC'}</span><span><b class="${nFix ? 'no' : ''}">${nFix}</b> to fix</span></div></div></div>`;
+    const legend = '<div class="ss-legend"><span><b class="ok">✓</b> works</span><span><b>i</b> not on this PC — normal</span><span><b class="no">!</b> needs fixing (with a button to fix it)</span></div>';
+
+    $('#page').innerHTML = `
+      <div class="page-head"><div><h1>Setup</h1><p>What the app can read on this PC, and how to turn on the missing parts.</p></div></div>
+      ${summary}
+      <div class="setup-boxes">
+        <button class="card games-box" data-guide><span class="gb-ic">${lineIc('book')}</span>
+          <span class="gb-t"><b>How to use SysPulse</b><span class="fd">A short guide: the pages, recording a session, the overlay, comparing</span></span>
+          <span class="gb-go">Open guide ›</span></button>
+        <button class="card games-box" data-games><span class="gb-ic">${lineIc('game')}</span>
+          <span class="gb-t"><b>Supported games</b><span class="fd">${GAME_SUPPORT[0].games.length} well supported · ${GAME_SUPPORT[1].games.length} supported · other games: set the graphics by hand</span></span>
+          <span class="gb-go">See the list ›</span></button>
+      </div>
+      <div class="card">${legend}${rows.map((r) => item(r[0], r[1], r[2], r[3] || '')).join('')}</div>
+      ${st.lhm && (!st.cpuTemp || fansState === false) ? `<div class="card pawn-guide"><h2>Turn on CPU temperature & fans — step by step</h2>
+        <div class="sub">About 2 minutes, only once. PawnIO is a free, signed driver that lets SysPulse (and apps like LibreHardwareMonitor and FanControl) read the motherboard chip. SysPulse only reads — it never changes anything.</div>
+        <div id="pawnState" class="pawn-state"></div>
+        <div class="pg-steps">
+          <div class="pg-step"><b>1</b><div>Press <b>Open PawnIO download</b> — your web browser opens PawnIO's official page on GitHub.</div><button class="btn primary" data-ext="https://github.com/namazso/PawnIO.Setup/releases/latest">Open PawnIO download</button></div>
+          <div class="pg-step"><b>2</b><div>Scroll down to <b>Assets</b> and click <b>PawnIO_setup.exe</b> — it downloads (about 1 MB).</div></div>
+          <div class="pg-step"><b>3</b><div>Open the downloaded file (in your browser's downloads, or the Downloads folder). Windows asks "Do you want to allow this app…?" → <b>Yes</b> → <b>Install</b> → <b>Close</b>.</div></div>
+          <div class="pg-step"><b>4</b><div>Come back here and press <b>Restart as administrator</b>. CPU temperature and fans appear in a few seconds.</div>${st.admin && !st.cpuTemp ? '<button class="btn" data-admin>Restart SysPulse</button>' : '<button class="btn" data-admin>Restart as administrator</button>'}</div>
+        </div></div>` : ''}
+      <div class="card"><h2>Temperature limits</h2>
+        <div class="sub">When a temperature shows as <span class="status-chip good">✓</span> OK, <span class="status-chip warning">●</span> Warm or <span class="status-chip critical">▲</span> Hot — on the Dashboard, Temperatures, Sessions and the overlay colours.</div>
+        ${['cpu', 'gpu'].map((k) => {
+          const L = limitsOf(k), D = TEMP_DEFAULTS[k];
+          return `<div class="field lim-row" data-kind="${k}"><div><div class="fl">${k.toUpperCase()}</div><div class="fd">Default: warm from ${D.warm}°C, hot from ${D.hot}°C</div></div>
+            <div class="lim-inputs"><label>Warm from <input type="number" class="lim-in" data-k="warm" min="30" max="120" value="${L.warm}">°C</label>
+            <label>Hot from <input type="number" class="lim-in" data-k="hot" min="30" max="120" value="${L.hot}">°C</label>
+            <button class="btn lim-reset" ${L.warm === D.warm && L.hot === D.hot ? 'disabled' : ''}>Reset</button></div></div>`;
+        }).join('')}
+      </div>
+      <div class="card"><h2>App</h2>
+        <div class="field"><div><div class="fl">Accent colour</div><div class="fd">The colour of switches, sliders, buttons and highlights. The left menu stays as it is.</div></div>
+          <div class="accent-pick">${window.CP_ACCENTS.map(([id, name, c, t]) => `<button class="accent-sw ${(state.settings.accent || 'ember') === id ? 'on' : ''}" data-accent="${id}" title="${name}" style="--c:${c};--t:${t}">${(state.settings.accent || 'ember') === id ? '✓' : ''}</button>`).join('')}</div></div>
+        <div class="field"><div><div class="fl">Fan animations</div><div class="fd">The spinning fans and pump on the Fans page. Turn off to make the app even lighter.</div></div><label class="switch"><input type="checkbox" id="fanAnim" ${state.settings.fanAnimations !== false ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Startup animation</div><div class="fd">The fan animation when the app opens</div></div><label class="switch"><input type="checkbox" id="spl" ${state.settings.splash !== false ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Recording sound</div><div class="fd">A beep when a recording starts (1 beep) and stops (2 beeps) — handy inside a game, where you may not see the overlay</div></div><label class="switch"><input type="checkbox" id="recSnd" ${state.settings.recSound !== false ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Keep running when I close the window</div><div class="fd">SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the fan icon there to open it again.</div></div><label class="switch"><input type="checkbox" id="tray" ${state.settings.closeToTray !== false ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Start with Windows</div><div class="fd" id="autoFd">When you sign in to Windows, SysPulse starts by itself in the background (overlay + the icon next to the clock, no window). Off unless you turn it on.</div></div><label class="switch"><input type="checkbox" id="autoStart" ${state.settings.autostart === true ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Sessions per game</div><div class="fd">Sessions → By game: how many of each game's latest sessions you see. Older ones: scroll the list.</div></div>
+          <div class="seg" id="perGame">${[3, 4, 5].map((n) => `<button data-v="${n}" class="${(state.settings.sessionsPerGame || 3) === n ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <div class="field"><div><div class="fl">Desktop shortcut</div><div class="fd">Puts a SysPulse icon on your desktop that opens the app as administrator</div></div><button class="btn" id="mkShortcut">Create desktop shortcut</button></div>
+        <div class="field"><div><div class="fl">Sessions folder</div><div class="fd">${esc(st.dataDir || '')}</div></div><button class="btn" id="openFolder">Open</button></div>
+      </div>
+      <div class="card"><h2>Uninstall</h2>
+        <div class="field"><div><div class="fl">Clean uninstall</div><div class="fd">Removes SysPulse from this PC: your settings and sessions, the desktop shortcut, the app files and, if you want, the PawnIO driver.</div></div><button class="btn danger" id="uninstallBtn">Clean uninstall…</button></div>
+      </div>
+      <div class="sub" style="padding:0 4px">SysPulse only <b>reads</b> sensors. It never changes fan speeds, clocks or BIOS settings.</div>`;
+    $('#uninstallBtn').onclick = openUninstall;
+    // PawnIO guide: say if the driver is already installed (then only the restart as administrator is missing)
+    if ($('#pawnState')) cp.uninstallInfo().then((info) => {
+      if (!$('#pawnState')) return;
+      $('#pawnState').innerHTML = info.pawnio
+        ? `<span class="status-chip good">✓</span> PawnIO is installed on this PC. ${st.admin ? 'Restart SysPulse once (step 4).' : 'Only step 4 is left: restart as administrator.'}`
+        : '<span class="status-chip warning">●</span> PawnIO is not installed on this PC yet — follow the steps below.';
+    });
+    // Temperature limits: save when you change a number; Reset puts the default back
+    $$('.lim-row').forEach((row) => {
+      const kind = row.dataset.kind;
+      const saveLim = (warm, hot) =>
+        cp.setSettings({ tempLimits: { ...(state.settings.tempLimits || TEMP_DEFAULTS), [kind]: { warm, hot } } }).then((s) => {
+          state.settings = s;
+          render();
+          toast(`${kind.toUpperCase()}: warm from ${warm}°C, hot from ${hot}°C`);
+        });
+      $$('.lim-in', row).forEach((inp) => (inp.onchange = () => {
+        const warm = Math.round(Number($('[data-k=warm]', row).value)), hot = Math.round(Number($('[data-k=hot]', row).value));
+        if (!(warm >= 30 && hot <= 120 && warm < hot)) {
+          toast('"Warm" must be lower than "Hot" (between 30 and 120 °C).');
+          return render();
+        }
+        saveLim(warm, hot);
+      }));
+      $('.lim-reset', row).onclick = () => saveLim(TEMP_DEFAULTS[kind].warm, TEMP_DEFAULTS[kind].hot);
+    });
+    $('#fanAnim').onchange = (e) => cp.setSettings({ fanAnimations: e.target.checked }).then((s) => (state.settings = s));
+    // Accent colour: changes right away (and in the quick panel too)
+    $$('[data-accent]').forEach((b) => (b.onclick = () => {
+      window.cpApplyAccent(b.dataset.accent);
+      cp.setSettings({ accent: b.dataset.accent }).then((s) => { state.settings = s; render(); });
+    }));
+    $('#spl').onchange = (e) => cp.setSettings({ splash: e.target.checked }).then((s) => (state.settings = s));
+    $('#recSnd').onchange = (e) => cp.setSettings({ recSound: e.target.checked }).then((s) => { state.settings = s; toast(e.target.checked ? 'Recording sound on' : 'Recording sound off — no beep when you start / stop'); });
+    $('#openFolder').onclick = () => cp.openSessionsFolder();
+    $('#mkShortcut').onclick = async () => toast((await cp.createShortcut()) ? 'Shortcut created on your desktop' : 'Could not create the shortcut');
+    $('#tray').onchange = (e) => cp.setSettings({ closeToTray: e.target.checked }).then((s) => (state.settings = s));
+    $('#perGame').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      $$('#perGame button').forEach((x) => x.classList.toggle('on', x === b));
+      cp.setSettings({ sessionsPerGame: Number(b.dataset.v) }).then((s) => (state.settings = s));
+    };
+    // Start with Windows: the switch shows what Windows really has (the task), not only the saved setting
+    const autoBox = $('#autoStart');
+    const autoNote = (a) => {
+      autoBox.checked = !!a.enabled;
+      const rt = $('#autoRowTxt'); // (the row at the top of Setup)
+      if (rt) rt.textContent = a.enabled ? 'On — SysPulse starts in the background when you sign in.' : 'Off — you can turn it on further down, in App.';
+      if (a.enabled && a.here === false) $('#autoFd').innerHTML += '<br><b>It starts a SysPulse from another folder</b> — turn it off and on again to use this one.';
+    };
+    if (cp.autostartGet) cp.autostartGet().then(autoNote).catch(() => {});
+    autoBox.onchange = async () => {
+      const on = autoBox.checked;
+      autoBox.disabled = true;
+      const r = await cp.autostartSet(on).catch(() => ({ ok: false }));
+      autoBox.disabled = false;
+      autoNote(r);
+      state.settings.autostart = !!r.enabled;
+      if (r.ok) toast(on ? 'SysPulse will start with Windows (in the background)' : 'SysPulse will no longer start with Windows');
+      else toast(r.needsAdmin ? 'Needs administrator: open SysPulse from its desktop icon (or "Restart as administrator") and try again' : 'Windows did not allow it — try again as administrator', 6000);
+    };
+    onTick = null;
+  };
+
+  // ---------------------------------------------------------------- router
+  var lastView = '';
+  var renderToken = 0;
+  function render() {
+    destroyCharts();
+    onTick = null;
+    pageAC.abort(); // remove the event listeners of the previous page
+    pageAC = new AbortController();
+    $$('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.page === state.page));
+    // Same view drawn again (a switch, a colour, 3/5…) → stay where you were; a new page / session → start at the top
+    const el = $('#page');
+    const view = [state.page, state.sessionId || '', state.compare ? 'cmp' : ''].join('|');
+    const keep = view === lastView ? el.scrollTop : 0;
+    lastView = view;
+    const token = ++renderToken;
+    const restore = () => { if (token === renderToken) el.scrollTop = keep; };
+    el.scrollTop = 0;
+    const r = pages[state.page]();
+    restore();
+    if (keep) Promise.resolve(r).then(() => { restore(); requestAnimationFrame(restore); setTimeout(restore, 150); });
+  }
+
+  document.addEventListener('click', async (e) => {
+    const nav = e.target.closest('#nav button[data-page]');
+    if (nav) {
+      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.pick = null; }
+      state.page = nav.dataset.page;
+      return render();
+    }
+    const hb = e.target.closest('[data-hide-btn]');
+    if (hb) {
+      const [page, ...rest] = hb.dataset.hideBtn.split(':');
+      const id = rest.join(':');
+      return setHidden(page, [...hiddenList(page).filter((x) => x !== id), id]);
+    }
+    const uh = e.target.closest('[data-unhide]');
+    if (uh) return setHidden(uh.dataset.unhide, []);
+    // chart size buttons: ⇔ half / full width, ↕ low → medium → tall
+    const cw = e.target.closest('[data-cw]');
+    if (cw) return setChartLayout(cw.dataset.cw, (l) => ({ ...l, w: l.w === 'full' ? 'half' : 'full' }));
+    const chb = e.target.closest('[data-ch]');
+    // ↕ cycles low → medium → tall → (charts that allow it) extra tall → low
+    if (chb) {
+      const xl = !!chb.closest('[data-xl]');
+      return setChartLayout(chb.dataset.ch, (l) => ({ ...l, h: { s: 'm', m: 'l', l: xl ? 'xl' : 's', xl: 's' }[l.h] }));
+    }
+    // "Show hidden" list: open / close it, or bring back one box
+    const um = e.target.closest('[data-unhide-menu]');
+    if (um) {
+      const pop = um.parentElement.querySelector('.unhide-pop');
+      pop.hidden = !pop.hidden;
+      return;
+    }
+    const one = e.target.closest('[data-unhide-one]');
+    if (one) {
+      const [page, ...rest] = one.dataset.unhideOne.split(':');
+      const id = rest.join(':');
+      return setHidden(page, hiddenList(page).filter((x) => x !== id));
+    }
+    if (!e.target.closest('.unhide-wrap')) $$('.unhide-pop').forEach((p) => (p.hidden = true));
+    const go = e.target.closest('[data-go]');
+    if (go) {
+      state.page = go.dataset.go;
+      return render();
+    }
+    if (e.target.closest('[data-admin]')) {
+      const ok = await cp.restartAsAdmin();
+      if (!ok) toast('Windows did not give administrator rights.');
+      return;
+    }
+    const ext = e.target.closest('[data-ext]');
+    if (ext) cp.openExternal(ext.dataset.ext);
+  });
+
+  // ---------------- drag an info box onto another one to swap their places (Dashboard, Temperatures)
+  document.addEventListener('dragstart', (e) => {
+    const t = e.target.closest?.('#tiles [data-hid][draggable="true"]');
+    if (!t) return;
+    state.dragTile = t.dataset.hid;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', state.dragTile);
+    t.classList.add('dragging');
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!state.dragTile) return;
+    const t = e.target.closest?.('#tiles [data-hid]');
+    $$('#tiles .drop-target').forEach((x) => x !== t && x.classList.remove('drop-target'));
+    if (t && t.dataset.hid !== state.dragTile) {
+      e.preventDefault();
+      t.classList.add('drop-target');
+    }
+  });
+  document.addEventListener('dragend', () => {
+    state.dragTile = null;
+    $$('#tiles .dragging, #tiles .drop-target').forEach((x) => x.classList.remove('dragging', 'drop-target'));
+  });
+  document.addEventListener('drop', (e) => {
+    const from = state.dragTile;
+    const t = e.target.closest?.('#tiles [data-hid]');
+    if (!from || !t || t.dataset.hid === from) return;
+    e.preventDefault();
+    const page = from.split(':')[0];
+    const ids = $$('#tiles [data-hid]').map((x) => x.dataset.hid.slice(page.length + 1)); // order on screen
+    const a = ids.indexOf(from.slice(page.length + 1)), b = ids.indexOf(t.dataset.hid.slice(page.length + 1));
+    [ids[a], ids[b]] = [ids[b], ids[a]];
+    const rest = (state.settings.tileOrder?.[page] || []).filter((x) => !ids.includes(x)); // keep hidden ones' places
+    state.dragTile = null;
+    cp.setSettings({ tileOrder: { ...(state.settings.tileOrder || {}), [page]: [...ids, ...rest] } }).then((s) => {
+      state.settings = s;
+      render();
+    });
+  });
+
+  // ---------------- drag a chart by its ⠿ handle onto another chart to swap them
+  document.addEventListener('dragstart', (e) => {
+    const h = e.target.closest?.('.drag-handle[data-drag-card]');
+    if (!h) return;
+    state.dragCard = h.dataset.dragCard;
+    const card = h.closest('[data-cid]');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', state.dragCard);
+    if (card) { e.dataTransfer.setDragImage(card, 30, 20); card.classList.add('dragging'); }
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!state.dragCard) return;
+    const c = e.target.closest?.('#charts [data-cid]');
+    $$('#charts .drop-target').forEach((x) => x !== c && x.classList.remove('drop-target'));
+    if (c && `${state.dragCard.split(':')[0]}:${c.dataset.cid}` !== state.dragCard) {
+      e.preventDefault();
+      c.classList.add('drop-target');
+    }
+  });
+  document.addEventListener('dragend', () => {
+    state.dragCard = null;
+    $$('#charts .dragging, #charts .drop-target').forEach((x) => x.classList.remove('dragging', 'drop-target'));
+  });
+  document.addEventListener('drop', (e) => {
+    const from = state.dragCard;
+    const c = e.target.closest?.('#charts [data-cid]');
+    if (!from || !c) return;
+    e.preventDefault();
+    const page = from.split(':')[0], fromId = from.slice(page.length + 1);
+    const ids = $$('#charts [data-cid]').map((x) => x.dataset.cid);
+    const a = ids.indexOf(fromId), b = ids.indexOf(c.dataset.cid);
+    state.dragCard = null;
+    if (a < 0 || b < 0 || a === b) return;
+    [ids[a], ids[b]] = [ids[b], ids[a]];
+    const rest = (state.settings.chartOrder?.[page] || []).filter((x) => !ids.includes(x));
+    cp.setSettings({ chartOrder: { ...(state.settings.chartOrder || {}), [page]: [...ids, ...rest] } }).then((s) => {
+      state.settings = s;
+      render();
+    });
+  });
+
+  // ---------------- recording button
+  function drawRec() {
+    const b = $('#recBtn');
+    b.classList.toggle('on', state.rec.active);
+    b.title = `Start / stop recording (${hk().record})`;
+    $('#recLabel').textContent = state.rec.active ? 'Stop recording' : 'Start recording';
+    $('#recTime').textContent = state.rec.active ? fmtDur((Date.now() - state.rec.startedAt) / 1000) : '';
+  }
+  let stoppedFromButton = false;
+  $('#bgBtn').onclick = () => cp.goBackground();
+  $('#recBtn').onclick = async () => {
+    stoppedFromButton = state.rec.active;
+    await cp.recToggle();
+  };
+  cp.onRec((r) => {
+    state.rec = r;
+    drawRec();
+    if (r.saved && r.saved.tooShort) {
+      toast(`Not saved — the session was only ${r.saved.seconds} s. Sessions under ${r.saved.min} seconds are not kept.`, 4500);
+      stoppedFromButton = false;
+      if (state.page === 'sessions' && !state.sessionId) render();
+    } else if (r.saved) {
+      if (stoppedFromButton) {
+        state.page = 'sessions';
+        state.sessionId = r.saved.id;
+        state.sessionChart = 'temps';
+        render();
+      } else if (state.page === 'sessions' && !state.sessionId) render();
+      toast(`Session saved: <b>${esc(r.saved.name)}</b>`);
+      stoppedFromButton = false;
+    } else if (r.active) {
+      toast('Recording started — press again to stop');
+    }
+  });
+
+  // ---------------- live data
+  cp.onSample((s) => {
+    state.history.push(s);
+    if (state.history.length > 600) state.history.shift();
+    if (s.rec) state.rec = { ...state.rec, ...s.rec };
+    drawRec();
+    markLaptopNav();
+    if (onTick) onTick();
+  });
+  cp.onSettings((s) => {
+    state.settings = s;
+    if (s.accent) window.cpApplyAccent(s.accent); // changed in the other window
+  });
+
+  async function refreshStatus() {
+    state.status = await cp.status();
+    const st = state.status;
+    // the dot only means "something you can fix" — fans a laptop doesn't share are not that
+    $('#setupDot').hidden = !!(st.admin && st.cpuTemp);
+  }
+
+  // ---- left menu: names shown, or icons only (the button at the top of the menu). Saved in settings.navMin;
+  //      a copy in localStorage applies it before the window is drawn, so the menu doesn't jump at start.
+  function applyNavMin(min) {
+    document.documentElement.classList.toggle('nav-min', !!min);
+    const t = $('#navToggle');
+    if (t) t.title = min ? 'Show the names' : 'Hide the names (icons only)';
+    // icons only: hovering an icon tells you its name
+    $$('#nav button[data-page]').forEach((b) => { b.title = min ? b.querySelector('.nl')?.textContent || '' : ''; });
+    try { localStorage.setItem('navMin', min ? '1' : ''); } catch {}
+  }
+  try { applyNavMin(localStorage.getItem('navMin') === '1'); } catch {}
+  const toggleNav = () => {
+    const min = !document.documentElement.classList.contains('nav-min');
+    applyNavMin(min);
+    cp.setSettings({ navMin: min }).then((s) => (state.settings = s)).catch(() => {});
+  };
+  $('#navToggle')?.addEventListener('click', toggleNav);
+  $('#navToggle')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNav(); } });
+
+  (async () => {
+    state.settings = await cp.getSettings();
+    applyNavMin(!!state.settings.navMin);
+    if (state.settings.accent && !new URLSearchParams(location.search).get('accent')) window.cpApplyAccent(state.settings.accent);
+    if (PANEL) {
+      document.body.classList.add('panel-mode');
+      state.page = 'overlay';
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.hk-btn.capturing')) cp.closePanel(); });
+    }
+    state.history = await cp.history();
+    state.rec = await cp.recState();
+    await refreshStatus();
+    drawRec();
+    render();
+    // the sensors take a few seconds to report everything
+    setTimeout(async () => {
+      await refreshStatus();
+      if (state.page === 'setup') render();
+    }, 6000);
+    setInterval(refreshStatus, 15000);
+  })();
+})();

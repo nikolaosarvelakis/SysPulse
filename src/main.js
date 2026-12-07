@@ -1,0 +1,826 @@
+// SysPulse — main process
+// Starts the sensors, the FPS counter, the splash screen, the main window and the in-game overlay.
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, dialog } = require('electron');
+const path = require('path');
+const { spawn } = require('child_process');
+const { Sensors } = require('./sensors');
+const { Fps } = require('./fps');
+const { Store } = require('./store');
+const { Recorder } = require('./recorder');
+const Bound = require('./bound');
+const { readSettings } = require('./gamesettings');
+const { FanCurves } = require('./fancurves');
+const { loadSpecs } = require('./specs');
+const FanNames = require('./ui/fannames');
+let specsPromise = null;
+
+// Developer check mode uses its own data folder, so it can run next to the real app
+if (process.env.SYSPULSE_SHOT) app.setPath('userData', path.join(process.env.SYSPULSE_SHOT, 'data'));
+
+// The app used to be called CoolPulse: the first time SysPulse starts, copy your settings, sessions
+// and theme from the old data folder (%APPDATA%\CoolPulse) into the new one (%APPDATA%\SysPulse).
+// The old folder is left as it is; "Clean uninstall" removes it too.
+const OLD_DATA_DIR = path.join(app.getPath('appData'), 'CoolPulse');
+if (!process.env.SYSPULSE_SHOT) {
+  const fs = require('fs');
+  const newDir = app.getPath('userData');
+  try {
+    if (fs.existsSync(OLD_DATA_DIR) && !fs.existsSync(path.join(newDir, 'settings.json'))) {
+      fs.cpSync(OLD_DATA_DIR, newDir, {
+        recursive: true, force: false, errorOnExist: false,
+        filter: (src) => !/[\\/](lockfile|SingletonLock|SingletonCookie|SingletonSocket)$/i.test(src),
+      });
+    }
+  } catch (e) {
+    console.error('Could not copy the old CoolPulse data:', e.message);
+  }
+}
+
+app.setAppUserModelId('SysPulse'); // own taskbar icon instead of Electron's
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+const UI = path.join(__dirname, 'ui');
+const PRELOAD = path.join(__dirname, 'preload.js');
+const ICON = path.join(__dirname, '..', 'assets', 'syspulse.ico'); // the SysPulse chart icon (assets/syspulse-icon.svg)
+const TRAY_ICON = path.join(__dirname, '..', 'assets', 'icon-32.png');
+let tray = null;
+let quitting = false;
+const HISTORY_MAX = 600; // 10 minutes of live history
+
+let splash = null;
+let mainWin = null;
+let overlay = null;
+let store, recorder, curves;
+const sensors = new Sensors();
+const fps = new Fps();
+const history = [];
+let fpsStarted = false;
+let lastOverlaySize = null;
+
+function ownPids() {
+  const s = new Set([process.pid]);
+  for (const m of app.getAppMetrics()) s.add(m.pid);
+  return s;
+}
+
+function send(win, ch, data) {
+  if (win && !win.isDestroyed()) win.webContents.send(ch, data);
+}
+function broadcast(ch, data) {
+  send(splash, ch, data);
+  send(mainWin, ch, data);
+  send(overlay, ch, data);
+}
+
+function status() {
+  return {
+    ...sensors.status,
+    fps: { running: fps.running, error: fps.error },
+    hotkeys: hotkeyStatus,
+    static: sensors.static,
+    dataDir: store.dir,
+  };
+}
+
+// ---------- windows
+function createSplash() {
+  splash = new BrowserWindow({
+    width: 560, height: 420, frame: false, resizable: false, show: false, center: true,
+    backgroundColor: '#000000', skipTaskbar: false, title: 'SysPulse', icon: ICON,
+    webPreferences: { preload: PRELOAD },
+  });
+  splash.loadFile(path.join(UI, 'splash.html'));
+  splash.once('ready-to-show', () => splash.show());
+}
+
+function createMain(show) {
+  // a bit bigger when the screen has room (so a session's 8 boxes fit comfortably), never bigger than the screen
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  mainWin = new BrowserWindow({
+    width: Math.max(980, Math.min(1460, wa.width - 40)), height: Math.max(640, Math.min(880, wa.height - 40)), minWidth: 980, minHeight: 640, show,
+    backgroundColor: '#000000', title: 'SysPulse', icon: ICON,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#000000', symbolColor: '#c3c2b7', height: 38 },
+    webPreferences: { preload: PRELOAD },
+  });
+  mainWin.loadFile(path.join(UI, 'index.html'));
+  // Closing the window = background mode: the window is destroyed (frees its memory),
+  // the sensors and the overlay keep running, and SysPulse stays in the tray next to the clock.
+  mainWin.on('closed', () => {
+    mainWin = null;
+    if (quitting) return;
+    if (store.settings.closeToTray === false) return quitApp();
+    if (!store.settings.trayHintShown && tray) {
+      tray.displayBalloon({ iconType: 'info', title: 'SysPulse is still running', content: 'Only the overlay is running now. Click the SysPulse icon next to the clock to open the app again.' });
+      store.setSettings({ trayHintShown: true });
+    }
+    updateTray();
+  });
+}
+
+function openMain() {
+  if (mainWin && !mainWin.isDestroyed()) {
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    mainWin.focus();
+  } else createMain(true);
+}
+
+function quitApp() {
+  quitting = true;
+  app.quit();
+}
+
+function updateTray() {
+  if (!tray) return;
+  const rec = recorder && recorder.active;
+  tray.setToolTip(rec ? 'SysPulse — recording' : 'SysPulse');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open SysPulse', click: openMain },
+    { type: 'separator' },
+    { label: 'Show overlay', type: 'checkbox', checked: !!store.settings.overlay.visible, accelerator: store.settings.hotkeys.overlay || undefined, click: (i) => setOverlayVisible(i.checked) },
+    { label: rec ? 'Stop recording' : 'Start recording', accelerator: store.settings.hotkeys.record || undefined, click: toggleRecording },
+    { type: 'separator' },
+    { label: 'Quit SysPulse', click: quitApp },
+  ]));
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(TRAY_ICON));
+  tray.on('click', openMain);
+  updateTray();
+}
+
+// The overlay window has a fixed, generous size (big enough for 4x4 boxes at the biggest Size).
+// It is transparent and lets clicks through, so its empty part is invisible; the boxes sit in its corner.
+const OVERLAY_W = 1000, OVERLAY_H = 300;
+function placeOverlay() {
+  if (!overlay || overlay.isDestroyed()) return;
+  const b = overlayBounds(OVERLAY_W, OVERLAY_H);
+  const now = overlay.getBounds();
+  if (now.x === b.x && now.y === b.y && now.width === b.width && now.height === b.height) return;
+  overlay.setResizable(true); // (Windows ignores new bounds on a fixed-size window)
+  overlay.setBounds(b);
+  overlay.setResizable(false);
+}
+
+// Which screen the overlay goes on: the one you chose (settings.overlay.screen = display id), else the main screen.
+// If the chosen screen is off / unplugged, it falls back to the main one and comes back when the screen does.
+function overlayDisplay() {
+  const all = screen.getAllDisplays();
+  const want = store.settings.overlay.screen;
+  if (want && want !== 'main') {
+    const d = all.find((x) => String(x.id) === String(want)) || all.find((x) => x.label && x.label === store.settings.overlay.screenLabel);
+    if (d) return d;
+  }
+  return screen.getPrimaryDisplay();
+}
+// Screens turned off / on, unplugged, PC woke up, resolution changed: put the overlay back in its corner
+let replaceTimer = null;
+function replaceOverlaySoon() {
+  clearTimeout(replaceTimer);
+  replaceTimer = setTimeout(placeOverlay, 1500);
+}
+function watchScreens() {
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, replaceOverlaySoon);
+  try {
+    const { powerMonitor } = require('electron');
+    powerMonitor.on('resume', replaceOverlaySoon);
+    powerMonitor.on('unlock-screen', replaceOverlaySoon);
+  } catch {}
+  setInterval(placeOverlay, 10000); // safety net: every 10 s check it is still where it should be
+}
+
+function overlayBounds(w, h) {
+  const d = overlayDisplay().bounds;
+  const m = 16;
+  const pos = store.settings.overlay.position;
+  const x = pos.endsWith('right') ? d.x + d.width - w - m : pos.endsWith('center') ? d.x + Math.round((d.width - w) / 2) : d.x + m;
+  const y = pos.startsWith('bottom') ? d.y + d.height - h - m : d.y + m;
+  return { x, y, width: w, height: h };
+}
+
+// ---------- quick panel: the overlay settings in a small window on top of the game (hotkey, e.g. Ctrl+Alt+P)
+let panel = null;
+function togglePanel() {
+  if (panel && !panel.isDestroyed()) return closePanel();
+  const d = screen.getPrimaryDisplay().workArea;
+  const w = Math.min(760, d.width - 40), h = Math.min(720, d.height - 40);
+  panel = new BrowserWindow({
+    x: d.x + d.width - w - 24, y: d.y + Math.round((d.height - h) / 2), width: w, height: h,
+    frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, show: false,
+    backgroundColor: '#0c0c0c', title: 'SysPulse overlay settings', icon: ICON,
+    webPreferences: { preload: PRELOAD },
+  });
+  panel.setAlwaysOnTop(true, 'screen-saver');
+  panel.setOpacity(0.96);
+  panel.loadFile(path.join(UI, 'index.html'), { query: { panel: '1' } });
+  panel.once('ready-to-show', () => { panel.show(); panel.focus(); });
+  panel.on('closed', () => (panel = null));
+}
+function closePanel() {
+  if (panel && !panel.isDestroyed()) panel.close(); // closed = no memory used while you play
+  panel = null;
+}
+
+function createOverlay() {
+  overlay = new BrowserWindow({
+    ...overlayBounds(OVERLAY_W, OVERLAY_H),
+    frame: false, transparent: true, resizable: false, movable: false, focusable: false,
+    skipTaskbar: true, hasShadow: false, show: false, alwaysOnTop: true,
+    webPreferences: { preload: PRELOAD, backgroundThrottling: false },
+  });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.loadFile(path.join(UI, 'overlay.html'));
+  overlay.once('ready-to-show', () => {
+    if (store.settings.overlay.visible) overlay.showInactive();
+  });
+}
+
+function setOverlayVisible(v) {
+  store.setSettings({ overlay: { visible: v } });
+  if (!overlay) return;
+  if (v) overlay.showInactive();
+  else overlay.hide();
+  send(mainWin, 'settings', store.settings);
+  updateTray();
+}
+
+// ---------- keyboard shortcuts (work everywhere, also inside games)
+let hotkeyStatus = {};
+function registerHotkeys() {
+  globalShortcut.unregisterAll();
+  const hk = store.settings.hotkeys;
+  const actions = { record: toggleRecording, overlay: () => setOverlayVisible(!store.settings.overlay.visible), panel: togglePanel };
+  hotkeyStatus = {};
+  for (const name of Object.keys(actions)) {
+    const acc = hk[name];
+    if (!acc) { hotkeyStatus[name] = 'off'; continue; }
+    let ok = false;
+    try { ok = globalShortcut.register(acc, actions[name]); } catch { ok = false; }
+    hotkeyStatus[name] = ok ? 'ok' : 'taken'; // 'taken' = another program already uses this combination
+  }
+  updateTray();
+  return hotkeyStatus;
+}
+// A short sound, so you know the recording started / stopped even when the overlay is hidden by the game
+// (Setup → App → "Recording sound": on unless you turn it off)
+function recSound(start) {
+  if (store?.settings?.recSound === false) return;
+  shell.beep();
+  if (!start) setTimeout(() => shell.beep(), 220);
+}
+
+function toggleRecording() {
+  if (recorder.active) {
+    const res = recorder.stop();
+    recSound(false);
+    broadcast('rec', { ...recorder.state(), saved: res });
+  } else {
+    recorder.start(sensors.static);
+    recSound(true);
+    broadcast('rec', recorder.state());
+  }
+  updateTray();
+}
+
+// Everything except CPU + graphics card, in watts — typical values (estimate):
+// desktop: motherboard + chipset + USB ~30 W, laptop: board + screen ~12 W; RAM ~3 W per stick;
+// NVMe ~4 W, SATA SSD ~3 W, hard disk ~7 W; each spinning fan ~2 W; an AIO pump ~5 W
+function systemRest(sample) {
+  const st = sensors.static || {};
+  let w = st.laptop ? 12 : 30;
+  w += (st.ramSticks || 2) * 3;
+  for (const d of st.drives || ['nvme']) w += d === 'hdd' ? 7 : d === 'nvme' ? 4 : 3;
+  const spinning = (sample.board.fans || []).filter((f) => f.rpm > 0 && f.key !== sample.pump?.key).length;
+  w += spinning * 2;
+  if (sample.pump && (sample.pump.rpm > 0 || sample.pump.key === 'icue')) w += 5;
+  return w;
+}
+
+// ---------- sensor loop
+function onSample(sample) {
+  if (!fpsStarted) {
+    fpsStarted = true;
+    fps.start(sensors.status.admin);
+  }
+  const f = fps.tick(sample.fg, ownPids());
+  sample.fps = f;
+  if (f && f.bound) refineBound(f); // GPU / CPU / limit, checked against the game's FPS limit, V-Sync and the screen's Hz
+  // AIO pump speed (from the header chosen in Fans, or the CPU Fan header automatically)
+  const pk = FanNames.pumpKey(store.settings, sample.board.fans, sensors.static.board);
+  sample.pump = !pk ? null : pk === 'icue' ? { key: 'icue', rpm: null } : { key: pk, rpm: sample.board.fans.find((x) => x.key === pk)?.rpm ?? null };
+  // Whole PC power (ESTIMATED): CPU + graphics card are measured; the rest can't be read without a USB power supply,
+  // so it is estimated from what this PC has (see systemRest)
+  if (sample.power && sample.power.total != null) {
+    const rest = systemRest(sample);
+    sample.power.rest = rest;
+    sample.power.system = Math.round(sample.power.total + rest);
+    sample.power.wall = Math.round(sample.power.system / 0.9); // a good power supply is ~90% efficient
+  }
+  if (sample.battery) trackBattery(sample);
+  recorder.add(sample); // (after the pump + whole-PC power are worked out, so sessions keep them too)
+  curves.add(sample);
+  const lite = { ...sample, fps: f ? { ...f, frames: undefined } : null, rec: recorder.state() };
+  history.push(lite);
+  if (history.length > HISTORY_MAX) history.shift();
+  broadcast('sample', lite);
+  writeDiag(lite);
+}
+
+// ---------- Bottleneck, the smarter part (bound.js): the screen's refresh rate (main screen) and each game's own FPS
+// limit (read from its settings file at most once a minute) decide when the FPS is simply "at the limit"
+const gameCaps = {};
+function screenHz() {
+  try { return Math.round(screen.getPrimaryDisplay().displayFrequency) || null; } catch { return null; }
+}
+function gameCap(app) {
+  const c = gameCaps[app];
+  if (c && Date.now() - c.t < 60000) return c.cap;
+  let cap = null;
+  try { cap = Bound.capFromItems(readSettings(app)?.items); } catch {}
+  gameCaps[app] = { t: Date.now(), cap };
+  return cap;
+}
+function refineBound(f) {
+  const hz = screenHz();
+  const x = Bound.refine(f.bound, f.fps, { hz, vsync: Bound.vsyncFrom(f.present), cap: f.app ? gameCap(f.app) : null });
+  f.bound = x.bound;
+  f.boundWhy = x.why;
+  f.hz = hz;
+}
+// Sessions recorded before these rules: fixed once (their seconds worked out again), then marked as done
+function fixOldSessions() {
+  const fs = require('fs');
+  const hz = screenHz();
+  let n = 0;
+  try {
+    for (const name of fs.readdirSync(store.sessionsDir).filter((x) => x.endsWith('.json'))) {
+      const file = path.join(store.sessionsDir, name);
+      try {
+        const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (Bound.fixSession(s, hz)) { fs.writeFileSync(file, JSON.stringify(s)); n++; }
+      } catch {}
+    }
+  } catch {}
+  return n;
+}
+
+// ---------- Laptop battery: "lost 25% in 40 min", "charged 30% → 80% in 45 min"
+// A period starts when you plug in / unplug (or when SysPulse starts) and ends at the next change.
+// Finished periods (1 min or longer) are kept in battery.json, the last 30.
+let batSeg = null;
+let batLog = null;
+function batteryLog() {
+  if (!batLog) {
+    try { batLog = JSON.parse(require('fs').readFileSync(path.join(store.dir, 'battery.json'), 'utf8')); } catch { batLog = []; }
+  }
+  return batLog;
+}
+function trackBattery(sample) {
+  const b = sample.battery;
+  if (b.pct == null) return;
+  // on battery / plugged in & charging / plugged in & not charging (full, or held lower by the laptop's battery care)
+  const mode = !b.ac ? 'battery' : b.charging ? 'charging' : 'full';
+  if (!batSeg) batSeg = { mode, startT: sample.t, startPct: b.pct, fromAppStart: true };
+  else if (mode !== batSeg.mode && !(batSeg.mode === 'charging' && mode === 'full')) {
+    const done = { mode: batSeg.mode, startT: batSeg.startT, endT: sample.t, from: batSeg.startPct, to: batSeg.lastPct ?? b.pct, fromAppStart: batSeg.fromAppStart };
+    if (done.endT - done.startT >= 60000 && done.from !== done.to) {
+      const log = batteryLog();
+      log.push(done);
+      while (log.length > 30) log.shift();
+      try { require('fs').writeFileSync(path.join(store.dir, 'battery.json'), JSON.stringify(log)); } catch {}
+    }
+    batSeg = { mode, startT: sample.t, startPct: b.pct, fromAppStart: false };
+  } else if (mode === 'full' && batSeg.mode === 'charging') batSeg.fullAt = batSeg.fullAt || sample.t; // charged to full
+  batSeg.lastPct = b.pct;
+  addBatteryPoint(sample.t, b.pct, mode);
+  // the period that is running now goes with every sample (the Laptop page shows it live)
+  b.since = { mode: batSeg.mode, t: batSeg.startT, pct: batSeg.startPct, fromAppStart: batSeg.fromAppStart, fullAt: batSeg.fullAt || null };
+}
+
+// Battery history for the Laptop chart (hours, not just the last minutes): one point a minute, plus one whenever
+// the % or plugged-in / charging changes. Kept 7 days in battery-history.json — [t, %, 'b' battery | 'c' charging | 'f' plugged, not charging]
+const BAT_KEEP = 7 * 24 * 3600e3;
+let batHist = null, batHistSaved = 0;
+function batteryHistory() {
+  if (!batHist) {
+    try { batHist = JSON.parse(require('fs').readFileSync(path.join(store.dir, 'battery-history.json'), 'utf8')); } catch { batHist = []; }
+  }
+  return batHist;
+}
+function addBatteryPoint(t, pct, mode) {
+  const h = batteryHistory();
+  const s = mode === 'battery' ? 'b' : mode === 'charging' ? 'c' : 'f';
+  const lastP = h[h.length - 1];
+  const changed = !lastP || lastP[1] !== pct || lastP[2] !== s;
+  if (!changed && t - lastP[0] < 60000) return;
+  h.push([t, pct, s]);
+  while (h.length && h[0][0] < t - BAT_KEEP) h.shift();
+  // saved every 5 minutes and when you plug in / unplug (a crash loses at most a few minutes)
+  if (t - batHistSaved > 300000 || (lastP && lastP[2] !== s)) {
+    batHistSaved = t;
+    try { require('fs').writeFileSync(path.join(store.dir, 'battery-history.json'), JSON.stringify(h)); } catch {}
+  }
+}
+
+// Every 5 s, write what the app reads to diag.json (helps to find problems)
+let lastDiag = 0;
+function writeDiag(lite) {
+  if (lite.t - lastDiag < 5000) return;
+  lastDiag = lite.t;
+  try {
+    require('fs').writeFileSync(path.join(store.dir, 'diag.json'), JSON.stringify({ status: status(), fps: fps.debug(), sample: lite, raw: sensors.raw || null }, null, 1));
+  } catch {}
+}
+
+// ---------- IPC
+function setupIpc() {
+  ipcMain.handle('status', () => status());
+  ipcMain.handle('history', () => history);
+  ipcMain.handle('hotkeys:status', () => hotkeyStatus);
+  // While you type a new shortcut, the old ones are paused so they don't fire
+  ipcMain.handle('hotkeys:pause', (_e, paused) => (paused ? globalShortcut.unregisterAll() : registerHotkeys()));
+  ipcMain.handle('fancurves', () => curves.points());
+  ipcMain.handle('specs', async () => {
+    const sp = await (specsPromise || (specsPromise = loadSpecs(store.dir)));
+    // Every screen with its real resolution and refresh rate (Windows WMI only knows the main one)
+    const primary = screen.getPrimaryDisplay().id;
+    const displays = screen.getAllDisplays().map((d) => ({
+      label: d.label || null,
+      width: Math.round(d.size.width * d.scaleFactor),
+      height: Math.round(d.size.height * d.scaleFactor),
+      hz: Math.round(d.displayFrequency || 0) || null,
+      scale: Math.round(d.scaleFactor * 100),
+      primary: d.id === primary,
+      internal: !!d.internal, // a laptop's own screen
+      colorDepth: d.colorDepth || null,
+    }));
+    return sp ? { ...sp, displays } : null;
+  });
+  ipcMain.handle('rec:state', () => recorder.state());
+  ipcMain.handle('rec:toggle', () => {
+    toggleRecording();
+    return recorder.state();
+  });
+  ipcMain.handle('sessions:list', () => store.listSessions());
+  ipcMain.handle('sessions:get', (_e, id) => store.getSession(id));
+  ipcMain.handle('sessions:delete', (_e, id) => store.deleteSession(id));
+  ipcMain.handle('sessions:rename', (_e, id, name) => store.renameSession(id, name));
+  ipcMain.handle('sessions:folder', () => shell.openPath(store.sessionsDir));
+  // the screens you can put the overlay on (numbered like Windows' display settings: left to right)
+  ipcMain.handle('displays:list', () => {
+    const primary = screen.getPrimaryDisplay().id;
+    return screen.getAllDisplays().sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y).map((d, i) => ({
+      id: String(d.id), n: i + 1, label: d.label || null, primary: d.id === primary, internal: !!d.internal,
+      res: `${Math.round(d.size.width * d.scaleFactor)} x ${Math.round(d.size.height * d.scaleFactor)}`,
+      hz: Math.round(d.displayFrequency || 0) || null,
+    }));
+  });
+  ipcMain.handle('sessions:tags', (_e, id, tags) => store.setTags(id, tags));
+  // Screenshots for a session: you pick image files, they are copied next to the session
+  ipcMain.handle('sessions:addShots', async (_e, id) => {
+    const r = await dialog.showOpenDialog(mainWin, {
+      title: 'Add screenshots to this session', properties: ['openFile', 'multiSelections'],
+      defaultPath: app.getPath('pictures'), filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }],
+    });
+    return r.canceled ? null : store.addShots(id, r.filePaths);
+  });
+  ipcMain.handle('sessions:shot', (_e, id, name) => store.shotData(id, name));
+  ipcMain.handle('sessions:delShot', (_e, id, name) => store.deleteShot(id, name));
+  ipcMain.handle('settings:get', () => store.settings);
+  ipcMain.handle('settings:set', (_e, patch) => {
+    const s = store.setSettings(patch);
+    if (patch.overlay && 'visible' in patch.overlay) setOverlayVisible(patch.overlay.visible);
+    if (patch.overlay && ('position' in patch.overlay || 'screen' in patch.overlay)) placeOverlay();
+    if (patch.hotkeys) registerHotkeys();
+    send(overlay, 'settings', s);
+    // keep the main window and the quick panel in sync with each other
+    if (_e.sender !== mainWin?.webContents) send(mainWin, 'settings', s);
+    if (_e.sender !== panel?.webContents) send(panel, 'settings', s);
+    return s;
+  });
+  ipcMain.handle('panel:close', () => closePanel());
+  ipcMain.on('overlay:size', () => {}); // (old versions resized the window here)
+  // ---- Clean uninstall
+  const fs = require('fs');
+  const desktopLnk = () => path.join(app.getPath('desktop'), 'SysPulse.lnk');
+  const oldDesktopLnk = () => path.join(app.getPath('desktop'), 'CoolPulse.lnk'); // from before the rename
+  const appDir = () => (app.isPackaged ? path.dirname(process.execPath) : null);
+  const appDirIsOurs = () => {
+    const d = appDir();
+    if (!d) return false;
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(d, 'resources', 'app', 'package.json'), 'utf8'));
+      return pkg.name === 'syspulse' && fs.existsSync(path.join(d, 'SysPulse.exe'));
+    } catch {
+      return false;
+    }
+  };
+  ipcMain.handle('uninstall:info', () => ({
+    packaged: app.isPackaged,
+    appDir: appDirIsOurs() ? appDir() : null,
+    devDir: app.isPackaged ? null : app.getAppPath(),
+    dataDir: store.dir,
+    shortcut: fs.existsSync(desktopLnk()) || fs.existsSync(oldDesktopLnk()),
+    pawnio: fs.existsSync('C:\\Program Files\\PawnIO\\uninstall.exe'),
+  }));
+  // opts = { data, shortcut, app, pawnio } — what to remove
+  ipcMain.handle('uninstall:run', (_e, opts) => {
+    const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+    const lines = [
+      '$ErrorActionPreference = "SilentlyContinue"',
+      `Wait-Process -Id ${process.pid} -Timeout 30`, // wait until SysPulse has closed
+      'Start-Sleep -Seconds 1',
+      // Deletes a folder; if some files are still in use (SysPulse's helper processes closing), stop those and try again
+      'function Remove-Folder($dir) {',
+      '  for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $dir); $i++) {',
+      '    Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$dir*" -or $_.CommandLine -like "*$dir*" } | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }',
+      '    Remove-Item -LiteralPath $dir -Recurse -Force',
+      '    if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 500 }',
+      '  }',
+      '}',
+    ];
+    // only folders that are really SysPulse's
+    if (opts.data && /syspulse$/i.test(store.dir)) {
+      lines.push(`Remove-Folder ${q(store.dir)}`);
+      if (fs.existsSync(OLD_DATA_DIR)) lines.push(`Remove-Folder ${q(OLD_DATA_DIR)}`); // the old CoolPulse data folder
+    }
+    if (opts.shortcut) {
+      lines.push(`Remove-Item -LiteralPath ${q(desktopLnk())} -Force`);
+      lines.push(`Remove-Item -LiteralPath ${q(oldDesktopLnk())} -Force`);
+    }
+    if (opts.app && appDirIsOurs()) {
+      lines.push(`Remove-Folder ${q(appDir())}`);
+      lines.push(`schtasks.exe /Delete /TN ${TASK} /F | Out-Null`); // "Start with Windows", if you had turned it on
+    }
+    if (opts.pawnio) {
+      // PawnIO's own uninstaller (it may ask you to confirm)
+      lines.push("$u = 'C:\\Program Files\\PawnIO\\uninstall.exe'", 'if (Test-Path $u) { Start-Process -FilePath $u -Wait }');
+    }
+    lines.push('Remove-Item -LiteralPath $PSCommandPath -Force');
+    if (!process.env.SYSPULSE_SHOT) {
+      lines.push('Add-Type -AssemblyName PresentationFramework', "[System.Windows.MessageBox]::Show('SysPulse was removed from this PC.', 'SysPulse') | Out-Null");
+    }
+    const script = path.join(app.getPath('temp'), `syspulse-uninstall-${Date.now()}.ps1`);
+    fs.writeFileSync(script, '\uFEFF' + lines.join('\r\n'), 'utf8');
+    // Start the clean-up through WMI, so it is NOT a child of SysPulse: Windows would otherwise
+    // close it together with SysPulse before it could delete anything.
+    const cmdLine = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${script}"`;
+    const launcher = spawn('powershell.exe', ['-NoProfile', '-Command',
+      `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${q(cmdLine)} } | Out-Null`], { windowsHide: true });
+    launcher.on('exit', () => setTimeout(quitApp, 300));
+    return true;
+  });
+
+  // Puts a "SysPulse" icon on the desktop that starts the app as administrator
+  ipcMain.handle('shortcut:create', () => {
+    const lnk = path.join(app.getPath('desktop'), 'SysPulse.lnk');
+    const psExe = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const args = app.isPackaged
+      ? `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}' -Verb RunAs"`
+      : `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${path.join(app.getAppPath(), 'helpers', 'start.ps1')}"`;
+    const ok = shell.writeShortcutLink(lnk, 'create', {
+      target: psExe, args, icon: ICON, iconIndex: 0, description: 'SysPulse — PC monitor and in-game overlay', cwd: path.dirname(process.execPath),
+    });
+    // the new SysPulse shortcut replaces the old CoolPulse one
+    if (ok) try { fs.rmSync(oldDesktopLnk(), { force: true }); } catch {}
+    return ok;
+  });
+  ipcMain.handle('open:external', (_e, url) => {
+    // only official pages (driver / tool downloads) and the Windows Update settings page
+    const ok = /^https:\/\/([a-z0-9-]+\.)*(github\.com|pawnio\.eu|nvidia\.com|amd\.com|msi\.com|samsung\.com|solidigm\.com|intel\.com|corsair\.com|crucial\.com|wd\.com|kingston\.com|seagate\.com|asus\.com|gigabyte\.com|asrock\.com|realtek\.com|dell\.com|hp\.com|lenovo\.com|acer\.com|razer\.com|microsoft\.com|samsung\.com|huawei\.com|xiaomi\.com|skroutz\.gr)\//i.test(url) || url === 'ms-settings:windowsupdate';
+    if (ok) shell.openExternal(url);
+  });
+  // ---- Start with Windows (Setup switch, OFF unless you turn it on — SysPulse never turns it on by itself)
+  ipcMain.handle('battery:history', () => (store ? batteryHistory() : []));
+  ipcMain.handle('battery:log', () => (store ? batteryLog().slice().reverse() : [])); // newest first (all kept: up to 30)
+  ipcMain.handle('autostart:get', () => autostartGet());
+  ipcMain.handle('autostart:set', async (_e, on) => {
+    const r = on ? await autostartCreate() : await autostartDelete();
+    if (r.ok) store.setSettings({ autostart: !!on });
+    return { ...r, ...(await autostartGet()) };
+  });
+  ipcMain.handle('restart:admin', () => restartAsAdmin());
+  ipcMain.handle('app:background', () => { if (mainWin) mainWin.close(); });
+}
+
+// ---------- Start with Windows
+// A Windows "scheduled task" that runs when you sign in. It can start SysPulse as administrator (needed for FPS
+// and the motherboard sensors) WITHOUT the "Do you want to allow…" prompt every time — the usual "Startup"
+// folder can't do that. It is created only when you turn the switch on in Setup and deleted when you turn it off.
+const TASK = 'SysPulse';
+function schtasks(args) {
+  return new Promise((resolve) => {
+    const p = spawn('schtasks.exe', args, { windowsHide: true });
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (out += d));
+    p.on('error', () => resolve({ code: -1, out }));
+    p.on('exit', (code) => resolve({ code, out }));
+  });
+}
+function autostartTarget() {
+  // the portable SysPulse.exe — or, while developing, Electron + the app folder
+  return app.isPackaged
+    ? { cmd: process.execPath, args: '--background' }
+    : { cmd: process.execPath, args: `"${app.getAppPath()}" --background` };
+}
+async function autostartGet() {
+  const r = await schtasks(['/Query', '/TN', TASK, '/XML']);
+  if (r.code !== 0) return { enabled: false };
+  // does it still start THIS copy of SysPulse? (you may have moved the folder)
+  const cmd = autostartTarget().cmd.replace(/&/g, '&amp;').toLowerCase();
+  return { enabled: true, here: r.out.toLowerCase().includes(cmd) };
+}
+async function autostartCreate() {
+  const fs = require('fs');
+  const t = autostartTarget();
+  const x = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const user = `${process.env.USERDOMAIN || ''}${process.env.USERDOMAIN ? '\\' : ''}${process.env.USERNAME || ''}`;
+  // only for YOUR sign-in; also on battery (laptops); never stopped after a time limit; normal priority
+  const xml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Starts SysPulse in the background when you sign in. Turn it off in SysPulse: Setup, Start with Windows.</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${x(user)}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>${x(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>${x(t.cmd)}</Command><Arguments>${x(t.args)}</Arguments><WorkingDirectory>${x(path.dirname(t.cmd))}</WorkingDirectory></Exec></Actions>
+</Task>`;
+  const file = path.join(app.getPath('temp'), `syspulse-task-${Date.now()}.xml`);
+  fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml.replace(/\n/g, '\r\n'), 'utf16le')]));
+  const r = await schtasks(['/Create', '/TN', TASK, '/XML', file, '/F']);
+  try { fs.rmSync(file, { force: true }); } catch {}
+  if (r.code === 0) return { ok: true };
+  return { ok: false, needsAdmin: /access is denied|denied|0x80070005/i.test(r.out), error: r.out.trim().slice(0, 300) };
+}
+async function autostartDelete() {
+  const r = await schtasks(['/Delete', '/TN', TASK, '/F']);
+  if (r.code === 0) return { ok: true };
+  const gone = (await autostartGet()).enabled === false;
+  return gone ? { ok: true } : { ok: false, needsAdmin: /denied|0x80070005/i.test(r.out), error: r.out.trim().slice(0, 300) };
+}
+
+function restartAsAdmin() {
+  const exe = process.execPath.replace(/'/g, "''");
+  const appPath = app.getAppPath().replace(/'/g, "''");
+  const args = app.isPackaged ? ` -ArgumentList '--elevated'` : ` -ArgumentList '"${appPath}"','--elevated'`;
+  app.releaseSingleInstanceLock();
+  const ps = spawn('powershell.exe', ['-NoProfile', '-Command', `Start-Process -FilePath '${exe}'${args} -Verb RunAs`], { windowsHide: true });
+  return new Promise((resolve) => {
+    ps.on('exit', (code) => {
+      if (code === 0) {
+        app.quit();
+        resolve(true);
+      } else {
+        app.requestSingleInstanceLock(); // you pressed "No" on the Windows prompt
+        resolve(false);
+      }
+    });
+  });
+}
+
+// ---------- Ask for administrator rights every time SysPulse opens (FPS, CPU temperature, fans and drives need them).
+// Opened without them (double-click on SysPulse.exe, the taskbar, …): start a copy WITH them — Windows asks
+// "Do you want to allow…?" — and close this one. Press "No" and SysPulse simply keeps going without them.
+// (Start SysPulse.bat, the desktop icon and "Start with Windows" already start it as administrator: no second question.)
+function isAdmin() {
+  const { spawnSync } = require('child_process');
+  // both only work as administrator (two checks, in case a Windows service one of them needs is turned off)
+  const ok = (cmd, args) => { try { return spawnSync(cmd, args, { windowsHide: true, timeout: 4000 }).status === 0; } catch { return false; } };
+  return ok('fltmc.exe', []) || ok('net.exe', ['session']);
+}
+function elevateAtStart() {
+  if (process.env.SYSPULSE_SHOT || process.argv.includes('--elevated') || isAdmin()) return Promise.resolve(false);
+  const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  const args = [...(app.isPackaged ? [] : [`"${app.getAppPath()}"`]), '--elevated', ...(process.argv.includes('--background') ? ['--background'] : [])];
+  app.releaseSingleInstanceLock(); // (so the new copy can start)
+  const ps = spawn('powershell.exe', ['-NoProfile', '-Command', `Start-Process -FilePath ${q(process.execPath)} -ArgumentList ${args.map(q).join(',')} -Verb RunAs`], { windowsHide: true });
+  return new Promise((resolve) => {
+    ps.on('error', () => { app.requestSingleInstanceLock(); resolve(false); });
+    ps.on('exit', (code) => {
+      if (code === 0) { app.quit(); resolve(true); } // the copy with administrator rights is starting
+      else { app.requestSingleInstanceLock(); resolve(false); } // "No" on the Windows question: go on without
+    });
+  });
+}
+
+// ---------- start
+app.whenReady().then(async () => {
+  if (await elevateAtStart()) return;
+  store = new Store(app.getPath('userData'));
+  recorder = new Recorder(store);
+  curves = new FanCurves(store.dir);
+  setupIpc();
+  setTimeout(fixOldSessions, 3000); // (once: older sessions get the smarter bottleneck too)
+  // You turned on "Start with Windows" and then moved the SysPulse folder: point the task at this copy
+  // (only if YOU turned it on — it is never created otherwise)
+  if (store.settings.autostart === true && !process.env.SYSPULSE_SHOT) {
+    autostartGet().then((a) => { if (a.enabled && !a.here) autostartCreate(); }).catch(() => {});
+  }
+
+  createTray();
+  // (only "Start with Windows" starts it hidden; the old "Start in background" setting was removed)
+  const startHidden = process.argv.includes('--background');
+  const useSplash = store.settings.splash !== false && !startHidden;
+  if (!startHidden) createMain(!useSplash);
+  createOverlay();
+  watchScreens();
+  if (useSplash) {
+    createSplash();
+    const t0 = Date.now();
+    let gotSample = false;
+    sensors.once('sample', () => (gotSample = true));
+    const check = setInterval(() => {
+      const elapsed = Date.now() - t0;
+      if ((elapsed > 5600 && gotSample) || elapsed > 12000) {
+        clearInterval(check);
+        if (mainWin) {
+          mainWin.show();
+          mainWin.focus();
+        }
+        if (splash && !splash.isDestroyed()) splash.close();
+        splash = null;
+      }
+    }, 100);
+  }
+
+  // Read the specs in the background soon after start (takes ~10 s), so the Specs page opens ready
+  setTimeout(() => { if (!specsPromise) specsPromise = loadSpecs(store.dir); }, 3000);
+
+  sensors.on('sample', onSample);
+  sensors.on('static', (s) => broadcast('static', s));
+  sensors.start();
+
+  registerHotkeys();
+
+  // Developer check: SYSPULSE_SHOT=<folder> saves screenshots of every window, then quits
+  const shotDir = process.env.SYSPULSE_SHOT;
+  if (shotDir) {
+    const fs = require('fs');
+    const snap = async (win, name) => {
+      if (!win || win.isDestroyed()) return;
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(shotDir, name + '.png'), img.toPNG());
+    };
+    if (process.env.SYSPULSE_SHOT_REC) {
+      setTimeout(toggleRecording, 3000);
+      setTimeout(toggleRecording, 10000);
+    }
+    // Uninstall test: removes ONLY the app folder of a throw-away portable copy
+    if (process.env.SYSPULSE_SHOT_UNINSTALL && app.isPackaged) {
+      setTimeout(() => mainWin && mainWin.webContents.executeJavaScript(`window.cp.uninstall({ app: true, data: false, shortcut: false, pawnio: false })`), 6000);
+    }
+    if (process.env.SYSPULSE_SHOT_PANEL) setTimeout(togglePanel, 4000);
+    if (process.env.SYSPULSE_SHOT_PAGE) {
+      setTimeout(() => mainWin && mainWin.webContents.executeJavaScript(`document.querySelector('[data-page=${process.env.SYSPULSE_SHOT_PAGE}]').click()`), 8000);
+    }
+    setTimeout(() => snap(splash, 'splash-1'), 1200);
+    setTimeout(() => snap(splash, 'splash-2'), 4200);
+    setTimeout(async () => {
+      await snap(mainWin, 'main');
+      await snap(overlay, 'overlay');
+      await snap(panel, 'panel');
+      fs.writeFileSync(path.join(shotDir, 'overlay-bounds.json'), JSON.stringify({ got: overlay.getBounds() }));
+      fs.writeFileSync(path.join(shotDir, 'last.json'), JSON.stringify({ status: status(), sample: history[history.length - 1] }, null, 1));
+    }, 11000);
+    setTimeout(() => app.quit(), 12500);
+  }
+
+  // Keep the overlay above games that grab "always on top" themselves
+  setInterval(() => {
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.moveTop();
+  }, 3000);
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (recorder && recorder.active) recorder.stop();
+  if (curves) curves.save();
+  sensors.stop();
+  fps.stop();
+});
+
+app.on('second-instance', openMain);
+// Don't quit when the main window closes — the overlay and the tray keep running
+app.on('window-all-closed', () => {});
+app.on('before-quit', () => {
+  quitting = true;
+  // (the last minutes of battery history too)
+  if (batHist && store) try { require('fs').writeFileSync(path.join(store.dir, 'battery-history.json'), JSON.stringify(batHist)); } catch {}
+});

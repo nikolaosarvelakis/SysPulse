@@ -1,0 +1,86 @@
+# Builds a portable SysPulse: dist\SysPulse\ (a folder) and dist\SysPulse-portable.zip.
+# Another PC only needs to unzip it and double-click "Start SysPulse.bat" - no Node, no install.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$dist = Join-Path $root 'dist'
+$out = Join-Path $dist 'SysPulse'
+$zip = Join-Path $dist 'SysPulse-portable.zip'
+
+Write-Host 'Cleaning old build...'
+if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+if (Test-Path $zip) { Remove-Item $zip -Force }
+New-Item -ItemType Directory -Force $out | Out-Null
+
+Write-Host 'Copying Electron (the app engine)...'
+Copy-Item (Join-Path $root 'node_modules\electron\dist\*') $out -Recurse
+Rename-Item (Join-Path $out 'electron.exe') 'SysPulse.exe'
+# the SysPulse icon on SysPulse.exe itself (in Explorer, the taskbar, Alt+Tab) instead of Electron's
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'set-exe-icon.ps1') -Exe (Join-Path $out 'SysPulse.exe') -Ico (Join-Path $root 'assets\syspulse.ico')
+$defaultApp = Join-Path $out 'resources\default_app.asar'
+if (Test-Path $defaultApp) { Remove-Item $defaultApp -Force }
+# Chromium's translations for 50+ languages (~40 MB): the app is in English, so keep only English (+ Greek)
+Get-ChildItem (Join-Path $out 'locales') -Filter '*.pak' | Where-Object { $_.Name -notin 'en-US.pak', 'el.pak' } | Remove-Item -Force
+
+Write-Host 'Copying SysPulse...'
+$app = Join-Path $out 'resources\app'
+New-Item -ItemType Directory -Force $app | Out-Null
+$pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+$min = [ordered]@{ name = $pkg.name; productName = $pkg.productName; version = $pkg.version; description = $pkg.description; main = $pkg.main }
+[IO.File]::WriteAllText((Join-Path $app 'package.json'), ($min | ConvertTo-Json))
+foreach ($dir in 'src', 'tools', 'assets') { Copy-Item (Join-Path $root $dir) $app -Recurse }
+New-Item -ItemType Directory -Force (Join-Path $app 'helpers') | Out-Null
+foreach ($f in 'sensors.ps1', 'specs.ps1') { Copy-Item (Join-Path $root "helpers\$f") (Join-Path $app 'helpers') }
+$chart = Join-Path $app 'node_modules\chart.js\dist'
+New-Item -ItemType Directory -Force $chart | Out-Null
+Copy-Item (Join-Path $root 'node_modules\chart.js\dist\chart.umd.js') $chart
+Copy-Item (Join-Path $root 'node_modules\chart.js\LICENSE.md') (Join-Path $app 'node_modules\chart.js') -ErrorAction SilentlyContinue
+# LibreHardwareMonitor: SysPulse only uses its library (LibreHardwareMonitorLib.dll + what it needs).
+# Its own window app, charts, startup-task helper, translations and debug files are not needed.
+$lhm = Join-Path $app 'tools\lhm'
+foreach ($f in 'LibreHardwareMonitor.exe', 'LibreHardwareMonitor.exe.config', 'Aga.Controls.dll', 'OxyPlot.dll', 'OxyPlot.WindowsForms.dll', 'Microsoft.Win32.TaskScheduler.dll') {
+  Remove-Item (Join-Path $lhm $f) -Force -ErrorAction SilentlyContinue
+}
+Get-ChildItem $lhm -Include '*.pdb', '*.xml' -Recurse | Remove-Item -Force
+Get-ChildItem $lhm -Directory | Remove-Item -Recurse -Force
+# the browser-preview mock data is not needed in the real app
+Remove-Item (Join-Path $app 'src\ui\mock.js') -ErrorAction SilentlyContinue
+Set-Content (Join-Path $app 'src\ui\mock.js') '// (empty in the portable build)' -Encoding ascii
+
+Write-Host 'Writing the start file and the read-me...'
+$bat = @'
+@echo off
+rem Opens SysPulse. Windows asks for administrator rights (needed for FPS, CPU temperature and fans).
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "try { Start-Process -FilePath '%~dp0SysPulse.exe' -Verb RunAs -ErrorAction Stop } catch { Start-Process -FilePath '%~dp0SysPulse.exe' }"
+'@
+[IO.File]::WriteAllText((Join-Path $out 'Start SysPulse.bat'), $bat.Replace("`n", "`r`n"))
+$readme = @'
+SysPulse - PC monitor with an in-game overlay
+==============================================
+
+How to start
+1. First unzip it: right-click the zip file -> "Extract All..." -> "Extract".
+   (Don't start it from inside the zip: it won't work there.)
+2. In the new folder, double-click "Start SysPulse.bat" and press "Yes" when Windows asks for administrator rights.
+   SysPulse asks for administrator rights every time it opens - press "Yes".
+   (Without them the app still opens, but FPS, CPU temperature, fans and drives stay empty.)
+3. Inside the app, open "Setup" and press "Create desktop shortcut" to get a SysPulse icon on your desktop.
+
+CPU temperature and motherboard fans
+- They need the free PawnIO driver (used by LibreHardwareMonitor).
+- Setup -> "Open PawnIO page" -> download PawnIO_setup.exe -> install -> restart SysPulse.
+
+Needs: Windows 10 or 11 (64-bit). Nothing else to install.
+
+What is inside
+- LibreHardwareMonitor (open source, MPL 2.0) reads temperatures and fans.
+- Intel PresentMon (MIT) measures FPS.
+- Electron runs the app.
+SysPulse only READS sensors. It never changes fan speeds, clocks or BIOS settings.
+Your settings and sessions are saved in %APPDATA%\SysPulse.
+'@
+[IO.File]::WriteAllText((Join-Path $out 'README.txt'), $readme.Replace("`n", "`r`n"))
+
+Write-Host 'Zipping (this takes a minute)...'
+Compress-Archive -Path $out -DestinationPath $zip -CompressionLevel Optimal
+$size = [math]::Round((Get-Item $zip).Length / 1MB)
+Write-Host "Done: $zip ($size MB)"
