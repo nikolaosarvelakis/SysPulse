@@ -1,42 +1,74 @@
 # SysPulse
 
-A PC monitor for Windows, made for gaming: live temperatures, usage, power, fans, drives and **FPS**, an
-**in-game overlay**, recorded **gaming sessions** you can compare, and a **Bottleneck** page that tells you
-whether your processor or your graphics card holds your games back.
+**A PC monitor for Windows, made for gaming.** See your temperatures, usage, power, fans, drives and FPS live,
+put an overlay on top of your game, record your gaming sessions and compare them — and find out whether your
+processor or your graphics card is holding your games back.
 
-![Dashboard](docs/screenshots/dashboard.png)
+**[⬇ Download the latest version](../../releases/latest)** — unzip it and open `SysPulse.exe`. Nothing is installed.
 
-## What it does
+## What it offers
 
-- **Dashboard, Temperatures, Usage** — CPU / GPU temperatures, load, clocks, power, RAM and VRAM, updated every second.
-- **FPS** — frames per second, 1% low and frame time of the game in the foreground (measured with Intel PresentMon).
-- **In-game overlay** — small boxes on top of your game (FPS, temperatures, latency, …). Drag items into a 4×4 grid in the corner you like; mouse clicks go through it.
-- **Sessions** — record a gaming session (button or hotkey) and read it later: charts, the game's graphics settings, screenshots, and side-by-side comparison of two sessions.
-- **Bottleneck** — per resolution (1080p / 1440p / 4K): is the processor or the graphics card the limit, measured against *your* target (your screen's Hz or the game's FPS limit), with upgrade ideas for desktops.
-- **Fans, Drives, Laptop** — motherboard fans, SSD temperature / health / data written, battery charge, wear and history.
-- **Specs** — your parts, with an optional green / yellow / red rating.
-- **Setup** — shows what works on this PC, what doesn't, and how to fix it. Includes a short guide.
+- **Live readings** — CPU / GPU temperatures, usage, clocks, power, RAM and VRAM, every second.
+- **FPS** — FPS, 1% low and frame time of the game you're playing.
+- **In-game overlay** — small boxes on your game (FPS, temperatures, latency…), placed where you want.
+- **Sessions** — record a game session with one key, then read its charts and its graphics settings, or compare two sessions.
+- **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K, measured against your screen's Hz or the game's FPS limit.
+- **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health.
+- **Setup** — shows what works on your PC and how to fix what doesn't.
 
-| FPS | Bottleneck |
-|---|---|
-| ![FPS](docs/screenshots/fps.png) | ![Bottleneck](docs/screenshots/bottleneck.png) |
-| **A recorded session** | **Overlay settings** |
-| ![Session](docs/screenshots/session.png) | ![Overlay](docs/screenshots/overlay.png) |
-| **Specs** | **Setup** |
-| ![Specs](docs/screenshots/specs.png) | ![Setup](docs/screenshots/setup.png) |
+It only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
 
-## Download
+## Screenshots
 
-Get **SysPulse-portable.zip** from the [Releases](../../releases) page, right-click it → **Extract All**, and open
-**SysPulse.exe**. Nothing is installed.
+### Dashboard
+![Dashboard](docs/screenshots/01-dashboard.png)
+
+### Temperatures
+![Temperatures](docs/screenshots/02-temperatures.png)
+
+### Usage
+![Usage](docs/screenshots/03-usage.png)
+
+### FPS
+![FPS](docs/screenshots/04-fps.png)
+
+### Bottleneck
+![Bottleneck](docs/screenshots/05-bottleneck.png)
+
+### Fans
+![Fans](docs/screenshots/06-fans.png)
+
+### Drives
+![Drives](docs/screenshots/07-drives.png)
+
+### Sessions
+![Sessions](docs/screenshots/08-sessions.png)
+
+### A recorded session
+![A recorded session](docs/screenshots/09-session.png)
+
+### Specs
+![Specs](docs/screenshots/10-specs.png)
+
+### In-game overlay
+![Overlay](docs/screenshots/11-overlay.png)
+
+### Setup
+![Setup](docs/screenshots/12-setup.png)
+
+### On a laptop — battery
+![Laptop](docs/screenshots/13-laptop.png)
+
+### On a laptop — Setup
+![Laptop setup](docs/screenshots/14-laptop-setup.png)
+
+## Good to know
 
 - Windows 10 / 11, 64-bit.
-- SysPulse asks for **administrator rights** every time it starts: FPS, CPU temperature, fans and drives need them.
+- SysPulse asks for **administrator rights** when it starts: FPS, CPU temperature, fans and drives need them.
 - CPU temperature and motherboard fans also need the free **[PawnIO](https://pawnio.eu)** driver — the Setup page shows how.
-- The app only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
-- It isn't code-signed, so Windows SmartScreen may warn the first time ("More info" → "Run anyway").
-
-Your settings and sessions are kept in `%APPDATA%\SysPulse`.
+- The app isn't code-signed, so Windows may warn the first time: **More info → Run anyway**.
+- Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`.
 
 ## Run from the source
 
@@ -48,12 +80,7 @@ npm start
 ```
 
 For FPS and the sensors, start it as administrator: double-click **Start SysPulse.bat**.
-
-Build the portable zip (→ `dist\SysPulse-portable.zip`):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File helpers\build-portable.ps1
-```
+Build the portable zip with `powershell -ExecutionPolicy Bypass -File helpers\build-portable.ps1`.
 
 ## Built with
 
