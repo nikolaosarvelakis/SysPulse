@@ -4,7 +4,7 @@
 put an overlay on top of your game, record your gaming sessions and compare them — and find out whether your
 processor or your graphics card is holding your games back.
 
-**[⬇ Download the latest version](../../releases/latest)** — unzip it and open `SysPulse.exe`. Nothing is installed.
+**[⬇ Download the latest version](../../releases/latest)** — unzip it and open `SysPulse.exe`. No installer needed.
 
 ## What it offers
 
