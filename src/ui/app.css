@@ -722,3 +722,7 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .linkish.fs-more { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .banner.fs-warn .lic { width: 34px; height: 34px; border-radius: 10px; }
 .banner.fs-warn .lic svg { width: 20px; height: 20px; }
+
+/* The menu and the top bar are buttons, not text: quick clicks (e.g. on the "hide names" button) must not
+   select their names in blue */
+.sidebar, .titlebar, .nav-toggle, .rec-btn, .btn, .seg button { -webkit-user-select: none; user-select: none; }

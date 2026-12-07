@@ -2,6 +2,10 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-07 — No more blue menu (v0.1.5)
+
+- Clicking quickly in the left menu (e.g. the button that hides the names) or the top bar no longer selects their names in blue.
+
 ## 2026-12-07 — Administrator rights only once, taskbar fixes (v0.1.4)
 
 - **Ask for administrator rights only once** (Setup, off unless you turn it on): SysPulse then opens with administrator rights without Windows asking every time — from the taskbar, the desktop icon or SysPulse.exe.
