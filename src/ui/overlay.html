@@ -8,19 +8,25 @@
 </head>
 <body>
 <div id="grid" class="ov-grid"></div>
+<script src="theme-boot.js"></script><!-- (only for the list of app colours: the panel's stripe) -->
 <script src="overlay-items.js"></script>
 <script>
 (() => {
-  const { byId, COLS, ROWS } = window.OverlayItems;
+  const { byId, renderLine, renderPanel, renderCards, applyColors, partClass, ovConf } = window.OverlayItems;
   const grid = document.getElementById('grid');
   let settings = null, lastSample = null, lastKey = '';
+  const fpsHist = []; // the last minute of FPS, for the graph of the Panel style
+  const sampleHist = []; // the last minute of readings, for the graphs of the Cards style
 
   function render() {
     if (!settings || !lastSample) return;
-    const o = settings.overlay;
+    const o = ovConf(settings.overlay); // (the settings of the chosen style)
     const sc = o.scale || 1;
+    const style = o.style || 'boxes'; // Boxes (default) / Line / Panel
+    grid.className = style === 'line' ? 'ov-line' : style === 'panel' ? 'ov-panel' : style === 'cards' ? 'ov-cards' : 'ov-grid';
     grid.style.setProperty('--op', o.opacity);
     grid.classList.toggle('nobg', !!o.noBg);
+    applyColors(grid, o, settings);
     // The overlay window is big and fixed (and transparent + click-through).
     // The boxes are pinned to the chosen corner inside it, and grow from that corner when you make them bigger.
     const [v, h] = o.position.split('-'); // e.g. "top", "right"
@@ -30,13 +36,16 @@
     grid.style.right = h === 'right' ? '0' : 'auto';
     grid.style.transformOrigin = `${v} ${h}`;
     grid.style.transform = `scale(${sc})`;
+    if (style === 'line') { grid.innerHTML = renderLine(o, lastSample, settings); return; }
+    if (style === 'panel') { grid.innerHTML = renderPanel(o, lastSample, settings, fpsHist); return; }
+    if (style === 'cards') { grid.innerHTML = renderCards(o, lastSample, settings, sampleHist); return; }
     const html = [];
     for (const it of o.items) {
       const def = byId[it.id];
       if (!def) continue;
       const val = def.get(lastSample, settings);
       if (!val) continue; // e.g. REC when not recording
-      html.push(`<div class="ov-item ${val.big ? 'big' : ''} ${val.cls || ''}" style="grid-column:${it.c + 1};grid-row:${it.r + 1}">
+      html.push(`<div class="ov-item ${val.big ? 'big' : ''} ${val.cls || ''} ${partClass(it.id)}" style="grid-column:${it.c + 1};grid-row:${it.r + 1}">
         <span class="ov-k">${def.k}</span><span class="ov-v">${val.v}${val.u ? `<small>${val.u}</small>` : ''}</span></div>`);
     }
     grid.innerHTML = html.join('');
@@ -44,7 +53,14 @@
 
   window.cp.getSettings().then((s) => { settings = s; lastKey = ''; render(); });
   window.cp.onSettings((s) => { settings = s; lastKey = ''; render(); });
-  window.cp.onSample((s) => { lastSample = s; render(); });
+  window.cp.onSample((s) => {
+    lastSample = s;
+    fpsHist.push(s.fps ? s.fps.fps : null);
+    if (fpsHist.length > 60) fpsHist.shift();
+    sampleHist.push(s);
+    if (sampleHist.length > 60) sampleHist.shift();
+    render();
+  });
 })();
 </script>
 </body>

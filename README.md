@@ -10,8 +10,8 @@ processor or your graphics card is holding your games back.
 
 - **Live readings** — CPU / GPU temperatures, usage, clocks, power, RAM and VRAM, every second.
 - **FPS** — FPS, 1% low and frame time of the game you're playing.
-- **In-game overlay** — small boxes on your game (FPS, temperatures, latency…), placed where you want.
-- **Sessions** — record a game session with one key, then read its charts and its graphics settings, or compare two sessions.
+- **In-game overlay** — FPS, temperatures, latency… on your game, in 4 styles (Boxes, Line, Panel, Cards), on the screen and in the corner you want.
+- **Sessions** — record a game session with one key, then read its charts and its graphics settings, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF).
 - **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K, measured against your screen's Hz or the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
@@ -68,6 +68,9 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ### A recorded session
 ![A recorded session](docs/screenshots/09-session.png)
+
+### Comparison card
+![Comparison card](docs/screenshots/09b-comparison-card.png)
 
 ### Specs
 ![Specs](docs/screenshots/10-specs.png)

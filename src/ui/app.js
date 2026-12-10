@@ -955,8 +955,8 @@
           ${tl ? `<div class="tagline">${tl}</div>` : ''}</div>
         <div class="c">Duration<b>${fmtDur(m.duration || 0)}</b></div>
         <div class="c">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
-        <div class="c">CPU max<b>${m.cpuTemp ? Math.round(m.cpuTemp.max) + '°' : '--'}</b></div>
-        <div class="c">GPU max<b>${m.gpuTemp ? Math.round(m.gpuTemp.max) + '°' : '--'}</b></div>
+        <div class="c">CPU avg<b>${m.cpuTemp ? Math.round(m.cpuTemp.avg) + '°' : '--'}</b></div>
+        <div class="c">GPU avg<b>${m.gpuTemp ? Math.round(m.gpuTemp.avg) + '°' : '--'}</b></div>
         <div class="c">›</div></button>`;
     };
     // By game: only the FPS and the key settings, so you can compare sessions of the same game at a glance
@@ -1023,11 +1023,61 @@
       if (!picking) { state.sessionId = id; return render(); }
       // compare mode: click to pick / un-pick; the second pick opens the comparison
       state.pick = state.pick.includes(id) ? state.pick.filter((x) => x !== id) : [...state.pick, id];
-      if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; }
+      if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; state.compareCard = false; }
       render();
     }));
     onTick = null;
   };
+
+  const SD_CSS = `
+.sd-card { width: 640px; box-sizing: border-box; padding: 26px 26px 16px; border-radius: 18px; color: var(--sd-ink); font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif;
+  background: var(--sd-bg); border: 1px solid var(--sd-line); }
+.sd-kicker { display: table; margin: 0 auto 10px; padding: 4px 12px; border-radius: 99px; background: var(--sd-line); font-size: 11px; letter-spacing: .14em; font-weight: 600; color: var(--sd-ink2); }
+.sd-title { text-align: center; font-size: 30px; font-weight: 800; line-height: 1.15; }
+.sd-title .a { color: var(--sd-a); } .sd-title .b { color: var(--sd-b); } .sd-title .vs { color: var(--sd-ink); font-size: .7em; margin: 0 .15em; }
+.sd-sub { text-align: center; font-size: 14px; color: var(--sd-mut); margin-top: 6px; }
+.sd-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 6px; }
+.sd-leg { padding: 10px 12px; border-radius: 12px; background: var(--sd-panel); min-width: 0; border-top: 3px solid; }
+.sd-leg.a { border-color: var(--sd-a); } .sd-leg.b { border-color: var(--sd-b); }
+.sd-leg b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-leg.a b { color: var(--sd-a); } .sd-leg.b b { color: var(--sd-b); }
+.sd-leg span { display: block; font-size: 11.5px; color: var(--sd-mut); margin-top: 3px; }
+.sd-blk { padding: 14px 16px 16px; border-radius: 14px; background: var(--sd-panel); margin-top: 10px; }
+.sd-top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; min-height: 28px; }
+.sd-top b { font-size: 18px; font-weight: 750; }
+.sd-badge { margin-left: auto; padding: 3px 10px; border-radius: 8px; border: 2px solid; font-weight: 800; font-size: 13px; white-space: nowrap; max-width: 62%; overflow: hidden; text-overflow: ellipsis; transform: rotate(-2deg); }
+.sd-badge.tie { color: var(--sd-tie); border-color: var(--sd-tie); font-size: 15px; letter-spacing: .04em; }
+.sd-badge.a { color: var(--sd-a); border-color: var(--sd-a); } .sd-badge.b { color: var(--sd-b); border-color: var(--sd-b); }
+.sd-badge.n { color: var(--sd-ink2); border-color: var(--sd-line2); }
+.sd-row { display: flex; align-items: baseline; gap: 10px; margin-top: 9px; font-size: 13px; font-weight: 700; }
+.sd-n { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sd-n.a { color: var(--sd-a); } .sd-n.b { color: var(--sd-b); }
+.sd-v { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; } .sd-v small { font-size: 11px; color: var(--sd-mut); margin-left: 2px; }
+.sd-bar { height: 12px; border-radius: 99px; background: var(--sd-track); margin-top: 5px; overflow: hidden; }
+.sd-bar i { display: block; height: 100%; border-radius: 99px; } .sd-bar i.a { background: var(--sd-a); } .sd-bar i.b { background: var(--sd-b); }
+.sd-gfx { display: grid; grid-template-columns: auto 1fr 1fr; gap: 7px 14px; font-size: 13px; margin-top: 6px; }
+.sd-gfx .k { color: var(--sd-mut); } .sd-gfx .a { color: var(--sd-a); font-weight: 700; } .sd-gfx .b { color: var(--sd-b); font-weight: 700; }
+.sd-gfx .chg { text-decoration: underline 2px var(--sd-tie); text-underline-offset: 3px; }
+.sd-empty { margin-top: 10px; padding: 26px; text-align: center; color: var(--sd-mut); border: 1px dashed var(--sd-line2); border-radius: 14px; font-size: 13px; }
+.sd-wave-h { margin-top: 14px; font-size: 12px; font-weight: 700; color: var(--sd-ink2); } .sd-wave-h span { font-weight: 400; color: var(--sd-mut2); margin-left: 6px; }
+.sd-wave { display: block; margin-top: 6px; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; }
+.sd-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--sd-mut2); margin-top: 14px; letter-spacing: .06em; }
+.sd-wave line { stroke: var(--sd-track); } .sd-wave text { fill: var(--sd-mut2); }
+/* backgrounds */
+.sd-card { --sd-ink: #f2f2ee; --sd-ink2: #c9c9c3; --sd-mut: #9a9a94; --sd-mut2: #6f6f6a; --sd-line: rgba(255,255,255,.08); --sd-line2: rgba(255,255,255,.22);
+  --sd-panel: rgba(255,255,255,.045); --sd-track: rgba(255,255,255,.07); --sd-tie: #ffd23f;
+  --sd-bg: radial-gradient(520px 260px at 0% 0%, rgba(255,255,255,.06), transparent 60%), linear-gradient(180deg, #17181b, #0e0f11); }
+.sd-card.bg-black { --sd-bg: #000; --sd-panel: rgba(255,255,255,.06); --sd-track: rgba(255,255,255,.09); }
+.sd-card.bg-white { --sd-bg: #f6f6f2; --sd-ink: #16171a; --sd-ink2: #3a3b3f; --sd-mut: #6b6c70; --sd-mut2: #8d8e92; --sd-line: rgba(0,0,0,.08); --sd-line2: rgba(0,0,0,.2);
+  --sd-panel: rgba(0,0,0,.045); --sd-track: rgba(0,0,0,.08); --sd-tie: #c99700; }
+.sd-card.bg-midnight { --sd-bg: radial-gradient(600px 300px at 85% -10%, rgba(61,156,255,.30), transparent 60%), linear-gradient(170deg, #0d1630, #05070f);
+  --sd-panel: rgba(130,170,255,.07); --sd-track: rgba(255,255,255,.08); --sd-line: rgba(140,170,255,.16); }
+.sd-card.bg-emerald { --sd-bg: radial-gradient(600px 300px at 12% -10%, rgba(34,201,176,.28), transparent 60%), radial-gradient(520px 300px at 100% 110%, rgba(126,211,33,.14), transparent 60%), linear-gradient(170deg, #08261c, #030c09);
+  --sd-panel: rgba(140,255,210,.055); --sd-track: rgba(255,255,255,.08); --sd-line: rgba(140,255,210,.14); }
+.sd-card.bg-ember { --sd-bg: radial-gradient(600px 320px at 90% -10%, rgba(255,140,40,.30), transparent 60%), radial-gradient(520px 300px at 0% 110%, rgba(255,77,77,.18), transparent 60%), linear-gradient(170deg, #2a1208, #0d0604);
+  --sd-panel: rgba(255,200,160,.06); --sd-track: rgba(255,255,255,.08); --sd-line: rgba(255,170,120,.15); }
+.sd-card.bg-dusk { --sd-bg: radial-gradient(600px 320px at 10% -10%, rgba(255,95,162,.30), transparent 60%), radial-gradient(520px 320px at 100% 105%, rgba(160,107,255,.26), transparent 60%), linear-gradient(170deg, #1d0f2b, #0b0610);
+  --sd-panel: rgba(255,255,255,.055); --sd-track: rgba(255,255,255,.08); --sd-line: rgba(255,170,220,.14); }
+`;
 
   // ---------------- compare two sessions side by side
   async function compareView(ids) {
@@ -1049,10 +1099,10 @@
       ['0.1% low', (s) => s.summary?.low01 ?? null, '', 'high', 0, true],
       ['Frame time', (s) => av(s, 'ft'), ' ms', 'low', 1, false],
       ['Temperatures', null],
-      ['CPU max', (s) => mx(s, 'ct'), '°C', 'low', 0, false],
       ['CPU average', (s) => av(s, 'ct'), '°C', 'low', 0, false],
-      ['GPU max', (s) => mx(s, 'gt'), '°C', 'low', 0, false],
+      ['CPU max', (s) => mx(s, 'ct'), '°C', 'low', 0, false],
       ['GPU average', (s) => av(s, 'gt'), '°C', 'low', 0, false],
+      ['GPU max', (s) => mx(s, 'gt'), '°C', 'low', 0, false],
       ['GPU hot spot max', (s) => mx(s, 'gh'), '°C', 'low', 0, false],
       ['Power', null],
       ['Whole PC ≈ average', power, ' W', 'low', 0, true],
@@ -1103,13 +1153,262 @@
       const val = pct ? `${p > 0 ? '+' : ''}${p}` : `${x > 0 ? '+' : ''}${Math.round(x)}`;
       return tile(label, val, pct ? '%' : unit, `A ${Math.round(a)}${unit} → B ${Math.round(b)}${unit}`, Math.round(x) ? `<span class="status-chip ${good ? 'good' : 'critical'}">${good ? 'better' : 'worse'}</span>` : '');
     };
+    if (state.compareCard) return drawCard();
+
+    // ---- the comparison card: two sessions as bars, like a GPU showdown video. You choose what is on it
+    // (click an item to add it, click a block on the card to take it off), then save it as a PDF or a picture.
+    function drawCard() {
+      // [id, label, value(session), unit, which is better ('high' | 'low' | null), decimals]
+      const CARD = [
+        ['fps', 'Average FPS', fps, ' FPS', 'high', 0],
+        ['low1', '1% low', (s) => s.summary?.low1 ?? null, ' FPS', 'high', 0],
+        ['low01', '0.1% low', (s) => s.summary?.low01 ?? null, ' FPS', 'high', 0],
+        ['ft', 'Frame time', (s) => av(s, 'ft'), ' ms', 'low', 1],
+        ['ctAvg', 'CPU temperature (average)', (s) => av(s, 'ct'), '°C', 'low', 0],
+        ['ctMax', 'CPU temperature (max)', (s) => mx(s, 'ct'), '°C', 'low', 0],
+        ['gtAvg', 'GPU temperature (average)', (s) => av(s, 'gt'), '°C', 'low', 0],
+        ['gtMax', 'GPU temperature (max)', (s) => mx(s, 'gt'), '°C', 'low', 0],
+        ['gh', 'GPU hot spot (max)', (s) => mx(s, 'gh'), '°C', 'low', 0],
+        ['pw', 'Power, whole PC ≈', power, ' W', 'low', 0],
+        ['cpw', 'CPU power', (s) => av(s, 'cp'), ' W', 'low', 0],
+        ['gpw', 'GPU power', (s) => av(s, 'gp'), ' W', 'low', 0],
+        ['fpw', 'FPS per watt', (s) => (fps(s) && power(s) ? fps(s) / power(s) : null), '', 'high', 2],
+        ['cl', 'CPU usage', (s) => av(s, 'cl'), '%', null, 0],
+        ['gl', 'GPU usage', (s) => av(s, 'gl'), '%', null, 0],
+        ['vr', 'VRAM (max)', (s) => { const v = mx(s, 'vr'); return v ? v / 1024 : null; }, ' GB', 'low', 1],
+        ['lat', 'Render latency', (s) => av(s, 'lat'), ' ms', 'low', 1],
+        ['pcl', 'PC latency (Reflex)', (s) => av(s, 'pcl'), ' ms', 'low', 1],
+        ['bn', 'Bottleneck', null],
+        ['gfx', 'Graphics settings', null],
+      ];
+      const byKey = Object.fromEntries(CARD.map((c) => [c[0], c]));
+      const has = ([id, , get]) => (id === 'gfx' ? KEYS.some(([, g]) => g(tA) || g(tB)) : id === 'bn' ? true : get(A) != null || get(B) != null);
+      const DEF = ['fps', 'low1', 'gtAvg', 'ctAvg', 'pw'];
+      let sel = (state.settings.cardItems || DEF).filter((id) => byKey[id] && has(byKey[id]));
+      // the words on the card: yours to change (kept while you stay on this comparison)
+      const key = [A.id, B.id].join('|');
+      if (state.cardText?.key !== key) {
+        const short = (s) => (s.name || 'Session').split(' · ')[0];
+        const same = short(A) === short(B);
+        const nA = same ? A.name || 'A' : short(A), nB = same ? B.name || 'B' : short(B);
+        state.cardText = { key, a: nA, b: nB, sub: 'Whole-session averages', kicker: '' };
+      }
+      const T = state.cardText;
+      // 10 colours; the 1st and the 2nd can't have the same one (kept for the next cards)
+      const CARD_COLORS = [['red', 'Red', '#ff4d4d'], ['orange', 'Orange', '#ff9a1f'], ['yellow', 'Yellow', '#ffd23f'], ['green', 'Green', '#7ed321'], ['teal', 'Teal', '#22c9b0'],
+        ['blue', 'Blue', '#3d9cff'], ['purple', 'Purple', '#a06bff'], ['pink', 'Pink', '#ff5fa2'], ['white', 'White', '#f0f0ea'], ['grey', 'Grey', '#9aa0a6'], ['black', 'Black', '#111214']];
+      const col = { a: 'red', b: 'green', ...(state.settings.cardColors || {}) };
+      if (col.a === col.b) col.b = CARD_COLORS.find(([id]) => id !== col.a)[0];
+      const hex = (id) => CARD_COLORS.find((c) => c[0] === id)?.[2] || '#ffffff';
+      // the card's background: 5 to pick from (shown as colours)
+      const CARD_BGS = [['classic', 'Classic', 'linear-gradient(160deg, #2a2b30, #0e0f11)'], ['black', 'Black', '#000'], ['white', 'White', '#f6f6f2'],
+        ['midnight', 'Midnight blue', 'radial-gradient(circle at 75% 15%, #3d9cff, #0d1630 60%)'], ['dusk', 'Dusk', 'linear-gradient(140deg, #ff5fa2, #a06bff 50%, #1d0f2b)'],
+        ['emerald', 'Emerald', 'radial-gradient(circle at 25% 15%, #22c9b0, #08261c 60%)'], ['ember', 'Ember', 'linear-gradient(140deg, #ff9a1f, #ff4d4d 45%, #2a1208)']];
+      const bg = CARD_BGS.some((b) => b[0] === state.settings.cardBg) ? state.settings.cardBg : 'classic';
+      // name colours that wouldn't show on this background are hidden (too little contrast with its main colour)
+      const BG_BASE = { classic: '#16171a', black: '#000000', white: '#f6f6f2', midnight: '#0f1a36', dusk: '#2a1236', emerald: '#0a2a1e', ember: '#2a1208' };
+      const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const fits = (id) => { const x = lum(hex(id)), y = lum(BG_BASE[bg] || '#16171a'); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) >= 2.2; };
+      const shown = CARD_COLORS.filter(([id]) => fits(id));
+      // (only on this card: your saved choice comes back on a background where it shows)
+      if (!fits(col.a)) col.a = shown.find(([id]) => id !== col.b)[0];
+      if (!fits(col.b) || col.b === col.a) col.b = shown.find(([id]) => id !== col.a)[0];
+      const bgPick = () => `<div class="sd-cols sd-bgs">${CARD_BGS.map(([id, name, c]) => `<button class="accent-sw ${bg === id ? 'on' : ''}" data-bg="${id}" title="${name}" style="--c:${c};--t:${id === 'white' ? '#141416' : '#fff'}">${bg === id ? '✓' : ''}</button>`).join('')}</div>`;
+      const swatches = (w) => `<div class="sd-cols" data-side="${w}">${shown.map(([id, name, c]) => {
+        const taken = col[w === 'a' ? 'b' : 'a'] === id;
+        return `<button class="accent-sw ${col[w] === id ? 'on' : ''}" data-col="${id}" title="${taken ? `${name} — used by the ${w === 'a' ? '2nd' : '1st'}` : name}" ${taken ? 'disabled' : ''} style="--c:${c};--t:${id === 'black' ? '#fff' : '#141416'}">${col[w] === id ? '✓' : ''}</button>`;
+      }).join('')}</div>`;
+      const dt = (s) => new Date(s.startedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const setLine = (t) => [t.quality?.join(' / '), t.upscaling, t.rt ? `RT ${t.rt.toLowerCase()}` : '', t.fg && t.fg !== 'Off' ? `Frame gen ${t.fg.toLowerCase()}` : '', t.res].filter(Boolean).join(' · ');
+      const leg = (s, w, name, t) => `<div class="sd-leg ${w}"><b>${esc(name)}</b><span>${dt(s)} · ${fmtDur(s.summary?.duration || 0)}</span>${setLine(t) ? `<span>${esc(setLine(t))}</span>` : ''}</div>`;
+      // "FPS over the session": 5-second averages of both, from their start (like Compare → Over time)
+      const wave = () => {
+        const bins = (s) => {
+          const m = new Map();
+          for (const r of s.samples || []) { if (!(r.fps > 0)) continue; const i = Math.floor(r.t / 5); if (!m.has(i)) m.set(i, []); m.get(i).push(r.fps); }
+          return [...m.entries()].sort((x, y) => x[0] - y[0]).map(([i, v]) => ({ x: i * 5 + 2.5, y: v.reduce((p, c) => p + c, 0) / v.length }));
+        };
+        const dA = bins(A), dB = bins(B);
+        if (dA.length < 2 && dB.length < 2) return '';
+        const all = [...dA, ...dB].map((p) => p.y);
+        const W = 556, H = 140;
+        const xMax = Math.max(dA.at(-1)?.x || 0, dB.at(-1)?.x || 0) || 1;
+        const span = Math.max(...all) - Math.min(...all);
+        const step = [5, 10, 20, 25, 50, 100, 200].find((x) => span / x <= 4) || 500;
+        const lo = Math.floor((Math.min(...all) - step * 0.3) / step) * step, hi = Math.ceil((Math.max(...all) + step * 0.3) / step) * step;
+        const Y = (v) => H - ((v - lo) / (hi - lo || 1)) * H, X = (t) => (t / xMax) * (W - 30); // (room on the right for the FPS numbers)
+        const line = (d, w) => (d.length > 1 ? `<polyline fill="none" stroke="var(--sd-${w})" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${d.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ')}"/>` : '');
+        const grid = [];
+        for (let g = lo + step; g < hi; g += step) grid.push(`<line x1="0" x2="${W}" y1="${Y(g)}" y2="${Y(g)}" /><text x="${W - 2}" y="${Y(g) - 4}" font-size="10" text-anchor="end">${g}</text>`);
+        const mm = (t) => fmtDur(Math.round(t));
+        return `<div class="sd-wave-h">FPS over the session <span>5-second averages</span></div>
+          <svg class="sd-wave" viewBox="0 0 ${W} ${H + 18}" width="100%">${grid.join('')}${line(dA, 'a')}${line(dB, 'b')}
+          <text x="0" y="${H + 14}" font-size="10">0:00</text><text x="${(W - 30) / 2}" y="${H + 14}" font-size="10" text-anchor="middle">${mm(xMax / 2)}</text><text x="${W - 30}" y="${H + 14}" font-size="10" text-anchor="end">${mm(xMax)}</text></svg>`;
+      };
+      const block = (c) => {
+        const [id, label, get, unit, better, d] = c;
+        const top = (badge) => `<div class="sd-top"><b>${label}</b>${badge || ''}</div>`;
+        if (id === 'bn') return `<div class="sd-blk" draggable="true" data-cid="bn">${top()}<div class="sd-row"><span class="sd-n a">${esc(T.a)}</span><span class="sd-v">${bnText(A)}</span></div><div class="sd-row"><span class="sd-n b">${esc(T.b)}</span><span class="sd-v">${bnText(B)}</span></div></div>`;
+        if (id === 'gfx') {
+          const rows = KEYS.map(([l, g]) => { const a = g(tA) || '--', b = g(tB) || '--'; return a === '--' && b === '--' ? '' : `<span class="k">${l}</span><span class="a ${a !== b ? 'chg' : ''}">${esc(a)}</span><span class="b ${a !== b ? 'chg' : ''}">${esc(b)}</span>`; }).join('');
+          return `<div class="sd-blk" draggable="true" data-cid="gfx">${top()}<div class="sd-gfx"><span></span><span class="a">${esc(T.a)}</span><span class="b">${esc(T.b)}</span>${rows}</div></div>`;
+        }
+        const a = get(A), b = get(B);
+        const u = unit.trim() === '°C' ? '°C' : unit;
+        // the badge: TIE when they are within 2% (1° for temperatures), else how much better the winner is
+        let badge = '';
+        if (state.settings.cardBadges !== false && a != null && b != null && a > 0 && b > 0) {
+          const deg = u === '°C', hiW = b > a ? 'b' : 'a';
+          const tie = deg ? Math.abs(b - a) < 1 : Math.abs(b - a) / Math.min(a, b) < 0.02;
+          if (tie) badge = '<span class="sd-badge tie">TIE</span>';
+          else {
+            const win = better === 'high' ? hiW : better === 'low' ? (hiW === 'a' ? 'b' : 'a') : null;
+            const txt = deg ? `${Math.round(Math.abs(b - a))}° cooler`
+              : better === 'low' ? `${Math.round((1 - Math.min(a, b) / Math.max(a, b)) * 100)}% lower`
+              : `+${Math.round((Math.max(a, b) / Math.min(a, b) - 1) * 100)}%`;
+            const who = win || hiW;
+            badge = `<span class="sd-badge ${win || 'n'}">${txt} ${esc(who === 'a' ? T.a : T.b)}</span>`;
+          }
+        }
+        const top2 = Math.max(a || 0, b || 0) || 1;
+        const bar = (w, name, v) => `<div class="sd-row"><span class="sd-n ${w}">${esc(name)}</span><span class="sd-v">${fmt(v, d)}${v == null ? '' : `<small>${u}</small>`}</span></div>
+          <div class="sd-bar"><i class="${w}" style="width:${v == null ? 0 : Math.max(2, (v / top2) * 100)}%"></i></div>`;
+        return `<div class="sd-blk" draggable="true" data-cid="${id}">${top(badge)}${bar('a', T.a, a)}${bar('b', T.b, b)}${id === 'fps' && state.settings.cardWave ? wave() : ''}</div>`;
+      };
+      const cardHtml = () => `<div class="sd-card bg-${bg}" id="sdCard" style="--sd-a:${hex(col.a)};--sd-b:${hex(col.b)}">
+          ${T.kicker ? `<div class="sd-kicker">${esc(T.kicker)}</div>` : ''}<div class="sd-title"><span class="a">${esc(T.a)}</span> <span class="vs">vs</span> <span class="b">${esc(T.b)}</span></div>${T.sub ? `<div class="sd-sub">${esc(T.sub)}</div>` : ''}
+          <div class="sd-legend">${leg(A, 'a', T.a, tA)}${leg(B, 'b', T.b, tB)}</div>
+          ${sel.map((id) => block(byKey[id])).join('') || '<div class="sd-empty">Nothing on the card yet — click an item on the right to add it.</div>'}
+          <div class="sd-foot"><span>SysPulse</span><span>${A.cpu || A.specs?.cpu || ''}</span></div></div>`;
+      if (!$('#sdCss')) document.head.insertAdjacentHTML('beforeend', `<style id="sdCss">${SD_CSS}</style>`);
+      const field = (k, l) => `<label class="sd-field"><span>${l}</span><input data-t="${k}" value="${esc(T[k] || '')}" maxlength="60"></label>`;
+      $('#page').innerHTML = `
+        <button class="back" id="back">‹ Back to Compare</button>
+        <div class="page-head"><div><h1>Comparison card</h1><p>Click a block on the card to take it off, drag it onto another to swap them. Click an item on the right to add it.</p></div><div class="grow"></div>
+          <div class="head-btns"><button class="btn" id="swap" title="Swap A and B">⇄ Swap</button><button class="btn primary" id="copyPng" title="Copies the card as a picture — then press Ctrl+V in Discord, Messenger, a chat or an email">Copy picture</button><button class="btn" id="savePng">Save picture</button><button class="btn" id="savePdf">Save PDF</button></div></div>
+        <div class="sd-layout">
+          <div class="sd-wrap" id="sdWrap">${cardHtml()}</div>
+          <div class="card sd-side">
+            <h2>Text on the card</h2>
+            ${field('a', '1st name')}${swatches('a')}
+            <div class="sd-vs">vs</div>
+            ${field('b', '2nd name')}${swatches('b')}
+            ${field('kicker', 'Small label on top (empty = none)')}${field('sub', 'Under the title')}
+            <div class="sd-field"><span>Background</span></div>${bgPick()}
+            <div class="fd sd-bg-note">Name colours that wouldn't show on this background are hidden.</div>
+            <div class="sd-toggle"><div><b>Show the difference</b><span>The +6%, TIE, 3° cooler… next to each title</span></div><label class="switch"><input type="checkbox" id="sdBadges" ${state.settings.cardBadges !== false ? 'checked' : ''}><span></span></label></div>
+            <div class="sd-toggle"><div><b>Show FPS over time</b><span>The FPS of both sessions as lines under Average FPS</span></div><label class="switch"><input type="checkbox" id="sdWave" ${state.settings.cardWave ? 'checked' : ''}><span></span></label></div>
+            <div class="ov-palette-h">Add to the card</div>
+            <div class="sd-pal" id="sdPal"></div>
+          </div>
+        </div>`;
+      const drawPal = () => {
+        const left = CARD.filter((c) => !sel.includes(c[0]) && has(c));
+        $('#sdPal').innerHTML = left.map(([id, l]) => `<button class="ov-chip" data-add="${id}">${l}</button>`).join('') || '<span class="fd">Everything is on the card.</span>';
+      };
+      const redraw = () => { $('#sdWrap').innerHTML = cardHtml(); drawPal(); };
+      const keep = () => cp.setSettings({ cardItems: sel }).then((x) => (state.settings = x));
+      drawPal();
+      $('#back').onclick = () => { state.compareCard = false; render(); };
+      $('#swap').onclick = () => {
+        state.compareSwap = !state.compareSwap;
+        state.cardText = { ...T, key: [B.id, A.id].join('|'), a: T.b, b: T.a };
+        cp.setSettings({ cardColors: { a: col.b, b: col.a } }).then((x) => { state.settings = x; render(); });
+      };
+      $('#sdPal').onclick = (e) => { const b = e.target.closest('[data-add]'); if (!b) return; sel.push(b.dataset.add); keep(); redraw(); };
+      let dragCid = null;
+      const wrap = $('#sdWrap');
+      wrap.ondragstart = (e) => { const b = e.target.closest('[data-cid]'); if (!b) return; dragCid = b.dataset.cid; e.dataTransfer.setData('text/plain', dragCid); e.dataTransfer.effectAllowed = 'move'; };
+      wrap.ondragover = (e) => {
+        if (!dragCid) return;
+        const t = e.target.closest('[data-cid]');
+        $$('#sdWrap .over').forEach((x) => x !== t && x.classList.remove('over'));
+        if (t) { e.preventDefault(); if (t.dataset.cid !== dragCid) t.classList.add('over'); }
+      };
+      wrap.ondragend = () => { dragCid = null; $$('#sdWrap .over').forEach((x) => x.classList.remove('over')); };
+      wrap.ondrop = (e) => {
+        const t = e.target.closest('[data-cid]');
+        e.preventDefault();
+        if (dragCid && t && t.dataset.cid !== dragCid) {
+          const i = sel.indexOf(dragCid), j = sel.indexOf(t.dataset.cid);
+          [sel[i], sel[j]] = [sel[j], sel[i]];
+          keep();
+          redraw();
+        }
+        dragCid = null;
+      };
+      $('#sdWrap').onclick = (e) => {
+        const b = e.target.closest('[data-cid]');
+        if (!b) return;
+        const id = b.dataset.cid, at = sel.indexOf(id);
+        sel = sel.filter((x) => x !== id);
+        keep();
+        redraw();
+        // a click by mistake: Undo puts it back in the same place for a few seconds
+        toast(`<b>${esc(byKey[id]?.[1] || id)}</b> taken off <button class="btn ov-undo" id="sdUndo">Undo</button>`, 6000);
+        $('#sdUndo').onclick = () => {
+          $('#toast').hidden = true;
+          if ($('#sdWrap') !== wrap || sel.includes(id)) return;
+          sel.splice(Math.min(at, sel.length), 0, id);
+          keep();
+          redraw();
+        };
+      };
+      $('.sd-side').onclick = (e) => {
+        const g = e.target.closest('[data-bg]');
+        if (g) return cp.setSettings({ cardBg: g.dataset.bg }).then((x) => { state.settings = x; render(); });
+        const b = e.target.closest('.sd-cols [data-col]');
+        if (!b || b.disabled) return;
+        col[b.parentElement.dataset.side] = b.dataset.col;
+        cp.setSettings({ cardColors: { a: col.a, b: col.b } }).then((x) => (state.settings = x));
+        $$('.sd-cols[data-side]').forEach((el) => (el.outerHTML = swatches(el.dataset.side)));
+        $('#sdWrap').innerHTML = cardHtml();
+      };
+      $('#sdWave').onchange = (e) => {
+        // (the lines live under Average FPS: put it on the card if it isn't)
+        if (e.target.checked && !sel.includes('fps')) { sel.unshift('fps'); keep(); drawPal(); }
+        cp.setSettings({ cardWave: e.target.checked }).then((x) => { state.settings = x; $('#sdWrap').innerHTML = cardHtml(); });
+      };
+      $('#sdBadges').onchange = (e) => cp.setSettings({ cardBadges: e.target.checked }).then((x) => { state.settings = x; $('#sdWrap').innerHTML = cardHtml(); });
+      $('.sd-side').oninput = (e) => { const k = e.target.dataset.t; if (!k) return; T[k] = e.target.value; $('#sdWrap').innerHTML = cardHtml(); };
+      const cardFile = () => {
+        const el = $('#sdCard');
+        const w = el.offsetWidth, h = el.offsetHeight;
+        return { w, h, html: `<!doctype html><html><head><meta charset="utf-8"><style>${SD_CSS}
+          html, body { margin: 0; background: #0e0f11; overflow: hidden; } .sd-card { border-radius: 0; border: 0; } @page { size: ${w}px ${h}px; margin: 0; }</style></head><body>${el.outerHTML}</body></html>` };
+      };
+      const save = async (type) => {
+        const p = await cp.exportCard({ ...cardFile(), type, name: `${T.a} vs ${T.b}` });
+        if (!p) return;
+        toast(`Saved: ${esc(p)} <button class="btn ov-undo" id="showSaved">Show in folder</button>`, 8000);
+        $('#showSaved').onclick = () => cp.showFile(p);
+      };
+      $('#savePdf').onclick = () => save('pdf');
+      $('#savePng').onclick = () => save('png');
+      $('#copyPng').onclick = async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        b.textContent = 'Copying…';
+        try {
+          await cp.copyCard(cardFile());
+          toast('<b>Copied</b> — press Ctrl+V in Discord, Messenger or any chat to paste the card.', 6000);
+        } catch {
+          toast("Couldn't copy the card — try Save picture instead.", 6000);
+        } finally {
+          b.disabled = false;
+          b.textContent = 'Copy picture';
+        }
+      };
+      onTick = null;
+    }
+
     const CH = [['fps', 'FPS', '', 0], ['gt', 'GPU temp', '°', 30], ['ct', 'CPU temp', '°', 30], ['sp', 'Power ≈', ' W', 0], ['gl', 'GPU usage', '%', 0], ['gb', 'GPU busy', '%', 0]];
     if (!CH.find((c) => c[0] === state.compareChart)) state.compareChart = 'fps';
 
     $('#page').innerHTML = `
       <button class="back" id="back">‹ All sessions</button>
       <div class="page-head"><div><h1>Compare</h1><p>B compared with A — green is better, red is worse.</p></div><div class="grow"></div>
-        <button class="btn" id="swap" title="Swap A and B">⇄ Swap</button><button class="btn" id="again">Pick other sessions</button></div>
+        <button class="btn" id="swap" title="Swap A and B">⇄ Swap</button><button class="btn" id="again">Pick other sessions</button><button class="btn primary" id="mkCard" title="A card with bars, like the ones in GPU comparison videos — choose what's on it, then save it as a PDF or a picture">Make a comparison card</button></div>
       <div class="cmp-heads">${head(A, 'A')}${head(B, 'B')}</div>
       <div class="tiles">
         ${big('Average FPS', fa, fb, ' FPS', 'high', true)}
@@ -1127,9 +1426,10 @@
             ${legend([{ label: 'A', color: S[0] }, { label: 'B', color: S[1] }])}<div class="chart tall"><canvas id="cmpC"></canvas></div></div>
         </div>
       </div>`;
-    $('#back').onclick = () => { state.compare = null; render(); };
-    $('#again').onclick = () => { state.compare = null; state.pick = []; render(); };
+    $('#back').onclick = () => { state.compare = null; state.compareCard = false; render(); };
+    $('#again').onclick = () => { state.compare = null; state.compareCard = false; state.pick = []; render(); };
     $('#swap').onclick = () => { state.compareSwap = !state.compareSwap; render(); };
+    $('#mkCard').onclick = () => { state.compareCard = true; render(); };
     $('#cmpSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) { state.compareChart = b.dataset.v; render(); } };
     destroyCharts();
     const [k, , unit, sugMin] = CH.find((c) => c[0] === state.compareChart);
@@ -1238,8 +1538,8 @@
         // × hides a box, drag a box onto another to swap them (the same for every session)
         ['s-fps', tile('Average FPS', m.avgFps ?? '--', '', m.fps ? `min ${m.fps.min} · max ${m.fps.max}` : '')],
         ['s-low', tile('1% low', m.low1 ?? '--', '', `0.1% low ${m.low01 ?? '--'}`)],
-        ['s-cpu', tile('CPU temp', m.cpuTemp ? Math.round(m.cpuTemp.max) : '--', '°C', m.cpuTemp ? `max · avg ${Math.round(m.cpuTemp.avg)}°` : 'Not available', m.cpuTemp ? tempChip(m.cpuTemp.max, 'cpu') : '')],
-        ['s-gpu', tile('GPU temp', m.gpuTemp ? Math.round(m.gpuTemp.max) : '--', '°C', m.gpuTemp ? `max · avg ${Math.round(m.gpuTemp.avg)}°` : '', m.gpuTemp ? tempChip(m.gpuTemp.max, 'gpu') : '')],
+        ['s-cpu', tile('CPU temp', m.cpuTemp ? Math.round(m.cpuTemp.avg) : '--', '°C', m.cpuTemp ? `avg · max ${Math.round(m.cpuTemp.max)}°` : 'Not available', m.cpuTemp ? tempChip(m.cpuTemp.avg, 'cpu') : '')],
+        ['s-gpu', tile('GPU temp', m.gpuTemp ? Math.round(m.gpuTemp.avg) : '--', '°C', m.gpuTemp ? `avg · max ${Math.round(m.gpuTemp.max)}°` : '', m.gpuTemp ? tempChip(m.gpuTemp.avg, 'gpu') : '')],
         ['s-use', tile('Usage', m.cpuLoad ? Math.round(m.cpuLoad.avg) : '--', '%', `CPU avg · GPU ${m.gpuLoad ? Math.round(m.gpuLoad.avg) + '%' : '--'}`)],
         ['s-pow', (() => {
           // worked out from the saved seconds, so it also works for old sessions (which only have CPU + GPU)
@@ -1250,8 +1550,8 @@
             : tp ? tile('Power', Math.round(tp.avg), 'W', `CPU + GPU avg · max ${Math.round(tp.max)} W`)
             : tile('Power', '--', 'W', 'Not recorded');
         })()],
-        ['s-vram', tile('VRAM', vramMax != null ? vramMax.toFixed(1) : '--', 'GB', vramMax != null ? `max · avg ${vramAvg.toFixed(1)}${vramTotalGB ? ` of ${Math.round(vramTotalGB)} GB` : ' GB'}` : 'Not recorded',
-          vramMax != null && vramTotalGB && vramMax / vramTotalGB > 0.9 ? '<span class="status-chip warning" title="Almost full — the game may stutter or lower its textures">●</span>' : '')],
+        ['s-vram', tile('VRAM', vramAvg != null ? vramAvg.toFixed(1) : '--', 'GB', vramAvg != null ? `avg · max ${vramMax.toFixed(1)}${vramTotalGB ? ` of ${Math.round(vramTotalGB)} GB` : ' GB'}` : 'Not recorded',
+          vramAvg != null && vramTotalGB && vramAvg / vramTotalGB > 0.9 ? '<span class="status-chip warning" title="Almost full — the game may stutter or lower its textures">●</span>' : '')],
         ['s-bound', boundTile(rows, m.bottleneck?.why)],
         // laptops only: played plugged in or on battery (and how much charge it used)
         ...(() => {
@@ -1576,51 +1876,82 @@
   // ---------------- overlay settings
   pages.overlay = () => {
     const { ITEMS, byId, COLS, ROWS } = window.OverlayItems;
-    const o = state.settings.overlay;
-    let items = o.items.map((x) => ({ ...x }));
+    // each style keeps its own items, corner, size, background and colours: cur() = the settings of the chosen style
+    const cur = () => window.OverlayItems.ovConf(state.settings.overlay);
+    const o = cur();
+    let items = o.items.filter((x) => byId[x.id]).map((x) => ({ ...x })); // (items that no longer exist are left out)
     const corners = [['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']];
+    // Boxes = each item in its own box (the default); Line = all in one thin line; Panel = one narrow panel with an FPS graph;
+    // Cards = each item in a small card with a graph
+    const styles = [['boxes', 'Boxes', 'Each item in its own small box'], ['line', 'Line', 'Everything in one thin line — takes the least space'],
+      ['panel', 'Panel', 'One narrow panel: your graphics card and processor on top, big FPS with a graph, the rest in rows'],
+      ['cards', 'Cards', 'Each item in a small card with a graph of the last minute']];
+    const style = () => state.settings.overlay.style || 'boxes';
+    // "With color": one row per part, 8 colours to pick from
+    const PARTS = [['fps', 'FPS'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['ram', 'RAM']];
+    const partColors = () => ({ ...window.OverlayItems.DEF_COLORS, ...(cur().colors || {}) });
+    const colorRows = () => PARTS.map(([g, l]) => `<div class="ov-color-row"><span class="ov-color-k" style="color:${window.OverlayItems.COLORS.find((c) => c[0] === partColors()[g])[2]}">${l}</span>
+      <div class="accent-pick">${window.OverlayItems.COLORS.map(([id, name, c]) => `<button class="accent-sw ${partColors()[g] === id ? 'on' : ''}" data-part="${g}" data-col="${id}" title="${name}" style="--c:${c};--t:#141416">${partColors()[g] === id ? '✓' : ''}</button>`).join('')}</div></div>`).join('');
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>In-game overlay</h1><p>${PANEL ? `Quick settings — press <span class="kbd">${esc(hk().panel || 'Esc')}</span> or Esc to close` : 'Small boxes on top of your game, like the NVIDIA overlay. Mouse clicks go through them to the game.'}</p></div>
         <div class="grow"></div><label class="switch" title="Show overlay (${esc(hk().overlay)})"><input type="checkbox" id="ovVis" ${o.visible ? 'checked' : ''}><span></span></label><span style="font-weight:600">Show overlay</span>
         ${PANEL ? '<button class="btn panel-close" id="panelClose" title="Close (Esc)">✕</button>' : ''}</div>
-      <div class="banner fs-warn">${lineIc('warn')}<div><b>Doesn't show in Exclusive fullscreen.</b> Set your game to <b>Borderless</b> or <b>Windowed fullscreen</b> in its video settings.${PANEL ? '' : ' <button class="linkish fs-more" id="fsMore">Why, and what else to check ›</button>'}</div></div>
+      ${state.settings.fsWarnHidden ? '' : `<div class="banner fs-warn" id="fsWarn">${lineIc('warn')}<div><b>Doesn't show in Exclusive fullscreen.</b> Set your game to <b>Borderless</b> or <b>Windowed fullscreen</b> in its video settings.${PANEL ? '' : ' <button class="linkish fs-more" id="fsMore">Why, and what else to check ›</button>'}</div><button class="fs-x" id="fsX" title="Got it — don't show this again (the full tip stays at the bottom of this page)">✕</button></div>`}
       <div class="card">
         <div class="ov-steps">
-          <div><div class="ov-step"><b>1</b> Choose the corner</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-          <div><div class="ov-step"><b>2</b> Drag each item into a box</div><div class="fd">Drag it back down to remove it. Drop on a full box to swap.</div></div>
+          <div><div class="ov-step"><b>1</b> Choose the style</div><div class="seg" id="ovStyle">${styles.map(([v, l, t]) => `<button data-v="${v}" title="${t}" class="${style() === v ? 'on' : ''}">${l}</button>`).join('')}</div><div class="fd ov-own">Each style keeps its own items, corner, size and colours.</div></div>
+          <div id="ovScreenStep" class="ov-step-screen" hidden><div class="ov-step"><b>2</b> Choose the screen</div><div class="seg" id="ovDisp"></div><div class="fd ov-own">If it's turned off or unplugged, the overlay moves to the main screen and comes back by itself.</div></div>
+          <div><div class="ov-step"><b id="ovNumCorner">2</b> Choose the corner</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <div class="ov-step-items"><div class="ov-step"><b id="ovNumItems">3</b> <span id="ovStep3">Drag each item into a box</span></div><div class="fd" id="ovHelp">Click an item on the screen to take it off. Drop on a full box to swap.</div></div>
         </div>
         <div class="ov-screen ${o.position}" id="ovScreen">
           <div class="ov-screen-label">YOUR SCREEN</div>
           <div class="ov-grid ov-editor ${o.noBg ? 'nobg' : ''}" id="ovGrid" style="--op:${o.opacity}"></div>
+          <div id="ovStyled" hidden></div>
         </div>
         <div class="ov-palette-h">Not on the overlay — drag onto the screen or click to add</div>
         <div class="ov-palette" id="ovPal"></div>
+        <div class="ov-look">
+        <div class="field"><div><div class="fl">No background</div><div class="fd">Only the numbers, with a dark outline so you can read them</div></div><label class="switch"><input type="checkbox" id="ovNoBg" ${o.noBg ? 'checked' : ''}><span></span></label></div>
+        <div class="field" id="ovOpRow" ${o.noBg ? 'style="opacity:.4;pointer-events:none"' : ''}><div><div class="fl">Black background</div><div class="fd">How dark the background is</div></div><input type="range" id="ovOp" min="0.2" max="1" step="0.05" value="${o.opacity}"></div>
+        <div class="field"><div><div class="fl">Size</div><div class="fd">Smaller or bigger on the screen</div></div><input type="range" id="ovSc" min="0.6" max="1.6" step="0.1" value="${o.scale}"></div>
+        <div class="field"><div><div class="fl">Colours</div><div class="fd">FPS, GPU, CPU and RAM each in their own colour, or all white</div></div><div class="seg" id="ovColor"><button data-v="0" class="${o.color === false ? 'on' : ''}">No color</button><button data-v="1" class="${o.color !== false ? 'on' : ''}">With color</button></div></div>
+        <div class="ov-colors" id="ovColors" ${o.color === false ? 'hidden' : ''}>${colorRows()}</div>
+        </div>
       </div>
       <div class="card">
-        <div class="field" id="ovScreenRow"><div><div class="fl">Screen</div><div class="fd">Which screen the overlay is on. If that screen is turned off or unplugged, it moves to the main screen and comes back by itself.</div></div><div class="seg" id="ovDisp"><button class="on">Main screen</button></div></div>
-        <div class="field"><div><div class="fl">No background</div><div class="fd">Only the numbers, with a dark outline so you can read them</div></div><label class="switch"><input type="checkbox" id="ovNoBg" ${o.noBg ? 'checked' : ''}><span></span></label></div>
-        <div class="field" id="ovOpRow" ${o.noBg ? 'style="opacity:.4;pointer-events:none"' : ''}><div><div class="fl">Black background</div><div class="fd">How dark the boxes are</div></div><input type="range" id="ovOp" min="0.2" max="1" step="0.05" value="${o.opacity}"></div>
-        <div class="field"><div><div class="fl">Size</div></div><input type="range" id="ovSc" min="0.8" max="1.6" step="0.1" value="${o.scale}"></div>
+        <h2>Keyboard shortcuts</h2>
         <div class="field hk-row"><div><div class="fl">Start / stop recording</div><div class="fd">Works inside games too. ${state.settings.recSound !== false ? 'You hear 1 beep when it starts, 2 when it stops (Setup → Recording sound).' : 'No beep: Recording sound is off in Setup.'} <span id="hkSt-record"></span></div></div><button class="btn hk-btn" data-hk="record">${esc(hk().record)}</button></div>
         <div class="field hk-row"><div><div class="fl">Show / hide overlay</div><div class="fd">Click the button, then press the keys you want. <span id="hkSt-overlay"></span></div></div><button class="btn hk-btn" data-hk="overlay">${esc(hk().overlay)}</button></div>
         <div class="field hk-row"><div><div class="fl">Overlay settings in the game</div><div class="fd">Opens these overlay settings in a small window on top of the game. <span id="hkSt-panel"></span></div></div><button class="btn hk-btn" data-hk="panel">${esc(hk().panel || 'Off')}</button></div>
       </div>
       <div class="banner fs-tip" id="fsTip"><div><b>Fullscreen games:</b> the overlay shows on top of games in <b>Borderless</b>, <b>Windowed</b>, and in most modern <b>Fullscreen</b> games (Windows 11 runs them like borderless).
-        It can't show in old-style <b>Exclusive fullscreen</b> — there Windows hides every window, also the NVIDIA one would need to be built into the game. If you don't see it in a game:
+        It can't show in old-style <b>Exclusive fullscreen</b> — there Windows hides every other window. Even NVIDIA's overlay only shows there because it hooks into the game itself. If you don't see it in a game:
         <br>1. In the game's video settings choose <b>Borderless</b> / <b>Windowed fullscreen</b>.
         <br>2. Keep Windows' <b>Optimizations for windowed games</b> on (Settings → System → Display → Graphics).
         <br>3. Don't tick <b>Disable fullscreen optimizations</b> in the game's .exe → Properties → Compatibility.
         <br>The record shortcut and its beep work in every mode, even when the overlay is hidden.</div></div>`;
 
+    if ($('#fsX')) $('#fsX').onclick = () => { $('#fsWarn').remove(); cp.setSettings({ fsWarnHidden: true }).then((x) => (state.settings = x)); };
     if ($('#fsMore')) $('#fsMore').onclick = () => $('#fsTip')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const save = (patch) => cp.setSettings({ overlay: patch }).then((s) => (state.settings = s));
+    // (items, corner, size, background, colours go to the chosen style; the rest — shown, screen, style — is for all)
+    const save = (patch) => {
+      const top = {}, mine = {};
+      for (const k in patch) (window.OverlayItems.PER_STYLE.includes(k) ? mine : top)[k] = patch[k];
+      if (Object.keys(mine).length) top.styles = { [style()]: mine };
+      return cp.setSettings({ overlay: top }).then((s) => (state.settings = s));
+    };
     // Screen picker: "Main screen" + one button per screen (numbered left to right, like Windows)
     const drawDisplays = async () => {
       const ds = (await cp.displays?.()) || [];
       const want = state.settings.overlay.screen || 'main';
       const box = $('#ovDisp');
       if (!box) return;
-      if (ds.length < 2) { $('#ovScreenRow').hidden = true; return; } // one screen: nothing to choose
+      const many = ds.length >= 2; // one screen: nothing to choose, no step for it
+      $('#ovScreenStep').hidden = !many;
+      $('#ovNumCorner').textContent = many ? 3 : 2;
+      $('#ovNumItems').textContent = many ? 4 : 3;
+      if (!many) return;
       box.innerHTML = `<button data-scr="main" class="${want === 'main' ? 'on' : ''}">Main screen</button>` + ds.map((d) =>
         `<button data-scr="${esc(d.id)}" data-label="${esc(d.label || '')}" class="${want === d.id ? 'on' : ''}" title="${esc([d.label, d.res, d.primary ? 'main screen' : ''].filter(Boolean).join(' · '))}">${d.internal ? 'Laptop screen' : `Screen ${d.n}`}${d.label ? ` · ${esc(d.label)}` : ''}</button>`).join('');
       box.onclick = (e) => {
@@ -1636,7 +1967,7 @@
     const chip = (id, s) => {
       const def = byId[id];
       const val = (s && def.get(s, state.settings)) || { v: id === 'rec' ? '0:00' : '--', cls: id === 'rec' ? 'rec' : '' };
-      return `<div class="ov-item ${val.big ? 'big' : ''} ${val.cls || ''}" draggable="true" data-id="${id}" title="${def.name}">
+      return `<div class="ov-item ${val.big ? 'big' : ''} ${val.cls || ''} ${window.OverlayItems.partClass(id)}" draggable="true" data-id="${id}" title="${esc(def.name + (def.tip ? ': ' + def.tip : ''))}&#10;Click to take it off.">
         <span class="ov-k">${def.k}</span><span class="ov-v">${val.v}${val.u ? `<small>${val.u}</small>` : ''}</span><button class="ov-x" data-rm="${id}" title="Remove">×</button></div>`;
     };
     function draw() {
@@ -1652,8 +1983,76 @@
       const now = last();
       // (items this PC can't measure, e.g. the hot spot of RTX 50 cards, aren't offered)
       $('#ovPal').innerHTML = ITEMS.filter((d) => !placed.has(d.id) && (!d.has || !now || d.has(now)))
-        .map((d) => `<button class="ov-chip" draggable="true" data-id="${d.id}">${d.name}</button>`).join('') || '<span class="fd">Everything is on the overlay.</span>';
+        .map((d) => `<button class="ov-chip" draggable="true" data-id="${d.id}" title="${esc(d.tip || '')}">${d.name}</button>`).join('') || '<span class="fd">Everything is on the overlay.</span>';
+      drawPreview();
     }
+    // Line and Panel: in the same place as the boxes, the line / panel itself, as it looks in the game.
+    // Drag an item onto another to swap them, drag it down to remove it, × removes it too.
+    function drawPreview() {
+      const st = style(), boxes = st === 'boxes';
+      $('#ovStep3').textContent = boxes ? 'Drag each item into a box' : 'Add, remove and order the items';
+      $('#ovHelp').textContent = boxes ? 'Click an item on the screen to take it off. Drop on a full box to swap.'
+        : st === 'cards' ? 'Like the boxes: drag each card into a box. Drop on another card to swap them. Click a card to take it off.'
+        : st === 'panel' ? 'Click or drag an item from below to add it. Click it on the screen to take it off. Drag one onto another to swap them — onto another part (e.g. CPU onto GPU) to swap the whole parts.'
+        : 'Click or drag an item from below to add it. Drag one onto another to swap them. Click it on the screen to take it off.';
+      $('#ovScreen').classList.toggle('styled', !boxes);
+      $('#ovGrid').hidden = !boxes;
+      window.OverlayItems.applyColors($('#ovGrid'), cur(), state.settings);
+      window.OverlayItems.applyColors($('#ovStyled'), cur(), state.settings);
+      const el = $('#ovStyled');
+      el.hidden = boxes;
+      const s = last();
+      if (boxes || !s) return;
+      const ov = { ...cur(), items };
+      el.className = 'ov-' + st + (ov.noBg ? ' nobg' : '');
+      el.style.setProperty('--op', ov.opacity);
+      const tmp = document.createElement('div');
+      tmp.innerHTML = (st === 'line' ? window.OverlayItems.renderLine(ov, s, state.settings, true)
+        : st === 'cards' ? window.OverlayItems.renderCards(ov, s, state.settings, state.history.slice(-60), true)
+        : window.OverlayItems.renderPanel(ov, s, state.settings, state.history.slice(-60).map((r) => (r.fps ? r.fps.fps : null)), true))
+        || '<span class="fd">Nothing on the overlay yet — click an item below.</span>';
+      tmp.querySelectorAll('[data-id]').forEach((x) => {
+        x.draggable = true;
+        const d = byId[x.dataset.id];
+        x.title = (d ? d.name + (d.tip ? ': ' + d.tip : '') : '') + '\nClick to take it off, drag it onto another to swap.';
+      });
+      // change only what is different (the numbers, a graph line, a warning colour) — the rest stays,
+      // so a tooltip or the hover under the mouse isn't lost every second
+      morph(el, tmp);
+      fitPreview();
+    }
+    // Line / Panel / Cards bigger than the screen picture (e.g. a long line): shown smaller, so all of it fits
+    function fitPreview() {
+      const sc = $('#ovScreen'), el = $('#ovStyled');
+      if (!sc || !el || el.hidden) return;
+      const pos = cur().position;
+      el.style.transform = '';
+      const k = Math.min(1, (sc.clientWidth - 24) / el.offsetWidth, (sc.clientHeight - 24) / el.offsetHeight);
+      el.style.transformOrigin = `${pos.startsWith('bottom') ? 'bottom' : 'top'} ${pos.endsWith('right') ? 'right' : 'left'}`;
+      el.style.transform = k < 1 ? `scale(${k})` : '';
+    }
+    function morph(a, b) {
+      const an = [...a.childNodes], bn = [...b.childNodes];
+      if (an.length !== bn.length) { a.replaceChildren(...bn); return; }
+      an.forEach((x, i) => {
+        const y = bn[i];
+        if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) return x.replaceWith(y);
+        if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+        for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+        for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+        morph(x, y);
+      });
+    }
+    // For Line / Panel a new item goes to the end of the order: the first free box after the last used one
+    const nextFree = () => {
+      const key = window.OverlayItems.orderKey(cur()); // (the same order as the line / panel, in every corner)
+      const cells = [];
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) cells.push({ c, r });
+      cells.sort((a, b) => key(a) - key(b));
+      const lastUsed = items.reduce((m, x) => Math.max(m, key(x)), -1);
+      return cells.find((p) => key(p) > lastUsed && !at(p.c, p.r)) || cells.find((p) => !at(p.c, p.r)) || null;
+      return null;
+    };
     draw();
 
     // ---- drag & drop
@@ -1668,22 +2067,52 @@
     });
     on(page, 'dragover', (e) => {
       if (!dragId) return;
-      const cell = e.target.closest('.ov-cell');
+      const cell = e.target.closest('.ov-cell') || e.target.closest('#ovStyled [data-id]') || e.target.closest('#ovStyled .cd-slot');
       const pal = e.target.closest('#ovPal');
-      if (cell || pal) e.preventDefault();
-      $$('.ov-cell.over').forEach((x) => x !== cell && x.classList.remove('over'));
+      const styled = e.target.closest('#ovScreen.styled');
+      if (cell || pal || styled) e.preventDefault();
+      $$('#ovScreen .over').forEach((x) => x !== cell && x.classList.remove('over'));
       if (cell) cell.classList.add('over');
     });
     on(page, 'dragend', () => {
       dragId = null;
-      $$('.ov-cell.over').forEach((x) => x.classList.remove('over'));
+      $$('#ovScreen .over').forEach((x) => x.classList.remove('over'));
     });
     on(page, 'drop', (e) => {
       if (!dragId) return;
       e.preventDefault();
       const cell = e.target.closest('.ov-cell');
       const from = items.find((x) => x.id === dragId);
-      if (cell) {
+      const styled = e.target.closest('#ovScreen.styled');
+      if (styled) {
+        // Line / Panel: onto another item = swap the two; a new item goes to the end
+        const slot = e.target.closest('#ovStyled .cd-slot');
+        if (slot) {
+          // Cards: onto an empty box = the card goes there, like the boxes
+          const p = { c: Number(slot.dataset.c), r: Number(slot.dataset.r) };
+          if (from) Object.assign(from, p); else items.push({ id: dragId, ...p });
+          dragId = null;
+          draw();
+          return saveItems();
+        }
+        const tgt = e.target.closest('#ovStyled [data-id]');
+        const other = tgt && items.find((x) => x.id === tgt.dataset.id);
+        const { partOf, partOrder } = window.OverlayItems;
+        const pa = from && partOf(from.id), pb = other && partOf(other.id);
+        if (style() === 'panel' && pa && pb && pa !== pb) {
+          // Panel: onto an item of another part (e.g. CPU temp onto GPU usage) = the two whole parts change places
+          const order = partOrder(cur()), i = order.indexOf(pa), j = order.indexOf(pb);
+          [order[i], order[j]] = [order[j], order[i]];
+          dragId = null;
+          return save({ partOrder: order }).then(draw);
+        }
+        if (from && other && other !== from) [from.c, from.r, other.c, other.r] = [other.c, other.r, from.c, from.r];
+        else if (!from) {
+          const p = nextFree();
+          if (!p) { dragId = null; return toast('The overlay is full — remove something first.'); }
+          items.push({ id: dragId, ...p });
+        }
+      } else if (cell) {
         const c = Number(cell.dataset.c), r = Number(cell.dataset.r);
         const other = at(c, r);
         if (other && other.id !== dragId) {
@@ -1699,22 +2128,40 @@
       saveItems();
     });
     on(page, 'click', (e) => {
-      const rm = e.target.closest('[data-rm]');
+      // a click on an item that is on the overlay (or its ×) takes it off — back to the list below
+      const placed = e.target.closest('#ovGrid .ov-item[data-id], #ovStyled [data-id]');
+      const rm = e.target.closest('[data-rm]') || placed;
       if (rm) {
-        items = items.filter((x) => x.id !== rm.dataset.rm);
+        const id = rm.dataset.rm || rm.dataset.id;
+        const gone = items.find((x) => x.id === id);
+        items = items.filter((x) => x.id !== id);
         draw();
-        return saveItems();
+        saveItems();
+        // a click by mistake: Undo puts it back in the same place for a few seconds
+        if (!gone) return;
+        toast(`<b>${esc(byId[id]?.name || id)}</b> taken off <button class="btn ov-undo" id="ovUndo">Undo</button>`, 6000);
+        $('#ovUndo').onclick = () => {
+          $('#toast').hidden = true;
+          if (items.some((x) => x.id === id)) return;
+          const p = at(gone.c, gone.r) ? (style() === 'boxes' || style() === 'cards' ? null : nextFree()) : gone;
+          if (!p) return toast('That place is taken now — drag it back from the list.');
+          items.push({ id, c: p.c, r: p.r });
+          draw();
+          saveItems();
+        };
+        return;
       }
       const add = e.target.closest('.ov-chip');
       if (add) {
         // put it in the free box closest to the corner
-        const right = state.settings.overlay.position.endsWith('right');
-        const bottom = state.settings.overlay.position.startsWith('bottom');
+        const right = cur().position.endsWith('right');
+        const bottom = cur().position.startsWith('bottom');
         const free = [];
         for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!at(c, r)) free.push({ c, r, d: (right ? COLS - 1 - c : c) + (bottom ? ROWS - 1 - r : r) * 1.1 });
         free.sort((a, b) => a.d - b.d);
-        if (!free.length) return toast('The overlay is full — remove something first.');
-        items.push({ id: add.dataset.id, c: free[0].c, r: free[0].r });
+        const p = style() === 'boxes' || style() === 'cards' ? free[0] : nextFree(); // (cards: in the free box closest to the corner, like the boxes)
+        if (!p) return toast('The overlay is full — remove something first.');
+        items.push({ id: add.dataset.id, c: p.c, r: p.r });
         draw();
         saveItems();
       }
@@ -1777,20 +2224,38 @@
       state.settings = await cp.setSettings({ hotkeys: { ...hk(), [name]: acc } });
       stopCapture(btn, acc);
     });
+    $('#ovStyle').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      // the page is drawn again with that style's own items, corner, size and colours
+      save({ style: b.dataset.v }).then(render);
+    };
+    $('#ovColor').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      $$('#ovColor button').forEach((x) => x.classList.toggle('on', x === b));
+      $('#ovColors').hidden = b.dataset.v === '0';
+      save({ color: b.dataset.v === '1' }).then(draw);
+    };
+    $('#ovColors').onclick = (e) => {
+      const b = e.target.closest('[data-col]');
+      if (!b) return;
+      save({ colors: { ...partColors(), [b.dataset.part]: b.dataset.col } }).then(() => { $('#ovColors').innerHTML = colorRows(); draw(); });
+    };
     $('#ovNoBg').onchange = (e) => {
       $('#ovGrid').classList.toggle('nobg', e.target.checked);
       $('#ovOpRow').style.cssText = e.target.checked ? 'opacity:.4;pointer-events:none' : '';
-      save({ noBg: e.target.checked });
+      save({ noBg: e.target.checked }).then(drawPreview);
     };
     $('#ovOp').oninput = (e) => {
       $('#ovGrid').style.setProperty('--op', e.target.value);
-      save({ opacity: Number(e.target.value) });
+      save({ opacity: Number(e.target.value) }).then(drawPreview);
     };
     $('#ovSc').oninput = (e) => save({ scale: Number(e.target.value) });
     $('#ovPos').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      const old = state.settings.overlay.position, nu = b.dataset.v;
+      const old = cur().position, nu = b.dataset.v;
       // Mirror the layout, so the item that was next to the edge stays next to the edge
       if (old.endsWith('right') !== nu.endsWith('right')) items.forEach((x) => (x.c = COLS - 1 - x.c));
       if (old.startsWith('bottom') !== nu.startsWith('bottom')) items.forEach((x) => (x.r = ROWS - 1 - x.r));
@@ -1799,8 +2264,14 @@
       save({ position: nu, items: items.map((x) => ({ ...x })) }).then(draw);
     };
     // live values in the preview (only while not dragging)
+    // (not while a mouse button is down: redrawing the line / panel would swallow a click on × or the start of a drag)
+    on(window, 'resize', fitPreview);
+    let mouseDown = false;
+    on(page, 'mousedown', () => (mouseDown = true));
+    on(window, 'mouseup', () => (mouseDown = false));
     onTick = () => {
       if (dragId) return;
+      if (!mouseDown) drawPreview();
       const s = last();
       $$('#ovGrid .ov-item').forEach((el) => {
         const val = byId[el.dataset.id].get(s, state.settings);
@@ -2045,10 +2516,13 @@
       .replace(/<\/div>$/, `<div class="chart-note">${BOUND_NOTE}</div></div>`);
     const up = upgrade();
     // laptops: everything works, but some numbers are less exact — say so
+    // "Laptop" chosen by hand while Windows says desktop: say so, with a button back to what Windows says
+    const wrongLaptop = state.settings.pcType === 'laptop' && state.status?.static && !state.status.static.laptop;
     const laptopNote = laptop ? `<div class="banner bn-laptop"><div><b>This is a laptop — a few things to know.</b> What SysPulse <b>measures</b> in your sessions is exact.
       The <b>estimates</b> (resolutions you didn't play, and the parts list) are less exact on laptops: the same laptop graphics card can run at very different power
       (e.g. an RTX 4060 Laptop at 35 W or at 140 W). And on <b>battery</b> or in a <b>silent / quiet mode</b> the laptop gives the processor and the card less power,
-      so a session played like that can show a different bottleneck than one played plugged in, in performance mode.</div></div>` : '';
+      so a session played like that can show a different bottleneck than one played plugged in, in performance mode.
+      ${wrongLaptop ? `<div class="bn-wrong-laptop"><span><b>Windows says this PC is a desktop</b> — "Laptop" was chosen by hand (Fans → This PC is a). On a laptop there is no upgrade advice.</span> <button class="btn" data-pcauto>It's a desktop — fix it</button></div>` : ''}</div></div>` : '';
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>Bottleneck</h1><p>Is your processor or your graphics card holding your games back — and at which resolution?</p></div><div class="grow"></div>${hiddenBar('bottleneck')}
         <div class="seg" title="The resolution the whole page shows: Bottleneck overall, your games and the advice">${RES_CLASSES.map((r) => `<button data-bnres="${r.id}" class="${selRc.id === r.id ? 'on' : ''}">${r.label}</button>`).join('')}</div></div>
@@ -2078,6 +2552,8 @@
     // a resolution row: its advice · a game's "Counted" switch: saved, and the page worked out again
     $('#page').querySelectorAll('[data-bnres]').forEach((b) => (b.onclick = () => { state.bnRes = b.dataset.bnres; render(); }));
     $('#page').querySelectorAll('[data-bnup]').forEach((b) => (b.onclick = () => { state.bnShowUp = !state.bnShowUp; render(); }));
+    // (back to "found automatically": what Windows says)
+    $('#page').querySelectorAll('[data-pcauto]').forEach((b) => (b.onclick = () => cp.setSettings({ pcType: null }).then((s) => { state.settings = s; render(); })));
     $('#page').querySelectorAll('[data-bngn]').forEach((b) => (b.onclick = () => cp.setSettings({ bnGamesN: Number(b.dataset.bngn) }).then((s) => { state.settings = s; render(); })));
     onTick = () => { drawTiles(); upLive && upLive(); };
   };
@@ -3008,7 +3484,7 @@
   document.addEventListener('click', async (e) => {
     const nav = e.target.closest('#nav button[data-page]');
     if (nav) {
-      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.pick = null; }
+      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.compareCard = false; state.pick = null; }
       state.page = nav.dataset.page;
       return render();
     }

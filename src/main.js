@@ -2,6 +2,29 @@
 // Starts the sensors, the FPS counter, the splash screen, the main window and the in-game overlay.
 const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, dialog } = require('electron');
 const path = require('path');
+
+// CAPTURE-TALL-START
+// A picture of the whole page of a hidden window, also when it is taller than the window: scroll, photograph,
+// keep the new rows, join them (W x H = the full size in picture pixels, VH = the window's height, k = its zoom)
+async function captureTall(win, W, H, VH, k) {
+  const parts = [];
+  let y = 0, width = 0;
+  while (y < H) {
+    const top = Math.min(y, H - VH);
+    await win.webContents.executeJavaScript(`window.scrollTo(0, ${top / k}); 0`);
+    await new Promise((res) => setTimeout(res, 150));
+    const img = await win.webContents.capturePage({ x: 0, y: 0, width: W, height: VH });
+    const sz = img.getSize(), f = sz.height / VH; // (picture pixels per window pixel)
+    width = sz.width;
+    const from = Math.round((y - top) * f), rows = Math.round(Math.min(VH - (y - top), H - y) * f);
+    const bmp = img.toBitmap();
+    parts.push(bmp.subarray(from * sz.width * 4, (from + rows) * sz.width * 4));
+    y += Math.min(VH - (y - top), H - y);
+  }
+  const buf = Buffer.concat(parts);
+  return nativeImage.createFromBitmap(buf, { width, height: buf.length / (width * 4) });
+}
+// CAPTURE-TALL-END
 const { spawn } = require('child_process');
 const { Sensors } = require('./sensors');
 const { Fps } = require('./fps');
@@ -208,9 +231,9 @@ function createTray() {
   updateTray();
 }
 
-// The overlay window has a fixed, generous size (big enough for 4x4 boxes at the biggest Size).
-// It is transparent and lets clicks through, so its empty part is invisible; the boxes sit in its corner.
-const OVERLAY_W = 1000, OVERLAY_H = 300;
+// The overlay window has a fixed, generous size (big enough for 4x4 boxes, a long Line or a tall Panel at the biggest Size;
+// never bigger than the screen). It is transparent and lets clicks through, so its empty part is invisible; the boxes sit in its corner.
+const OVERLAY_W = 1400, OVERLAY_H = 900;
 function placeOverlay() {
   if (!overlay || overlay.isDestroyed()) return;
   const b = overlayBounds(OVERLAY_W, OVERLAY_H);
@@ -251,7 +274,9 @@ function watchScreens() {
 function overlayBounds(w, h) {
   const d = overlayDisplay().bounds;
   const m = 16;
-  const pos = store.settings.overlay.position;
+  w = Math.min(w, d.width - 2 * m); h = Math.min(h, d.height - 2 * m);
+  const ov = store.settings.overlay; // each style keeps its own corner (overlay.styles.<style>.position)
+  const pos = ov.styles?.[ov.style || 'boxes']?.position || ov.position;
   const x = pos.endsWith('right') ? d.x + d.width - w - m : pos.endsWith('center') ? d.x + Math.round((d.width - w) / 2) : d.x + m;
   const y = pos.startsWith('bottom') ? d.y + d.height - h - m : d.y + m;
   return { x, y, width: w, height: h };
@@ -591,12 +616,59 @@ function setupIpc() {
     return r.canceled ? null : store.addShots(id, r.filePaths);
   });
   ipcMain.handle('sessions:shot', (_e, id, name) => store.shotData(id, name));
+  // Compare → comparison card: saved as a PDF or a PNG picture. The card is drawn on its own in a hidden window of
+  // exactly its size (the picture at double size, so it stays sharp on a phone)
+  ipcMain.handle('card:export', async (_e, { html, w, h, type, name }) => {
+    const pdf = type === 'pdf';
+    const file = `${String(name || 'SysPulse comparison').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'SysPulse comparison'}.${pdf ? 'pdf' : 'png'}`;
+    const r = await dialog.showSaveDialog(mainWin, {
+      title: pdf ? 'Save the card as a PDF' : 'Save the card as a picture',
+      defaultPath: path.join(app.getPath(pdf ? 'documents' : 'pictures'), file),
+      filters: [pdf ? { name: 'PDF', extensions: ['pdf'] } : { name: 'PNG picture', extensions: ['png'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const k = pdf ? 1 : 2;
+    // (a window can't be taller than the screen, so a tall card is photographed in pieces that are joined after)
+    const W = Math.ceil(w * k), H = Math.ceil(h * k), VH = Math.min(H, 900);
+    const win = new BrowserWindow({ show: false, width: W, height: pdf ? 900 : VH, useContentSize: true,
+      webPreferences: { offscreen: !pdf, zoomFactor: k } });
+    try {
+      // (from a temporary file, not a data: address — no size limit)
+      const tmp = path.join(app.getPath('temp'), `syspulse-card-${Date.now()}.html`);
+      require('fs').writeFileSync(tmp, html);
+      try { await win.loadFile(tmp); } finally { require('fs').rmSync(tmp, { force: true }); }
+      await new Promise((res) => setTimeout(res, 400)); // (fonts)
+      const data = pdf ? await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
+        : (await captureTall(win, W, H, VH, k)).toPNG();
+      require('fs').writeFileSync(r.filePath, data);
+      return r.filePath;
+    } finally {
+      win.destroy();
+    }
+  });
+  // the card as a picture on the clipboard (Ctrl+V in Discord, Messenger, …)
+  ipcMain.handle('card:copy', async (_e, { html, w, h }) => {
+    const k = 2, W = Math.ceil(w * k), H = Math.ceil(h * k), VH = Math.min(H, 900);
+    const win = new BrowserWindow({ show: false, width: W, height: VH, useContentSize: true, webPreferences: { offscreen: true, zoomFactor: k } });
+    try {
+      const tmp = path.join(app.getPath('temp'), `syspulse-card-${Date.now()}.html`);
+      require('fs').writeFileSync(tmp, html);
+      try { await win.loadFile(tmp); } finally { require('fs').rmSync(tmp, { force: true }); }
+      await new Promise((res) => setTimeout(res, 400)); // (fonts)
+      require('electron').clipboard.writeImage(await captureTall(win, W, H, VH, k));
+      return true;
+    } finally {
+      win.destroy();
+    }
+  });
+  ipcMain.handle('file:show', (_e, p) => shell.showItemInFolder(String(p)));
   ipcMain.handle('sessions:delShot', (_e, id, name) => store.deleteShot(id, name));
   ipcMain.handle('settings:get', () => store.settings);
   ipcMain.handle('settings:set', (_e, patch) => {
     const s = store.setSettings(patch);
     if (patch.overlay && 'visible' in patch.overlay) setOverlayVisible(patch.overlay.visible);
-    if (patch.overlay && ('position' in patch.overlay || 'screen' in patch.overlay)) placeOverlay();
+    // (the corner can change with the style too: each style keeps its own)
+    if (patch.overlay && ('position' in patch.overlay || 'screen' in patch.overlay || 'style' in patch.overlay || 'styles' in patch.overlay)) placeOverlay();
     if (patch.hotkeys) registerHotkeys();
     send(overlay, 'settings', s);
     // keep the main window and the quick panel in sync with each other

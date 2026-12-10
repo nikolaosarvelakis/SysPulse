@@ -151,6 +151,9 @@
         S('rdr', 'Red Dead Redemption 2 · 20 Nov, 21:00', 'Red Dead Redemption 2', 240, 96, 70, { quality: ['Ultra', 'High'], upscaling: 'DLSS Quality', res: '2560 x 1440' }),
       ];
     },
+    exportCard: async (o) => 'C:\\Users\\you\\Documents\\' + (o.name || 'card') + (o.type === 'pdf' ? '.pdf' : '.png'),
+    showFile: async () => {},
+    copyCard: async () => true,
     // other demo sessions: the same one on higher settings (fewer FPS, hotter, more power)
     getSession: async (id) => id !== 'demo' ? { ...session, id, name: 'Fortnite · 29 Nov, 18:02', startedAt: session.startedAt - 26 * 3600e3, size: 170000, gameName: 'Fortnite',
       autoTags: { quality: ['Epic', 'High'], upscaling: 'DLSS Quality', rt: 'On', fg: 'Off', res: '2560 x 1440' }, tags: {}, shots: [], games: demoGames, changes: [],

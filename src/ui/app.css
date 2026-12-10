@@ -614,7 +614,7 @@ tr.hideable:hover .hide-btn { opacity: 1; }
 .ov-step { font-weight: 650; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
 .ov-step b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: rgba(var(--accent-rgb), 0.15); color: var(--accent); font-size: 12px; }
 .fd { font-size: 12px; color: var(--muted); }
-.ov-screen { position: relative; height: 330px; border-radius: 12px; border: 1px solid var(--border); overflow: hidden;
+.ov-screen { position: relative; height: 360px; /* (the same in every style; what is bigger is shown smaller) */ border-radius: 12px; border: 1px solid var(--border); overflow: hidden;
   background: radial-gradient(900px 300px at 30% 110%, #1d2a22 0%, transparent 60%), radial-gradient(600px 300px at 80% -20%, #2a2620 0%, transparent 60%), linear-gradient(180deg, #16191d, #0f1113); }
 .ov-screen-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 12px; font-weight: 700; letter-spacing: 0.3em; color: rgba(255, 255, 255, 0.10); }
 .ov-editor { position: absolute; transform: none !important; }
@@ -717,12 +717,77 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .linkish.upd-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
 
 /* Overlay page: the short "not in Exclusive fullscreen" note at the top */
-.banner.fs-warn { background: rgba(255, 176, 32, 0.08); border-color: rgba(255, 176, 32, 0.35); align-items: center; }
-.banner.fs-warn .lic { color: #ffb020; background: rgba(255, 176, 32, 0.14); }
-.linkish.fs-more { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+/* (in the colour you chose in Setup; ✕ hides it for good) */
+.banner.fs-warn { background: rgba(var(--accent-rgb), 0.08); border-color: rgba(var(--accent-rgb), 0.35); align-items: center; }
+.banner.fs-warn .lic { color: var(--accent); background: rgba(var(--accent-rgb), 0.14); }
+.linkish.fs-more { border: 0; background: none; padding: 0; font: inherit; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-color: rgba(var(--accent-rgb), 0.7); text-underline-offset: 2px; }
+.banner.fs-warn .fs-x { margin-left: auto; flex: none; width: 28px; height: 28px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
+.banner.fs-warn .fs-x:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); border-color: var(--border); }
 .banner.fs-warn .lic { width: 34px; height: 34px; border-radius: 10px; }
 .banner.fs-warn .lic svg { width: 20px; height: 20px; }
 
 /* The menu and the top bar are buttons, not text: quick clicks (e.g. on the "hide names" button) must not
    select their names in blue */
 .sidebar, .titlebar, .nav-toggle, .rec-btn, .btn, .seg button { -webkit-user-select: none; user-select: none; }
+
+/* Overlay page, styles Line / Panel: the line / panel itself sits in the screen, in the chosen corner, where the boxes are */
+.ov-screen.styled { display: flex; padding: 12px; box-sizing: border-box; }
+.ov-screen.styled.top-right, .ov-screen.styled.bottom-right { justify-content: flex-end; }
+.ov-screen.styled.bottom-left, .ov-screen.styled.bottom-right { align-items: flex-end; }
+.ov-screen.styled.top-left, .ov-screen.styled.top-right { align-items: flex-start; }
+#ovStyled { position: relative; transform: none; }
+#ovStyled[hidden] { display: none; }
+/* each item: a clear area to click / drag (a bit of padding, highlighted under the mouse), no × (a click takes it off) */
+#ovStyled [data-id] { position: relative; cursor: pointer; border-radius: 5px; padding: 2px 5px; margin: 0 -5px; transition: background 0.1s; }
+#ovStyled .ln-i[data-id] { padding: 2px 4px; margin: 0 -2px; }
+#ovStyled [data-id]:hover { background: rgba(255, 255, 255, 0.14); }
+#ovStyled [data-id].over { background: rgba(var(--accent-rgb), 0.4); }
+
+.ov-grid[hidden] { display: none; }
+/* Overlay page → Colours: one row per part with 8 colours */
+.ov-colors { padding: 2px 0 10px; }
+.ov-colors[hidden] { display: none; }
+.ov-color-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 5px 0 5px 14px; }
+.ov-color-k { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; }
+/* items on the overlay editor: a click takes them off */
+.ov-cell .ov-item { cursor: pointer; }
+#ovStyled .cd[data-id] { margin: 0; padding: 6px 9px 5px; }
+/* Cards: the empty places, to drop a card on */
+#ovStyled .cd-slot { width: 112px; min-height: 62px; border: 1px dashed rgba(255, 255, 255, 0.18); border-radius: 9px; box-sizing: border-box; }
+#ovStyled .cd-slot.over { background: rgba(var(--accent-rgb), 0.35); border-color: var(--accent); }
+/* Bottleneck: "Laptop" chosen by hand on a desktop */
+.bn-wrong-laptop { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+/* Overlay page: the look settings right under the preview, so you see each change happen */
+.ov-look { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--border); }
+.ov-own { margin-top: 6px; }
+.toast .ov-undo { margin-left: 12px; padding: 4px 12px; }
+/* Overlay page: steps 1–3 side by side (the screen buttons wrap if the names are long), step 4 on its own row */
+.ov-steps { gap: 18px 28px; }
+.ov-steps > div { display: flex; flex-direction: column; align-items: flex-start; }
+.ov-steps .ov-own { width: 0; min-width: 100%; }
+.ov-steps .ov-step-screen { flex: 1 1 0; min-width: 220px; }
+.ov-steps .ov-step-screen .seg { flex-wrap: wrap; max-width: 100%; }
+.ov-steps .ov-step-items { flex-basis: 100%; }
+
+/* Compare → comparison card */
+.sd-layout { display: grid; grid-template-columns: 640px minmax(260px, 1fr); gap: 18px; align-items: start; }
+.sd-wrap .sd-blk { cursor: pointer; transition: box-shadow .12s, background .12s; }
+.sd-wrap .sd-blk:hover { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .7); background: rgba(255, 255, 255, .07); }
+.sd-wrap .sd-blk.over { box-shadow: 0 0 0 2px var(--accent); background: rgba(var(--accent-rgb), .18); }
+.sd-wrap .sd-blk:hover::after { content: 'Click to take it off · drag onto another to swap'; display: block; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.sd-side { position: sticky; top: 12px; }
+.sd-field { display: grid; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.sd-field input { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+.sd-field input:focus { outline: none; border-color: var(--accent); }
+.sd-pal { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1100px) { .sd-layout { grid-template-columns: 1fr; } .sd-side { position: static; } }
+.sd-cols { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sd-cols .accent-sw { width: 24px; height: 24px; font-size: 11px; }
+.sd-cols .accent-sw:disabled { opacity: .18; cursor: not-allowed; transform: none; }
+.sd-vs { margin: 12px 0 -2px; font-size: 12px; font-weight: 800; letter-spacing: .1em; color: var(--muted); text-align: center; }
+.sd-toggle { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.sd-toggle > div { flex: 1; min-width: 0; } .sd-toggle b { display: block; font-size: 13px; } .sd-toggle > div span { font-size: 12px; color: var(--muted); }
+.sd-cols .accent-sw { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); } /* (the dark ones stay visible on the dark panel) */
+.sd-cols .accent-sw.on { box-shadow: 0 0 0 2px #0c0c0c inset; }
+
+.sd-bg-note { margin-top: 6px; font-size: 11.5px; }

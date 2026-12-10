@@ -2,6 +2,19 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-10 — Comparison card, overlay styles (v0.2.0)
+
+- **Comparison card** (Sessions → Compare → Make a comparison card): two sessions as bars, like a GPU comparison video.
+  - Choose what's on it: click an item to add it, click a block to take it off (with **Undo**), drag a block onto another to swap them.
+  - Your own names (1st vs 2nd), 11 colours for the names, 7 backgrounds, a label on top and a line under the title.
+  - Switches for the **difference** (+6%, TIE, 3° cooler…) and for **FPS over time** (both sessions as lines).
+  - **Copy picture** (paste it with Ctrl+V in Discord or any chat), **Save picture** (tall cards are saved whole) or **Save PDF**.
+- **Overlay styles:** Boxes, Line, Panel and Cards. Each style keeps its own items, corner, size and colours, and the parts (FPS, GPU, CPU, RAM) can have their own colours.
+- **Overlay page:** clearer steps (style, screen, corner, items), the screen step only when you have 2 or more screens, a live preview of how it looks in the game, **Undo** when you take an item off, an explanation on each item when you point at it, and the fullscreen tip can be closed for good.
+- **Bottleneck on the overlay:** LIMIT is now the average of the last 30 seconds, so it no longer jumps every second.
+- **Sessions:** temperatures show the **average** first (and rated), the max under it.
+- Laptop chosen by hand while Windows says it's a desktop: a note with a button back to what Windows says.
+
 ## 2026-12-07 — No more blue menu (v0.1.5)
 
 - Clicking quickly in the left menu (e.g. the button that hides the names) or the top bar no longer selects their names in blue.

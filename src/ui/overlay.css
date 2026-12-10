@@ -22,7 +22,7 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .ov-grid:not(.ov-editor) { position: absolute; width: max-content; grid-template-columns: repeat(4, max-content); grid-template-rows: repeat(4, max-content); }
 .ov-grid:not(.ov-editor) .ov-item { padding: 0 9px; min-width: max-content; }
 /* The editor in the app keeps fixed boxes, so there is always a place to drop an item */
-.ov-grid.ov-editor { grid-template-columns: repeat(4, var(--cw)); grid-template-rows: repeat(4, var(--ch)); gap: 5px; }
+.ov-grid.ov-editor { grid-template-columns: repeat(4, minmax(var(--cw), max-content)); grid-template-rows: repeat(4, var(--ch)); gap: 5px; }
 .ov-grid.ov-editor .ov-item { height: auto; }
 .ov-k { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; color: #ececE7; }
 .ov-v { font-size: 18px; font-weight: 800; color: #ffffff; min-width: 2.2ch; } /* min width: boxes don't jump when 99 -> 100 */
@@ -35,3 +35,52 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 @keyframes ov-blink { 50% { opacity: 0.25; } }
 /* "No background": only the text, with a stronger outline so it stays readable */
 .ov-grid.nobg .ov-item { background: transparent; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
+
+/* ---------- Style "Line": everything in one thin line, each part (GPU, CPU, FPS…) in its own colour */
+.ov-line, .ov-panel, .ov-cards { position: absolute; width: max-content; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; color: #fff;
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.ov-line { display: flex; align-items: center; gap: 12px; padding: 4px 11px; border-radius: 7px; background: rgba(0, 0, 0, var(--op, 0.8)); }
+.ln-g { display: flex; align-items: baseline; gap: 6px; }
+.ln-k { font-size: 12px; font-weight: 800; letter-spacing: 0.05em; color: var(--pc); }
+.ln-s { font-size: 11px; font-weight: 700; color: #d8d8d2; margin-left: 2px; }
+.ln-v { font-size: 16px; font-weight: 800; min-width: 2ch; }
+.ln-v small { font-size: 11px; font-weight: 700; color: #f2f2ee; margin-left: 1px; }
+.ln-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, 0.28); }
+/* ---------- Style "Panel": one narrow panel — names of the parts, big FPS with its graph, the rest in rows */
+.ov-panel { width: max-content; min-width: 176px; box-sizing: border-box; padding: 8px 10px 7px; border-radius: 10px; background: rgba(10, 10, 12, var(--op, 0.8)); border-left: 3px solid var(--ov-accent, var(--accent, #ff5a1f)); } /* the stripe: the app's colour (Setup → colour) */
+/* the names side by side, a dot between them, each in its part's colour */
+.pn-hw { font-size: 11px; font-weight: 800; line-height: 1.45; padding-bottom: 5px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); margin-bottom: 3px; white-space: nowrap; }
+.pn-hw span:not(.pn-dot) { color: var(--pc); }
+.pn-dot { color: #cfcfc9; margin: 0 6px; font-weight: 900; }
+.pn-sec + .pn-sec { border-top: 1px solid rgba(255, 255, 255, 0.10); margin-top: 3px; padding-top: 3px; }
+.pn-fps { display: flex; justify-content: space-between; align-items: baseline; }
+.pn-big { font-size: 30px; font-weight: 800; line-height: 1.05; }
+.pn-graph { display: block; width: 100%; height: 26px; margin: 1px 0 2px; overflow: visible; }
+.pn-graph polyline { fill: none; stroke: var(--pc); stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pn-h { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: var(--pc); opacity: 0.85; margin-top: 1px; }
+.pn-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; line-height: 1.3; }
+.pn-k { font-size: 11px; font-weight: 800; letter-spacing: 0.05em; color: var(--pc); }
+.pn-v { font-size: 15px; font-weight: 800; }
+.pn-v small { font-size: 10px; font-weight: 700; color: #e2e2dc; margin-left: 2px; }
+/* the colour of each part */
+.p-fps { --pc: var(--c-fps, #ffb43a); } .p-gpu { --pc: var(--c-gpu, #7ddc78); } .p-cpu { --pc: var(--c-cpu, #62b8ff); } .p-ram { --pc: var(--c-ram, #d896ff); } .p-other { --pc: #e8e8e2; }
+/* Boxes: the label (FPS, GPU, CPU, RAM) in its part's colour */
+.ov-item.p-fps .ov-k, .ov-item.p-gpu .ov-k, .ov-item.p-cpu .ov-k, .ov-item.p-ram .ov-k { color: var(--pc); }
+.ov-line .warn, .ov-panel .warn, .ov-cards .warn { color: #ffc23d; }
+.ov-line .hot, .ov-panel .hot, .ov-cards .hot { color: #ff7b7b; }
+.ov-line .rec .ln-k, .ov-panel .rec .pn-k, .ov-cards .rec .cd-k { color: #ff7b7b; }
+.ov-line .rec .ln-k::before, .ov-panel .rec .pn-k::before, .ov-cards .rec .cd-k::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; margin-right: 5px; animation: ov-blink 1.2s infinite; }
+/* "No background" */
+.ov-line.nobg, .ov-panel.nobg { background: transparent; border-left-color: transparent; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
+.ov-line.nobg .ln-sep { background: rgba(255, 255, 255, 0.5); box-shadow: 0 0 2px #000; }
+.ln-i { display: flex; align-items: baseline; gap: 4px; }
+/* ---------- Style "Cards": each item in a small card with a graph of the last minute, on the same 4 x 4 grid as the boxes */
+.ov-cards { display: grid; grid-template-columns: repeat(4, auto); grid-template-rows: repeat(4, auto); gap: 5px; }
+.cd { width: 112px; min-width: 0; box-sizing: border-box; padding: 6px 9px 5px; border-radius: 9px; background: rgba(0, 0, 0, var(--op, 0.8)); border-top: 2px solid var(--pc); }
+.cd-k { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: var(--pc); overflow: hidden; text-overflow: ellipsis; }
+.cd-v { font-size: 20px; font-weight: 800; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; }
+.cd-v small { font-size: 11px; font-weight: 700; color: #e2e2dc; margin-left: 2px; }
+.cd-graph { display: block; width: 100%; height: 18px; margin-top: 2px; overflow: visible; }
+.cd-graph polyline { fill: none; stroke: var(--pc); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ov-cards.nobg .cd { background: transparent; border-top-color: transparent; }
+.ov-cards.nobg { text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
