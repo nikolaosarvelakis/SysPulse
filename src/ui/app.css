@@ -638,7 +638,7 @@ tr.hideable:hover .hide-btn { opacity: 1; }
 .sz-total { font-size: 11px; color: #5d5c57; margin-right: 6px; }
 
 /* ---------- quick panel (overlay settings on top of a game) */
-body.panel-mode .titlebar, body.panel-mode .sidebar, body.panel-mode .hk-row, body.panel-mode .fs-tip { display: none; }
+body.panel-mode .titlebar, body.panel-mode .sidebar, body.panel-mode .fs-tip { display: none; }
 body.panel-mode { background: #0c0c0c; border: 1px solid rgba(var(--accent-rgb), 0.45); border-radius: 12px; overflow: hidden; }
 body.panel-mode main { padding: 14px 16px 16px; }
 body.panel-mode .page-head { margin-bottom: 10px; -webkit-app-region: drag; }
@@ -838,3 +838,19 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
   .ov-steps > .ov-step-items { grid-column: 1 / span 2; grid-row: 2; align-self: end; padding-bottom: 6px; }
   .ov-steps .ov-step-items .ov-step { margin-bottom: 0; }
 }
+
+/* Updates: Update now next to Check now; tags in "What changed" */
+.upd-card .upd-btns { display: flex; gap: 8px; flex: none; align-items: center; }
+.upd-tag { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; }
+.upd-tag.you { color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+.upd-tag.new { color: #7ddc78; background: rgba(125, 220, 120, .12); }
+
+/* in-game overlay settings: fold Keyboard shortcuts away with the arrow */
+.hk-fold { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; width: 100%; text-align: left; }
+.hk-fold h2 { margin: 0; }
+.hk-card:not(.folded) .hk-fold { margin-bottom: 12px; }
+.hk-fold .hk-arrow { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); font-size: 13px; line-height: 1; color: var(--muted); transition: transform .15s ease; }
+.hk-fold:hover .hk-arrow { color: var(--accent); }
+.hk-card.folded .hk-arrow { transform: rotate(-90deg); }
+.hk-card.folded .hk-row { display: none; }
+.brand-ver { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); opacity: .75; margin-left: -3px; align-self: flex-end; padding-bottom: 1px; cursor: default; } /* the version, discreetly next to the name */

@@ -51,6 +51,9 @@
   const hk = () => state.settings?.hotkeys || { record: 'Ctrl+Alt+R', overlay: 'Ctrl+Alt+O', panel: 'Ctrl+Alt+P' };
   // Opened as the small quick panel over a game (only the overlay settings)
   const PANEL = new URLSearchParams(location.search).has('panel');
+  // in-game settings: Keyboard shortcuts folded away unless you open them with the arrow (remembered)
+  const hkFolded = () => state.settings.panelHkHidden !== false;
+  let ovDisplaysSeen = null; // (the screens, kept so the Overlay page draws its screen step at once)
   // CPU + GPU watts
   const totalW = (r) => r.power?.total ?? (r.cpu.power == null && r.gpu.power == null ? null : (r.cpu.power || 0) + (r.gpu.power || 0));
   // Whole PC = CPU + GPU (measured) + the rest (motherboard, RAM, drives, fans — estimated). Falls back to CPU + GPU.
@@ -1926,8 +1929,8 @@
         <div class="ov-colors" id="ovColors" ${o.color === false ? 'hidden' : ''}>${colorRows()}</div>
         </div>
       </div>
-      <div class="card">
-        <h2>Keyboard shortcuts</h2>
+      <div class="card hk-card ${PANEL && hkFolded() ? 'folded' : ''}">
+        ${PANEL ? `<button class="hk-fold" id="hkFold" aria-expanded="${!hkFolded()}"><span class="hk-arrow"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span><h2>Keyboard shortcuts</h2></button>` : '<h2>Keyboard shortcuts</h2>'}
         <div class="field hk-row"><div><div class="fl">Start / stop recording</div><div class="fd">Works inside games too. ${state.settings.recSound !== false ? 'You hear 1 beep when it starts, 2 when it stops (Setup → Recording sound).' : 'No beep: Recording sound is off in Setup.'} <span id="hkSt-record"></span></div></div><button class="btn hk-btn" data-hk="record">${esc(hk().record)}</button></div>
         <div class="field hk-row"><div><div class="fl">Show / hide overlay</div><div class="fd">Click the button, then press the keys you want. <span id="hkSt-overlay"></span></div></div><button class="btn hk-btn" data-hk="overlay">${esc(hk().overlay)}</button></div>
         <div class="field hk-row"><div><div class="fl">Overlay settings in the game</div><div class="fd">Opens these overlay settings in a small window on top of the game. <span id="hkSt-panel"></span></div></div><button class="btn hk-btn" data-hk="panel">${esc(hk().panel || 'Off')}</button></div>
@@ -1950,7 +1953,13 @@
     };
     // Screen picker: "Main screen" + one button per screen (numbered left to right, like Windows)
     const drawDisplays = async () => {
+      if (ovDisplaysSeen) paintDisplays(ovDisplaysSeen);
       const ds = (await cp.displays?.()) || [];
+      const same = JSON.stringify(ds) === JSON.stringify(ovDisplaysSeen);
+      ovDisplaysSeen = ds;
+      if (!same) paintDisplays(ds);
+    };
+    const paintDisplays = (ds) => {
       const want = state.settings.overlay.screen || 'main';
       const box = $('#ovDisp');
       if (!box) return;
@@ -1964,7 +1973,7 @@
       box.onclick = (e) => {
         const b = e.target.closest('[data-scr]');
         if (!b) return;
-        save({ screen: b.dataset.scr, screenLabel: b.dataset.label || null }).then(drawDisplays);
+        save({ screen: b.dataset.scr, screenLabel: b.dataset.label || null }).then(() => paintDisplays(ovDisplaysSeen || ds));
       };
     };
     drawDisplays();
@@ -2176,6 +2185,12 @@
 
     $('#ovVis').onchange = (e) => save({ visible: e.target.checked });
     if (PANEL) $('#panelClose').onclick = () => cp.closePanel();
+    if (PANEL) $('#hkFold').onclick = () => {
+      const card = $('#hkFold').closest('.hk-card'), hide = !card.classList.contains('folded');
+      card.classList.toggle('folded', hide);
+      $('#hkFold').setAttribute('aria-expanded', String(!hide));
+      cp.setSettings({ panelHkHidden: hide }).then((x) => (state.settings = x));
+    };
 
     // ---- keyboard shortcuts: click a button, then press the new keys
     const showHkStatus = async () => {
@@ -3395,7 +3410,7 @@
           <div class="fd" id="updSt">${updStatusText()}</div>
           <label class="upd-auto"><label class="switch sm"><input type="checkbox" id="updChk" ${state.settings.updateCheck !== false ? 'checked' : ''}><span></span></label>
             <span class="fd">Look for new versions by itself (on GitHub, every few hours) — only the list of versions is asked for, nothing about you or your PC is sent.</span></label></div>
-        <button class="btn primary" id="updNow">Check now</button>
+        <div class="upd-btns"><span id="updGoWrap">${updGoBtn()}</span><button class="btn" id="updNow">Check now</button></div>
       </div>
       <div class="card">${legend}${rows.map((r) => item(r[0], r[1], r[2], r[3] || '')).join('')}</div>
       ${st.lhm && (!st.cpuTemp || fansState === false) ? `<div class="card pawn-guide"><h2>Turn on CPU temperature & fans — step by step</h2>
@@ -3733,6 +3748,7 @@
 
   async function refreshStatus() {
     state.status = await cp.status();
+    if ($('#brandVer')) $('#brandVer').textContent = state.status?.version ? `v${state.status.version}` : ''; // (small, next to the name)
     const st = state.status;
     // the dot only means "something you can fix" — fans a laptop doesn't share are not that
     $('#setupDot').hidden = !!(st.admin && st.cpuTemp);
@@ -3774,23 +3790,63 @@
     }
     const el = $('#updSt');
     if (el) el.innerHTML = updStatusText();
+    const g = $('#updGoWrap');
+    if (g) g.innerHTML = updGoBtn();
+    const cn = $('#updNow');
+    if (cn) cn.className = has ? 'btn' : 'btn primary';
+  }
+  // Setup: "Update now" straight away when a new version is there (no need to open What's new first)
+  function updGoBtn() {
+    const u = state.update;
+    if (!(u?.ok && u.releases?.length)) return '';
+    return canQuick(u) ? `<button class="btn primary" data-upd-go>Update now to ${esc(u.latest)}</button>`
+      : `<button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button>`;
+  }
+  // "What changed": the version you have and the ones before it — also after updating, not only before
+  async function openHistory() {
+    let u = state.update;
+    if (!u?.history) { u = await cp.checkUpdate().catch(() => null); if (u) showUpdate(u); }
+    const hist = u?.history || [], newer = u?.releases || [];
+    if (!u?.ok || (!hist.length && !newer.length)) {
+      openModal('What changed in SysPulse', `<div class="sub" style="margin-top:0">Couldn't get the list of versions from GitHub — no internet connection? Try again later.</div><div class="modal-btns"><button class="btn primary" data-modal-x>Close</button></div>`);
+      return;
+    }
+    const rel = (r, tag, more) => `<div class="upd-rel ${more ? 'upd-more' : ''}" ${more ? 'hidden' : ''}><div class="upd-v"><b>${esc(r.version)}</b>${tag}<span class="fd">${fmtDay(r.date)}</span></div><div class="upd-notes">${mdLite(r.notes)}</div></div>`;
+    const all = [...newer.map((r) => [r, '<span class="upd-tag new">New — not installed yet</span>']),
+      ...hist.map((r, i) => [r, i === 0 && r.version === u.current ? '<span class="upd-tag you">Your version</span>' : ''])];
+    // open: any newer ones, your version and the one before it; the rest behind "Show older versions"
+    const shown = newer.length + 2;
+    openModal('What changed in SysPulse',
+      `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. What each version brought, newest first.</div>
+      ${all.map(([r, tag], i) => rel(r, tag, i >= shown)).join('')}
+      ${all.length > shown ? `<button class="btn" id="updOlder" style="margin-top:10px">Show older versions (${all.length - shown})</button>` : ''}
+      <div class="modal-btns">${newer.length ? '<button class="btn primary" data-upd-open>Update…</button>' : ''}<button class="btn${newer.length ? '' : ' primary'}" data-modal-x>Close</button></div>`, 'wide');
+    const older = $('#updOlder');
+    if (older) older.onclick = () => { $$('.upd-more').forEach((x) => (x.hidden = false)); older.hidden = true; };
   }
   function updStatusText() {
     const u = state.update;
     if (!u) return 'Not checked yet.';
     const when = u.checkedAt ? ` <span class="fd">· checked ${new Date(u.checkedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>` : '';
     if (!u.ok) return (u.why === 'private' ? "Couldn't check: the SysPulse page on GitHub isn't public." : "Couldn't check — no internet connection?") + when;
-    if (u.releases?.length) return `<b style="color:var(--accent)">Version ${esc(u.latest)} is available</b> — <button class="linkish" data-upd-open style="border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline">see what's new</button>${when}`;
-    return `You have the latest version (${esc(u.current)}).${when}`;
+    const lk = 'style="border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline"';
+    const hist = ` · <button class="linkish" data-upd-hist ${lk}>what changed in each version</button>`;
+    if (u.releases?.length) return `<b style="color:var(--accent)">Version ${esc(u.latest)} is available</b> — <button class="linkish" data-upd-open ${lk}>see what's new</button>${hist}${when}`;
+    return `You have the latest version (${esc(u.current)})${hist}.${when}`;
   }
   function openUpdate() {
     const u = state.update;
     if (!u?.releases?.length) return;
-    const many = u.releases.length > 1;
+    // only what the version you'd get brings; other newer versions you skipped are behind "Show more"
+    const more = u.releases.length - 1;
+    const one = (r, i) => `<div class="upd-rel ${i ? 'upd-more' : ''}" ${i ? 'hidden' : ''}><div class="upd-v"><b>${esc(r.version)}</b><span class="fd">${fmtDay(r.date)}</span></div><div class="upd-notes">${mdLite(r.notes)}</div></div>`;
     openModal(`SysPulse ${esc(u.latest)} is available`,
-      `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. ${many ? `Here is what changed in the ${u.releases.length} newer versions` : 'Here is what changed'} — so you can decide if it's worth updating.</div>
-      ${u.releases.map((r) => `<div class="upd-rel"><div class="upd-v"><b>${esc(r.version)}</b><span class="fd">${fmtDay(r.date)}</span></div><div class="upd-notes">${mdLite(r.notes)}</div></div>`).join('')}
+      `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. Here is what ${esc(u.latest)} brings — so you can decide if it's worth updating.</div>
+      ${u.releases.map(one).join('')}
+      ${more ? `<button class="btn" id="updShowMore" style="margin:6px 0 4px">Show more — ${more} other new version${more > 1 ? 's' : ''} you don't have yet</button>` : ''}
       ${updFoot(u)}`, 'wide');
+    const sm = $('#updShowMore');
+    if (sm) sm.onclick = () => { $$('.upd-more').forEach((x) => (x.hidden = false)); sm.hidden = true; };
   }
   // The bottom of the window: "Update now" (portable SysPulse, small download) or "Download" (by hand)
   const canQuick = (u) => !!(u?.quick && cp.installUpdate);
@@ -3821,7 +3877,9 @@
     $('#updBtns').innerHTML = `<button class="btn" data-modal-x>Close</button><button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button>`;
   }
   document.addEventListener('click', (e) => {
-    if (e.target.closest('#updBtn, [data-upd-open]')) return openUpdate();
+    if (e.target.closest('[data-upd-hist]')) { closeModal(); $('#toast').hidden = true; return openHistory(); }
+    if (e.target.closest('[data-upd-go]')) { openUpdate(); return canQuick(state.update) ? installUpdate() : null; }
+    if (e.target.closest('#updBtn, [data-upd-open]')) { closeModal(); return openUpdate(); }
     if (e.target.closest('[data-upd-install]')) return installUpdate();
     if (e.target.closest('[data-upd-skip]')) {
       closeModal();
@@ -3856,7 +3914,7 @@
       cp.updateInfo().then((u) => showUpdate(u || null)).catch(() => {});
       // just updated? say how it went (once)
       cp.updateDone?.().then((d) => {
-        if (d?.result === 'ok') toast(`SysPulse is updated to ${d.version}`, 5000);
+        if (d?.result === 'ok') toast(`SysPulse is updated to ${d.version} <button class="btn ov-undo" data-upd-hist>See what changed</button>`, 9000);
         else if (d) toast(`The update didn't finish — you still have ${d.version}. Try again, or download it from GitHub.`, 7000);
       }).catch(() => {});
     }

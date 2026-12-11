@@ -2,6 +2,17 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-11 — Update now from Setup, what changed in each version (v0.2.2)
+
+- **Update now** right in Setup → Updates when a new version is out — no need to open What's new first.
+- **What changed in each version** (Setup → Updates): every version, newest first, also after you've updated. Yours is marked; older ones behind "Show older versions".
+- The update window shows only what the new version brings; other new versions you skipped are behind **Show more**.
+- After an update, the "SysPulse is updated" message has a **See what changed** button.
+- Your version shows next to the SysPulse name, top left.
+- **In-game overlay settings:** no more jump when you change the style, and **Keyboard shortcuts** open / close with an arrow.
+- **How to use SysPulse:** the Bottleneck page is in "The pages".
+- Opening animation: **CPU** and **GPU**.
+
 ## 2026-12-11 — Bottleneck modes, move the overlay, new opening (v0.2.1)
 
 - **Bottleneck:** a switch at the top — **Hardware balance** (do the processor and the graphics card hold each other back, without your screen's Hz) or **N Hz target** (what stops you from reaching your screen's Hz, as before).

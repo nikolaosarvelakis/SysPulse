@@ -14,7 +14,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: Number(process.env.W) || 1320, height: Number(process.env.H) || 840, show: false, webPreferences: { offscreen: true } });
   for (const theme of THEMES) {
     for (const page of PAGES) {
-      await win.loadFile(path.join(__dirname, '..', 'src', 'ui', 'index.html'), { query: { theme, bg: process.env.BG || '', layout: process.env.LAYOUT || '', tiles: process.env.TILES || '', nav: process.env.NAV || '', mock: process.env.MOCK || '' } });
+      await win.loadFile(path.join(__dirname, '..', 'src', 'ui', 'index.html'), { query: { theme, bg: process.env.BG || '', layout: process.env.LAYOUT || '', tiles: process.env.TILES || '', nav: process.env.NAV || '', mock: process.env.MOCK || '', ...(process.env.PANEL ? { panel: '1' } : {}) } });
       await wait(1500);
       // optional extra CSS (e.g. to rebuild an older look for a before/after picture)
       if (process.env.CSS) {

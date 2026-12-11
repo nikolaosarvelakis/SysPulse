@@ -14,6 +14,12 @@
       { version: '0.1.2', name: 'SysPulse 0.1.2', date: new Date(Date.now() - 3 * 864e5).toISOString(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.1.2',
         notes: "## What's new\n- Sessions open faster.\n- Fixed: the battery chart on some laptops showed 101%.\n\n---\nDownload SysPulse-portable.zip below." },
     ],
+    history: [
+      { version: '0.1.1', name: 'SysPulse 0.1.1', date: new Date(Date.now() - 6 * 864e5).toISOString(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.1.1',
+        notes: "## What's new\n- **Fans**: a drawing of your PC case with every fan in its place.\n- Drives show how much data was written.\n\n---\nDownload SysPulse-portable.zip below." },
+      { version: '0.1.0', name: 'SysPulse 0.1.0', date: new Date(Date.now() - 9 * 864e5).toISOString(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.1.0',
+        notes: "## What's new\n- First version: live readings, FPS, overlay and sessions.\n\n---\nDownload SysPulse-portable.zip below." },
+    ],
   };
   let k = 0;
   const fans = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ key: '/lpc/nct6797d/0/fan/' + i, name: 'Fan #' + (i + 1), base: [0, 2000, 700, 680, 0, 0, 0][i] }));

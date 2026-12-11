@@ -66,9 +66,9 @@ async function check(current, here) {
   if (r.status !== 200 || !Array.isArray(r.data)) {
     return { ok: false, current, checkedAt: Date.now(), why: r.status === 404 ? 'private' : 'offline' };
   }
-  const rel = r.data
-    .filter((x) => !x.draft && !x.prerelease && newer(x.tag_name, current))
-    .sort((a, b) => (newer(a.tag_name, b.tag_name) ? -1 : 1));
+  const pub = r.data.filter((x) => !x.draft && !x.prerelease).sort((a, b) => (newer(a.tag_name, b.tag_name) ? -1 : 1));
+  const rel = pub.filter((x) => newer(x.tag_name, current));
+  const one = (x) => ({ version: x.tag_name.replace(/^v/i, ''), name: x.name || x.tag_name, date: x.published_at, notes: String(x.body || '').slice(0, 5000), url: x.html_url });
   return {
     ok: true,
     current,
@@ -76,7 +76,9 @@ async function check(current, here) {
     latest: rel[0] ? rel[0].tag_name.replace(/^v/i, '') : current,
     url: rel[0] ? rel[0].html_url : `https://github.com/${REPO}/releases/latest`,
     quick: rel[0] ? quickFiles(rel[0], here) : null,
-    releases: rel.slice(0, 10).map((x) => ({ version: x.tag_name.replace(/^v/i, ''), name: x.name || x.tag_name, date: x.published_at, notes: String(x.body || '').slice(0, 5000), url: x.html_url })),
+    releases: rel.slice(0, 10).map(one),
+    // the version you have and the ones before it (newest first), for "What changed" after updating
+    history: pub.filter((x) => !newer(x.tag_name, current)).slice(0, 15).map(one),
   };
 }
 
