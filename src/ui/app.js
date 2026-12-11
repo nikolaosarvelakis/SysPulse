@@ -3266,7 +3266,7 @@
         <p>It only <b>reads</b> sensors. It never changes fan speeds, clocks or BIOS settings.</p>
         <p class="g-tip">${lineIc('bulb', 'tip')} Press <b>Yes</b> when Windows asks for administrator rights — FPS, CPU temperature, fans and drives need them.</p>` },
       { ic: lineIc('compass', 'big'), t: 'The pages', b: `<ul>
-        <li><b>Dashboard</b> — everything at a glance.</li><li><b>Temperatures · Usage · FPS</b> — live numbers and charts of the last minutes.</li>
+        <li><b>Dashboard</b> — everything at a glance.</li><li><b>Temperatures · Usage · FPS</b> — live numbers and charts of the last minutes.</li><li><b>Bottleneck</b> — is the processor or the graphics card holding your games back, at 1080p, 1440p and 4K. The switch at the top: <b>Hardware balance</b> (do they hold each other back) or your screen's <b>Hz target</b>.</li>
         <li><b>Fans</b> — every fan, its speed and a drawing of your PC case.</li><li><b>Drives</b> — your SSDs: temperature, health, data written.</li>
         <li><b>Laptop</b> — battery (greyed out on a desktop PC).</li><li><b>Sessions</b> — your recorded gaming sessions.</li><li><b>Specs</b> — what's inside your PC.</li></ul>
         <p class="g-tip">${lineIc('bulb', 'tip')} Boxes and charts can be moved (drag them) or hidden (×). "Show hidden" brings them back.</p>` },
