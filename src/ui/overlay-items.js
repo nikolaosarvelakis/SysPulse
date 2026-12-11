@@ -228,7 +228,7 @@
 
   // ---------- each style keeps its own items, corner, size, background and colours (overlay.styles.<style>);
   // what a style hasn't changed yet comes from the overlay settings as they were before there were styles
-  const PER_STYLE = ['items', 'position', 'opacity', 'noBg', 'scale', 'color', 'colors', 'partOrder'];
+  const PER_STYLE = ['items', 'position', 'opacity', 'noBg', 'scale', 'color', 'colors', 'partOrder', 'offset'];
   // Panel: the order of the parts (o.partOrder, e.g. ['fps', 'cpu', 'gpu', 'ram']); anything missing goes at the end
   const PARTS = ['fps', 'gpu', 'cpu', 'ram'];
   function partOrder(o) {

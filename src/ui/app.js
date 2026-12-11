@@ -289,7 +289,7 @@
   pages.temps = () => {
     // only the sensors this graphics card really has (e.g. RTX 50 cards have no hot spot reading)
     const seen = (get) => state.history.some((r) => get(r) != null);
-    const hasHot = seen((r) => r.gpu.hotspot), hasMem = seen((r) => r.gpu.memTemp);
+    const hasHot = seen((r) => r.gpu.hotspot), hasMem = seen((r) => r.gpu.memTemp), hasRam = seen((r) => r.ram?.temp);
     const tSeries = [
       { label: 'CPU', color: S[0], get: (r) => r.cpu.temp },
       { label: 'GPU core', color: S[1], get: (r) => r.gpu.temp },
@@ -318,6 +318,8 @@
         T('gpu', tile('GPU core', f0(s.gpu.temp), '°C', mm((r) => r.gpu.temp), tempChip(s.gpu.temp, 'gpu'))),
         hasHot && T('gpu-hot', tile('GPU hot spot', f0(s.gpu.hotspot), '°C', mm((r) => r.gpu.hotspot))),
         hasMem && T('gpu-mem', tile('GPU memory', f0(s.gpu.memTemp), '°C', mm((r) => r.gpu.memTemp))),
+        // (only when the RAM sticks have a sensor: just the number, no chart)
+        hasRam && T('ram', tile('RAM', f0(s.ram.temp), '°C', mm((r) => r.ram?.temp))),
       ].filter(Boolean));
       const mbt = $('#mbt');
       if (!mbt) return;
@@ -1020,7 +1022,7 @@
     };
     $$('.session-row').forEach((b) => (b.onclick = () => {
       const id = b.dataset.id;
-      if (!picking) { state.sessionId = id; return render(); }
+      if (!picking) { state.sessionId = id; state.sessionBack = null; return render(); }
       // compare mode: click to pick / un-pick; the second pick opens the comparison
       state.pick = state.pick.includes(id) ? state.pick.filter((x) => x !== id) : [...state.pick, id];
       if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; state.compareCard = false; }
@@ -1406,7 +1408,7 @@
     if (!CH.find((c) => c[0] === state.compareChart)) state.compareChart = 'fps';
 
     $('#page').innerHTML = `
-      <button class="back" id="back">‹ All sessions</button>
+      <button class="back" id="back">‹ ${state.sessionBack === 'bottleneck' ? 'Bottleneck' : 'All sessions'}</button>
       <div class="page-head"><div><h1>Compare</h1><p>B compared with A — green is better, red is worse.</p></div><div class="grow"></div>
         <button class="btn" id="swap" title="Swap A and B">⇄ Swap</button><button class="btn" id="again">Pick other sessions</button><button class="btn primary" id="mkCard" title="A card with bars, like the ones in GPU comparison videos — choose what's on it, then save it as a PDF or a picture">Make a comparison card</button></div>
       <div class="cmp-heads">${head(A, 'A')}${head(B, 'B')}</div>
@@ -1531,7 +1533,7 @@
     if (!SESSION_CHARTS.find((c) => c.id === state.sessionChart)) state.sessionChart = 'temps';
 
     $('#page').innerHTML = `
-      <button class="back" id="back">‹ All sessions</button>
+      <button class="back" id="back">‹ ${state.sessionBack === 'bottleneck' ? 'Bottleneck' : 'All sessions'}</button>
       <div class="page-head"><div><h1 id="sName">${esc(s.name || 'Recording…')}</h1><p>${new Date(s.startedAt).toLocaleString('en-GB')} · ${fmtDur(m.duration || 0)} · ${fmtSize(s.size)}${s.hardware?.cpu ? ' · ' + esc(s.hardware.cpu) : ''}${s.hardware?.gpu ? ' · ' + esc(s.hardware.gpu) : ''}</p></div>
         <div class="grow"></div><div class="head-btns">${hiddenBar('session')}${s.live ? '' : '<button class="btn" id="cmpWith" title="Pick another session to see both side by side">Compare with…</button>'}<button class="btn" id="rename">Rename</button><button class="btn danger" id="del">Delete</button></div></div>
       <div class="tiles one-row many" id="tiles">${ordered('session', [
@@ -1570,8 +1572,12 @@
         </div>
       </div>`;
 
-    $('#back').onclick = () => { state.sessionId = null; render(); };
-    if ($('#cmpWith')) $('#cmpWith').onclick = () => { state.sessionId = null; state.pick = [id]; render(); };
+    $('#back').onclick = () => {
+      state.sessionId = null;
+      if (state.sessionBack) { state.page = state.sessionBack; state.sessionBack = null; }
+      render();
+    };
+    if ($('#cmpWith')) $('#cmpWith').onclick = () => { state.sessionId = null; state.sessionBack = null; state.pick = [id]; render(); };
     $('#del').onclick = async () => {
       if (!confirm('Delete this session? This cannot be undone.')) return;
       await cp.deleteSession(id);
@@ -1899,10 +1905,11 @@
       ${state.settings.fsWarnHidden ? '' : `<div class="banner fs-warn" id="fsWarn">${lineIc('warn')}<div><b>Doesn't show in Exclusive fullscreen.</b> Set your game to <b>Borderless</b> or <b>Windowed fullscreen</b> in its video settings.${PANEL ? '' : ' <button class="linkish fs-more" id="fsMore">Why, and what else to check ›</button>'}</div><button class="fs-x" id="fsX" title="Got it — don't show this again (the full tip stays at the bottom of this page)">✕</button></div>`}
       <div class="card">
         <div class="ov-steps">
-          <div><div class="ov-step"><b>1</b> Choose the style</div><div class="seg" id="ovStyle">${styles.map(([v, l, t]) => `<button data-v="${v}" title="${t}" class="${style() === v ? 'on' : ''}">${l}</button>`).join('')}</div><div class="fd ov-own">Each style keeps its own items, corner, size and colours.</div></div>
-          <div id="ovScreenStep" class="ov-step-screen" hidden><div class="ov-step"><b>2</b> Choose the screen</div><div class="seg" id="ovDisp"></div><div class="fd ov-own">If it's turned off or unplugged, the overlay moves to the main screen and comes back by itself.</div></div>
-          <div><div class="ov-step"><b id="ovNumCorner">2</b> Choose the corner</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-          <div class="ov-step-items"><div class="ov-step"><b id="ovNumItems">3</b> <span id="ovStep3">Drag each item into a box</span></div><div class="fd" id="ovHelp">Click an item on the screen to take it off. Drop on a full box to swap.</div></div>
+          <div><div class="ov-step"><b>1</b> Choose the style</div><div class="seg" id="ovStyle">${styles.map(([v, l, t]) => `<button data-v="${v}" title="${t}" class="${style() === v ? 'on' : ''}">${l}</button>`).join('')}</div><div class="ov-tip">Each style keeps its own items, corner, size and colours.</div></div>
+          <div id="ovScreenStep" class="ov-step-screen" hidden><div class="ov-step"><b>2</b> Choose the screen</div><div class="seg" id="ovDisp"></div><div class="ov-tip">If it's turned off or unplugged, the overlay moves to the main screen and comes back by itself.</div></div>
+          <div><div class="ov-step"><b id="ovNumCorner">2</b> Choose the corner</div><div class="ov-tip">The corner of the screen the overlay sits in. The arrows below move it a little from there.</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+            <div class="ov-nudge" id="ovNudge" title="Click = 10 px, hold to keep moving, Shift + click = 50 px"><span class="fd ov-nudge-lab">Move it a little</span><span class="ov-arrows"><button data-nx="-1" aria-label="Left">←</button><button data-ny="-1" aria-label="Up">↑</button><button data-ny="1" aria-label="Down">↓</button><button data-nx="1" aria-label="Right">→</button></span><span class="ov-nudge-row2"><button class="ov-reset" id="ovOffReset">Back to the corner</button><span class="fd" id="ovOff"></span></span></div></div>
+          <div class="ov-step-items"><div class="ov-step"><b id="ovNumItems">3</b> <span id="ovStep3">Drag each item into a box</span></div><div class="ov-tip" id="ovHelp">Click an item on the screen to take it off. Drop on a full box to swap.</div></div>
         </div>
         <div class="ov-screen ${o.position}" id="ovScreen">
           <div class="ov-screen-label">YOUR SCREEN</div>
@@ -1953,7 +1960,7 @@
       $('#ovNumItems').textContent = many ? 4 : 3;
       if (!many) return;
       box.innerHTML = `<button data-scr="main" class="${want === 'main' ? 'on' : ''}">Main screen</button>` + ds.map((d) =>
-        `<button data-scr="${esc(d.id)}" data-label="${esc(d.label || '')}" class="${want === d.id ? 'on' : ''}" title="${esc([d.label, d.res, d.primary ? 'main screen' : ''].filter(Boolean).join(' · '))}">${d.internal ? 'Laptop screen' : `Screen ${d.n}`}${d.label ? ` · ${esc(d.label)}` : ''}</button>`).join('');
+        `<button data-scr="${esc(d.id)}" data-label="${esc(d.label || '')}" class="${want === d.id ? 'on' : ''}" title="${esc([d.label, d.res, d.primary ? 'main screen' : ''].filter(Boolean).join(' · '))}">${d.internal ? 'Laptop screen' : d.label ? `${d.n} · ${esc(d.label)}` : `Screen ${d.n}`}</button>`).join('');
       box.onclick = (e) => {
         const b = e.target.closest('[data-scr]');
         if (!b) return;
@@ -2261,8 +2268,52 @@
       if (old.startsWith('bottom') !== nu.startsWith('bottom')) items.forEach((x) => (x.r = ROWS - 1 - x.r));
       $$('#ovPos button').forEach((x) => x.classList.toggle('on', x === b));
       $('#ovScreen').className = 'ov-screen ' + nu;
-      save({ position: nu, items: items.map((x) => ({ ...x })) }).then(draw);
+      save({ position: nu, items: items.map((x) => ({ ...x })), offset: { x: 0, y: 0 } }).then(() => { draw(); drawOff(); });
     };
+    // ---- move it a little from its corner with the arrows (10 px a click, Shift = 50 px, hold = keeps going).
+    // The wall: up to the screen's edge on the corner's side, at most a quarter of the screen away from the corner
+    // (SysPulse checks it again against the real screen when it places the overlay)
+    const offNow = () => ({ x: 0, y: 0, ...(cur().offset || {}) });
+    const offClamp = (o) => {
+      const pos = cur().position, m = 16, wx = Math.round(screen.width / 4), wy = Math.round(screen.height / 4);
+      const c = (v, side, wall) => Math.max(side === 'start' ? -m : -wall, Math.min(side === 'end' ? m : wall, v));
+      return { x: c(o.x, pos.endsWith('right') ? 'end' : pos.endsWith('center') ? 'mid' : 'start', wx), y: c(o.y, pos.startsWith('bottom') ? 'end' : 'start', wy) };
+    };
+    const drawOff = () => {
+      const o = offNow(), el = $('#ovOff');
+      if (!el) return;
+      const part = (v, a, b) => (v ? `${Math.abs(v)} px ${v < 0 ? a : b}` : '');
+      el.textContent = [part(o.x, 'left', 'right'), part(o.y, 'up', 'down')].filter(Boolean).join(' · ') || 'in the corner';
+      $('#ovOffReset').disabled = !o.x && !o.y; // (always there, so nothing moves)
+      // (an arrow that would only push against the wall is greyed out)
+      $$('#ovNudge [data-nx],#ovNudge [data-ny]').forEach((b) => {
+        const t = offClamp({ x: o.x + Number(b.dataset.nx || 0), y: o.y + Number(b.dataset.ny || 0) });
+        b.disabled = t.x === o.x && t.y === o.y;
+      });
+    };
+    let offSave = null;
+    const nudge = (dx, dy) => {
+      const o = offNow(), nu = offClamp({ x: o.x + dx, y: o.y + dy });
+      if (nu.x === o.x && nu.y === o.y) return;
+      state.settings.overlay.styles = { ...(state.settings.overlay.styles || {}), [style()]: { ...((state.settings.overlay.styles || {})[style()] || {}), offset: nu } };
+      drawOff();
+      clearTimeout(offSave);
+      offSave = setTimeout(() => save({ offset: nu }), 60);
+    };
+    let hold = null;
+    const stopHold = () => { clearTimeout(hold); clearInterval(hold); hold = null; };
+    $('#ovNudge').onpointerdown = (e) => {
+      const b = e.target.closest('[data-nx],[data-ny]');
+      if (!b || b.disabled) return;
+      const k = e.shiftKey ? 50 : 10, go = () => nudge(Number(b.dataset.nx || 0) * k, Number(b.dataset.ny || 0) * k);
+      go();
+      stopHold();
+      hold = setTimeout(() => (hold = setInterval(go, 70)), 350);
+    };
+    on(window, 'pointerup', stopHold);
+    on(window, 'blur', stopHold);
+    $('#ovOffReset').onclick = () => { clearTimeout(offSave); save({ offset: { x: 0, y: 0 } }).then(drawOff); };
+    drawOff();
     // live values in the preview (only while not dragging)
     // (not while a mouse button is down: redrawing the line / panel would swallow a click on × or the start of a drag)
     on(window, 'resize', fitPreview);
@@ -2320,6 +2371,9 @@
     // the processor: measured where it was the limit; at a limit we only know it managed at least the limit
     let cpuFps = g.cpuFps, cpuFrom = 'yours';
     if (!cpuFps) { cpuFps = hw.cpu ? hw.cpu.fps : null; cpuFrom = 'table'; }
+    // never less than what the processor already gave in this game: the graphics card was the limit, so the processor
+    // kept up with at least those FPS (e.g. 230 FPS measured beats a parts-table 112, which would wrongly blame the processor)
+    if (!g.cpuFps && g.gpuMs > 0 && (!cpuFps || cpuFps < 1000 / g.gpuMs)) { cpuFps = 1000 / g.gpuMs; cpuFrom = 'at least'; }
     if (g.limitFps && (!cpuFps || cpuFps < g.limitFps)) { cpuFps = g.limitFps; cpuFrom = 'at least'; }
     if (cpuFps) cpuFps *= cpuScale;
     const lim = Math.min(g.limitFps || Infinity, target);
@@ -2341,7 +2395,11 @@
     // your target: the most FPS your screen shows (its Hz); a game's own FPS limit lowers it for that game
     const screens = await cp.displays().catch(() => []);
     const hz = state.history.map((r) => r.fps?.hz).filter(Boolean).pop() || (screens.find((d) => d.primary) || screens[0])?.hz || 144;
-    const target = hz;
+    // two ways to look (switch at the top): "Your N Hz target" (the default) = only what stops you reaching your screen's Hz counts;
+    // "Hardware balance" = no screen target: just whether the processor and the graphics card hold each other back
+    const balanceMode = state.settings.bnMode === 'balance';
+    const target = balanceMode ? Infinity : hz;
+    const upTo = (txt) => (balanceMode ? '' : txt); // (texts about the target: not in Hardware balance)
     const allSessions = await cp.listSessions().catch(() => []);
     const list = allSessions.filter((x) => x.summary?.bottleneck?.v >= 3 && x.summary.bottleneck.gpuMs > 0);
     // per game: its latest session (today's settings) — and its latest session at EACH resolution (1080p / 1440p / 4K),
@@ -2391,8 +2449,8 @@
       // between the green and the orange marks: the processor limits only a little
       if (v === 'cpu' && r.x <= 0.7) v = 'cpuLittle';
       const cpuW = r.x == null ? 50 : Math.round(r.x * 100);
-      const games = r.per.length ? `${r.n('limit') ? `reaches your target in ${r.n('limit')}` : ''}${r.n('cpu') ? ` · processor short in ${r.n('cpu')}` : ''}${r.n('gpu') ? ` · card short in ${r.n('gpu')}` : ''}${r.n('balanced') ? ` · both short in ${r.n('balanced')}` : ''} of ${r.per.length} game${r.per.length > 1 ? 's' : ''}`
-        : r.gpuFps ? `about ${Math.round(Math.min(r.gpuFps, r.cpuFps, target))} of your ${target} FPS` : '';
+      const games = r.per.length ? `${r.n('limit') ? `${balanceMode ? 'at the game\'s FPS limit' : 'reaches your target'} in ${r.n('limit')}` : ''}${r.n('cpu') ? ` · processor short in ${r.n('cpu')}` : ''}${r.n('gpu') ? ` · card short in ${r.n('gpu')}` : ''}${r.n('balanced') ? ` · both short in ${r.n('balanced')}` : ''} of ${r.per.length} game${r.per.length > 1 ? 's' : ''}`
+        : r.gpuFps ? `about ${Math.round(Math.min(r.gpuFps, r.cpuFps, target))}${upTo(` of your ${target}`)} FPS` : '';
       return `<button class="bn-row ${state.bnRes === r.rc.id ? 'on' : ''}" data-bnres="${r.rc.id}"><span class="bn-rl">${r.rc.label}${r.rc.id === played && withRes.length ? '<span class="bn-you">you play most</span>' : ''}</span>
         <span class="bn-barw" title="Processor ${cpuW} / ${100 - cpuW} graphics card — 50 / 50 is perfectly balanced">
           <span class="bn-bar"><i class="bn-c" style="width:${cpuW}%"></i><i class="bn-g" style="width:${100 - cpuW}%"></i><i class="bn-mid"></i></span>
@@ -2404,7 +2462,7 @@
     // what holds THIS system back (at the resolution you play): only that part is suggested, in price tiers
     const sel = rows.find((r) => r.rc.id === state.bnRes) || rows[1];
     const lag = { cpu: 0, gpu: 0 };
-    for (const y of sel.per) if ((y.p.verdict === 'cpu' || y.p.verdict === 'gpu') && y.p.fps < hz * 0.9) lag[y.p.verdict] += 1;
+    for (const y of sel.per) if ((y.p.verdict === 'cpu' || y.p.verdict === 'gpu') && y.p.fps < target * 0.9) lag[y.p.verdict] += 1;
     if (!sel.per.length && sel.x != null) lag[sel.x > 0.5 ? 'cpu' : 'gpu'] = 1;
     let weak = lag.cpu > lag.gpu ? 'cpu' : lag.gpu > 0 ? 'gpu' : null;
     const upgrade = () => {
@@ -2415,7 +2473,7 @@
       if (!weak && balancedNow) weak = sel.x > 0.5 ? 'cpu' : 'gpu';
       if (!weak) return `<div class="card bn-good"><h2>Nothing holds you back at ${sel.rc.label}</h2><div class="sub">In your games the FPS reaches your FPS limit, or more than your ${hz} Hz screen can show. An upgrade wouldn't show on screen.</div></div>`;
       if (balancedNow && !state.bnShowUp) return `<div class="card bn-good"><h2>Your PC is well balanced at ${sel.rc.label}</h2>
-        <div class="sub">Neither part really holds the other back: the processor and the graphics card are working well together. Where a game doesn't reach your ${target} FPS,
+        <div class="sub">Neither part really holds the other back: the processor and the graphics card are working well together. Where a game ${balanceMode ? 'runs slower' : `doesn't reach your ${target} FPS`},
         it's because it is a heavy game, not because one part is too weak for the other.</div>
         <button class="btn" data-bnup style="margin-top:10px">Show upgrade options anyway</button></div>`;
       const part = weak === 'gpu' ? hw.gpu : hw.cpu;
@@ -2456,7 +2514,7 @@
       const priceLinks = (o) => (o.links || [{ label: o.name, q: o.search || o.name }])
         .map((l, i, a) => `<button class="btn bn-price" data-ext="${esc(priceUrl(l.q))}">Check price${a.length > 1 ? ': ' + esc(l.label) : ''}</button>`).join('');
       return `<div class="card"><h2>${balancedNow ? `If you still want more FPS: the ${weak === 'gpu' ? 'graphics card' : 'processor'} is the part slightly behind` : `What holds your PC back most: the ${weak === 'gpu' ? 'graphics card' : 'processor'}`} <span class="fd" style="font-weight:500">— at ${sel.rc.label}, for your ${target} FPS</span>${balancedNow ? ' <button class="btn bn-fold" data-bnup>Hide</button>' : ''}</h2>
-        <div class="sub">Your ${weak === 'gpu' ? 'card' : 'processor'}: <b>${esc(part.name)}</b>. From the smallest step to the biggest, with the FPS you'd gain in your games — counted only up to your ${target} FPS.</div>
+        <div class="sub">Your ${weak === 'gpu' ? 'card' : 'processor'}: <b>${esc(part.name)}</b>. From the smallest step to the biggest, with the FPS you'd gain in your games${upTo(` — counted only up to your ${target} FPS`)}.</div>
         <div class="bn-tiers">${tiers.map(([t, o]) => `<div class="bn-tier"><div class="bn-tt">${t}</div><div class="bn-tn">${esc(o.name)}</div>
           <div class="bn-tg">${o.gain.pct != null ? `<b>+${Math.max(0, o.gain.pct)}%</b> FPS in your games${o.gain.reaches ? ` <span class="fd">· reaches your ${target} FPS</span>` : ''}` : 'gain not known'}</div>
           ${o.note ? `<div class="fd">${esc(o.note)}</div>` : ''}${o.gain.capped ? `<div class="fd bn-warn">Your ${other} becomes the limit with this one</div>` : ''}
@@ -2487,17 +2545,17 @@
       const reached = !p ? '--' : p.verdict === 'limit' ? '<b class="bn-ok">Yes</b>' : `<b class="bn-${who === 'the processor' ? 'cpu' : 'gpu'}">No</b> <span class="fd">~${Math.round(p.fps)} FPS — ${who}</span>`;
       if (!d) {
         return `<tr class="bn-est"><td>${gameLink(g.game, g.id, g.at)}</td><td><span class="fd">not played at ${selRc.label}</span></td>
-          <td><span class="fd">worked out from your ${g.res ? `${g.res.w} x ${g.res.h}` : 'other'} session</span></td><td>${tgt} FPS</td><td>${reached}</td><td>${countSwitch(g.game)}</td></tr>`;
+          <td><span class="fd">worked out from your ${g.res ? `${g.res.w} x ${g.res.h}` : 'other'} session</span></td><td>${isFinite(tgt) ? `${tgt} FPS` : '<span class="fd">none</span>'}</td><td>${reached}</td><td>${countSwitch(g.game)}</td></tr>`;
       }
       const k = BOUND_KEYS.slice().sort((a, b) => d.b[b] - d.b[a])[0];
       return `<tr><td>${gameLink(g.game, d.id, d.at)}</td><td>${d.res ? `${d.res.w} x ${d.res.h}` : '--'}</td>
         <td><span class="bg-main">${BOUND_NAME[k]} ${d.b[k]}%</span>${boundChip(d.b.cpu)}${d.b.why && (k === 'limit' || k === 'fast') ? ` <span class="fd">${esc(d.b.why)}</span>` : ''}</td>
-        <td>${tgt} FPS${src.limitFps && src.limitFps < target ? ' <span class="fd">(game limit)</span>' : ''}</td><td>${reached}</td><td>${countSwitch(g.game)}</td></tr>`;
+        <td>${isFinite(tgt) ? `${tgt} FPS` : '<span class="fd">none</span>'}${src.limitFps && src.limitFps < target ? ' <span class="fd">(game limit)</span>' : ''}</td><td>${reached}</td><td>${countSwitch(g.game)}</td></tr>`;
     };
     // the table: the latest games first (the card shows the latest 3 or 5, "Show all" opens every game over the page)
     const allRows = [...games.map(gameRow), ...extra.map((r) => `<tr><td><b>${esc(r.game)}</b></td><td>--</td><td><span class="bg-main">${BOUND_NAME[r.main]} ${r[r.main]}%</span>${boundChip(r.cpu)}</td><td>--</td><td><span class="fd">older session</span></td><td>${countSwitch(r.game)}</td></tr>`)];
     const gamesTable = (rowsHtml) => `<table class="bg-table bn-gt"><colgroup><col style="width:27%"><col style="width:13%"><col style="width:20%"><col style="width:11%"><col style="width:21%"><col style="width:8%"></colgroup>
-      <tr><th>Game</th><th>Resolution</th><th>Result</th><th>Your target</th><th>Reached?</th><th>Include</th></tr>${rowsHtml.join('')}</table>`;
+      <tr><th>Game</th><th>Resolution</th><th>Result</th><th>${balanceMode ? 'FPS limit' : 'Your target'}</th><th>Reached?</th><th>Include</th></tr>${rowsHtml.join('')}</table>`;
     const nShow = [3, 5].includes(state.settings.bnGamesN) ? state.settings.bnGamesN : 5;
     window.__bnAllGames = { title: `Your games — at ${selRc.label}`, html: gamesTable(allRows) }; // (for "Show all")
     const measured = allRows.length ? `<div class="card"><div class="bn-gh"><h2>Your games <span class="fd" style="font-weight:500">— at ${selRc.label}: the latest session of each game</span></h2><div class="grow"></div>
@@ -2525,6 +2583,7 @@
       ${wrongLaptop ? `<div class="bn-wrong-laptop"><span><b>Windows says this PC is a desktop</b> — "Laptop" was chosen by hand (Fans → This PC is a). On a laptop there is no upgrade advice.</span> <button class="btn" data-pcauto>It's a desktop — fix it</button></div>` : ''}</div></div>` : '';
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>Bottleneck</h1><p>Is your processor or your graphics card holding your games back — and at which resolution?</p></div><div class="grow"></div>${hiddenBar('bottleneck')}
+        <div class="seg" id="bnMode"><button data-bnmode="balance" class="${balanceMode ? 'on' : ''}" title="Hardware balance: do the processor and the graphics card hold each other back? Your screen's Hz isn't counted — FPS above it still count.">Hardware balance</button><button data-bnmode="target" class="${balanceMode ? '' : 'on'}" title="${hz} Hz target: what stops your games from reaching ${hz} FPS, the most your ${hz} Hz screen shows. Upgrades count only up to it.">${hz} Hz target</button></div>
         <div class="seg" title="The resolution the whole page shows: Bottleneck overall, your games and the advice">${RES_CLASSES.map((r) => `<button data-bnres="${r.id}" class="${selRc.id === r.id ? 'on' : ''}">${r.label}</button>`).join('')}</div></div>
       ${laptopNote}
       <div class="tiles one-row many" id="tiles"></div>
@@ -2543,7 +2602,8 @@
       $('#tiles').innerHTML = ordered('bottleneck', [
         T('bn-now', liveBoundTile(last())),
         T('bn-all', overallBoundTile(overall, selRc.label)),
-        T('bn-target', tile('Your target', target, 'FPS', `Your ${hz} Hz screen — a game's own FPS limit counts instead when lower`)),
+        T('bn-target', balanceMode ? tile('Your target', 'None', '', `Hardware balance: your ${hz} Hz screen isn't counted`)
+          : tile('Your target', target, 'FPS', `Your ${hz} Hz screen — a game's own FPS limit counts instead when lower`)),
         T('bn-cpu', tile('Processor', esc(cpuShort || 'Unknown'), '', hw.cpu ? (hw.cpu.socket === 'laptop' ? 'Laptop processor' : 'Socket ' + hw.cpu.socket) : 'Not in SysPulse\'s list', '', 'txt')),
         T('bn-gpu', tile('Graphics card', esc(gpuName.replace(/^NVIDIA GeForce |^AMD Radeon |^Intel\(R\) /i, '') || 'Unknown'), '', hw.gpu ? (hw.gpu.laptop ? 'Laptop graphics card' : 'Desktop graphics card') : 'Not in SysPulse\'s list', '', 'txt')),
       ]);
@@ -2551,6 +2611,7 @@
     drawTiles();
     // a resolution row: its advice · a game's "Counted" switch: saved, and the page worked out again
     $('#page').querySelectorAll('[data-bnres]').forEach((b) => (b.onclick = () => { state.bnRes = b.dataset.bnres; render(); }));
+    $('#page').querySelectorAll('[data-bnmode]').forEach((b) => (b.onclick = () => cp.setSettings({ bnMode: b.dataset.bnmode }).then((x) => { state.settings = x; render(); })));
     $('#page').querySelectorAll('[data-bnup]').forEach((b) => (b.onclick = () => { state.bnShowUp = !state.bnShowUp; render(); }));
     // (back to "found automatically": what Windows says)
     $('#page').querySelectorAll('[data-pcauto]').forEach((b) => (b.onclick = () => cp.setSettings({ pcType: null }).then((s) => { state.settings = s; render(); })));
@@ -3174,7 +3235,14 @@
   // the Include switches (on the page and in that window) are saved and the page is worked out again
   document.addEventListener('click', (e) => {
     const og = e.target.closest('[data-open-game]');
-    if (og) { closeModal(); Object.assign(state, { page: 'sessions', sessionId: og.dataset.openGame, compare: null, pick: null }); return render(); }
+    if (og) {
+      closeModal();
+      // from the Bottleneck page: open the session at its Bottleneck chart, and its back button returns to the Bottleneck page
+      const fromBn = state.page === 'bottleneck';
+      Object.assign(state, { page: 'sessions', sessionId: og.dataset.openGame, compare: null, pick: null, sessionBack: fromBn ? 'bottleneck' : null });
+      if (fromBn) state.sessionChart = 'bottleneck';
+      return render();
+    }
     if (e.target.closest('[data-bnall]') && window.__bnAllGames) {
       openModal(window.__bnAllGames.title, `<div class="sub" style="margin-top:0">Every game you recorded, the latest first. Click a game to open its session.</div>${window.__bnAllGames.html}`, 'wide');
     }
@@ -3484,6 +3552,7 @@
   document.addEventListener('click', async (e) => {
     const nav = e.target.closest('#nav button[data-page]');
     if (nav) {
+      state.sessionBack = null;
       if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.compareCard = false; state.pick = null; }
       state.page = nav.dataset.page;
       return render();

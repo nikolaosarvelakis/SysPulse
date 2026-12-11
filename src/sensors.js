@@ -143,6 +143,10 @@ class Sensors extends EventEmitter {
       used: Math.round((total - free) * 10) / 10,
       total: Math.round(total * 10) / 10,
     };
+    // RAM temperature: only sticks with their own sensor have one (all DDR5, some DDR4), read from the stick itself (not its alarm limits or sensor resolution)
+    // (needs administrator + PawnIO, like the motherboard). The hottest stick is shown.
+    const dimmT = s.filter((x) => x.hw === 'Memory' && x.t === 'Temperature' && !/Limit|Resolution/i.test(x.n) && num(x.v) > 0 && num(x.v) < 125);
+    ram.temp = dimmT.length ? Math.round(Math.max(...dimmT.map((x) => num(x.v))) * 10) / 10 : null;
 
     // ---- Motherboard fans + temperatures (needs admin + PawnIO driver)
     const boardFans = [];
@@ -177,7 +181,7 @@ class Sensors extends EventEmitter {
       const gen = new Set(stS.filter((x) => generic(x.hn) && (/nvme/i.test(x.id) ? 'nvme' : 'sata') === bus).map((x) => x.id.match(/^\/[^/]+\/\d+/)?.[0]));
       return left.length === 1 && gen.size === 1 ? left[0].name : null;
     };
-    this.raw = { storage: stS, battery: s.filter((x) => x.hw === 'Battery') }; // (for diag.json)
+    this.raw = { storage: stS, battery: s.filter((x) => x.hw === 'Battery'), memory: s.filter((x) => x.hw === 'Memory') }; // (for diag.json)
     const drives = [...new Set(stS.map((x) => x.hn))].map((name) => {
       const d = stS.filter((x) => x.hn === name);
       const f = (t, re) => num(pick(d, (x) => x.t === t && re.test(x.n))?.v);

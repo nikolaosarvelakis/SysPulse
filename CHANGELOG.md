@@ -2,6 +2,16 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-11 — Bottleneck modes, move the overlay, new opening (v0.2.1)
+
+- **Bottleneck:** a switch at the top — **Hardware balance** (do the processor and the graphics card hold each other back, without your screen's Hz) or **N Hz target** (what stops you from reaching your screen's Hz, as before).
+- **Bottleneck:** the balance is fairer when the processor was never the limit — it now counts at least the FPS the processor already gave in that game, instead of a lower general figure.
+- **Bottleneck:** clicking a game opens its session right at the Bottleneck chart, and **‹ Bottleneck** takes you back.
+- **Overlay:** move it a little from its corner with the **arrows** (10 px a click, Shift = 50 px, hold to keep going), up to the screen's edge and at most a quarter of the screen from the corner. **Back to the corner** resets it.
+- **Overlay page:** tidier — the explanation of each step shows when you point at its title, the corner step sits next to the others when there's room, and the screen names stay on one row.
+- **Temperatures:** RAM temperature, on memory that has a sensor.
+- **New opening animation:** the SysPulse logo draws itself, then your processor and graphics card.
+
 ## 2026-12-10 — Comparison card, overlay styles (v0.2.0)
 
 - **Comparison card** (Sessions → Compare → Make a comparison card): two sessions as bars, like a GPU comparison video.

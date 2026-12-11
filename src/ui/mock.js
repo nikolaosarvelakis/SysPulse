@@ -28,7 +28,7 @@
       cpu: { name: 'AMD Ryzen 7 5800XT 8-Core Processor', temp: Math.round(ct * 10) / 10, load: Math.round(load), power: Math.round(70 + load / 2), clock: 4650 },
       gpu: { name: 'NVIDIA GeForce RTX 5070', temp: Math.round(gt), hotspot: null /* RTX 50: no hot spot sensor */, memTemp: Math.round(gt + 4), load: Math.round(90 + Math.random() * 8), power: 210, clock: 2790,
         vramUsed: 7800, vramTotal: 12227, fans: [{ key: '/gpu/fan/0', name: 'GPU Fan 1', rpm: Math.round(gt * 22), pct: Math.round(gt - 10) }] },
-      ram: { load: 52, used: 16.6, total: 31.9 },
+      ram: { load: 52, used: 16.6, total: 31.9, temp: Math.round((38 + ct / 12) * 10) / 10 },
       board: { name: 'MSI MPG X570 GAMING PRO CARBON WIFI', temps: [{ name: 'CPU', v: Math.round(ct) }, { name: 'System', v: 36 }, { name: 'VRM MOS', v: 48 }, { name: 'PCH', v: 55 }],
         fans: fans.map((f) => ({ key: f.key, name: f.name, rpm: Math.round(f.base * (0.6 + pct / 150)), pct, mode: 'Default' })) },
       fps: { app: 'Cyberpunk2077', pid: 1, fps, low1: fps - 32, frametime: Math.round(100000 / fps) / 100, maxFrametime: Math.round(100000 / (fps - 40)) / 100,

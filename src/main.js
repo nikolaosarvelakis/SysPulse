@@ -271,14 +271,24 @@ function watchScreens() {
   setInterval(placeOverlay, 10000); // safety net: every 10 s check it is still where it should be
 }
 
+function overlayNudge(v, side, size, m) {
+  const wall = Math.round(size / 4);
+  const lo = side === 'start' ? -m : -wall, hi = side === 'end' ? m : wall;
+  return Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
+}
 function overlayBounds(w, h) {
   const d = overlayDisplay().bounds;
   const m = 16;
   w = Math.min(w, d.width - 2 * m); h = Math.min(h, d.height - 2 * m);
   const ov = store.settings.overlay; // each style keeps its own corner (overlay.styles.<style>.position)
   const pos = ov.styles?.[ov.style || 'boxes']?.position || ov.position;
-  const x = pos.endsWith('right') ? d.x + d.width - w - m : pos.endsWith('center') ? d.x + Math.round((d.width - w) / 2) : d.x + m;
-  const y = pos.startsWith('bottom') ? d.y + d.height - h - m : d.y + m;
+  let x = pos.endsWith('right') ? d.x + d.width - w - m : pos.endsWith('center') ? d.x + Math.round((d.width - w) / 2) : d.x + m;
+  let y = pos.startsWith('bottom') ? d.y + d.height - h - m : d.y + m;
+  // moved a little with the arrows (overlay.styles.<style>.offset, px): up to the screen's edge on the corner's side,
+  // and at most a quarter of the screen away from its corner (the "wall")
+  const off = ov.styles?.[ov.style || 'boxes']?.offset || {};
+  x += overlayNudge(off.x, pos.endsWith('right') ? 'end' : pos.endsWith('center') ? 'mid' : 'start', d.width, m);
+  y += overlayNudge(off.y, pos.startsWith('bottom') ? 'end' : 'start', d.height, m);
   return { x, y, width: w, height: h };
 }
 
