@@ -62,7 +62,7 @@ class Store {
     }
     // Keyboard shortcuts. The first version used Alt+Shift+R / Alt+Shift+O, but Alt+Shift also switches the
     // keyboard language in Windows (e.g. English / Greek), so those often didn't work.
-    if (!this.settings.hotkeys) this.settings.hotkeys = { record: 'Ctrl+Alt+R', overlay: 'Ctrl+Alt+O' };
+    if (!this.settings.hotkeys) this.settings.hotkeys = { record: 'Ctrl+Alt+T', overlay: 'Ctrl+Alt+O' };
     // When a temperature counts as Warm (yellow) or Hot (red). You can change these in Setup.
     if (!this.settings.tempLimits) this.settings.tempLimits = { cpu: { warm: 80, hot: 90 }, gpu: { warm: 80, hot: 88 } };
     if (!('panel' in this.settings.hotkeys)) this.settings.hotkeys.panel = 'Ctrl+Alt+P'; // quick overlay settings over the game

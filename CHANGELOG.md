@@ -2,6 +2,15 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-12 — Choose the corner on the screen, new bars (v0.2.3)
+
+- **Overlay page:** the settings sit on the right of the screen picture, and you choose the corner by **clicking it on the screen**. The overlay settings inside the game (Ctrl+Alt+P) look the same.
+- **Bottleneck:** a new bar that fills from the middle — left when the processor limits, right when the graphics card does — with a short answer next to it (for example "Graphics card · 3 of 3 games").
+- **Sessions:** the average FPS is bigger and has a bar, so you see at a glance which session ran faster. **By game** has the same look, and its bars compare sessions of the same game.
+- **Colours:** on the Bottleneck charts the processor and the graphics card now have the same colours as everywhere else.
+- **Opening animation:** your processor's and graphics card's names show right away, not at the last second.
+- **New installs:** the shortcut for recording is **Ctrl+Alt+T**. If you already have SysPulse, yours stays as it is.
+
 ## 2026-12-11 — Update now from Setup, what changed in each version (v0.2.2)
 
 - **Update now** right in Setup → Updates when a new version is out — no need to open What's new first.

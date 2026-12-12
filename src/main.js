@@ -121,6 +121,19 @@ function status() {
 }
 
 // ---------- windows
+// The graphics card's name from Windows (its installed display drivers, ~40 ms): for the very first start only,
+// when there's no name saved yet. With two (built-in + graphics card), the separate card wins, like in the sensors.
+function gpuFromWindows() {
+  try {
+    const key = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}';
+    // (some subkeys can't be read: reg then ends with an error code, but has still printed the rest)
+    const out = require('child_process').spawnSync('reg', ['query', key, '/s', '/v', 'DriverDesc'], { encoding: 'utf8', windowsHide: true, timeout: 1500 }).stdout || '';
+    const names = [...out.matchAll(/DriverDesc\s+REG_SZ\s+(.+)/g)].map((m) => m[1].trim()).filter((n) => /NVIDIA|AMD|Radeon|Intel/i.test(n));
+    return names.find((n) => /NVIDIA|Radeon\s+(RX|Pro)/i.test(n)) || names.find((n) => /AMD|Radeon|Arc/i.test(n)) || names[0] || '';
+  } catch {
+    return '';
+  }
+}
 function createSplash() {
   splash = new BrowserWindow({
     width: 560, height: 420, frame: false, resizable: false, show: false, center: true,
@@ -128,7 +141,17 @@ function createSplash() {
     webPreferences: { preload: PRELOAD },
   });
   pinDetails(splash);
-  splash.loadFile(path.join(UI, 'splash.html'));
+  // The sensors need a few seconds to give the names of the processor and graphics card: show the ones from the last
+  // start right away (the very first time: the ones Windows knows). The first reading corrects them if a part changed.
+  const parts = store.settings.lastParts || {};
+  splash.loadFile(path.join(UI, 'splash.html'), { query: { cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
+  const remember = (s) => {
+    if (!s?.cpu?.name || !s?.gpu?.name) return;
+    sensors.off('sample', remember);
+    const old = store.settings.lastParts || {};
+    if (old.cpu !== s.cpu.name || old.gpu !== s.gpu.name) store.setSettings({ lastParts: { cpu: s.cpu.name, gpu: s.gpu.name } });
+  };
+  sensors.on('sample', remember);
   splash.once('ready-to-show', () => splash.show());
 }
 
@@ -297,7 +320,7 @@ let panel = null;
 function togglePanel() {
   if (panel && !panel.isDestroyed()) return closePanel();
   const d = screen.getPrimaryDisplay().workArea;
-  const w = Math.min(760, d.width - 40), h = Math.min(720, d.height - 40);
+  const w = Math.min(980, d.width - 40), h = Math.min(760, d.height - 40);
   panel = new BrowserWindow({
     x: d.x + d.width - w - 24, y: d.y + Math.round((d.height - h) / 2), width: w, height: h,
     frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, show: false,

@@ -76,11 +76,14 @@
     .replace(/^Intel\s+/i, '').replace(/^(Arc\s+\S+)\s+Graphics$/i, '$1').replace(/\s+GPU$/i, '').replace(/\s+/g, ' ').trim();
   const shortCpu = (n) => String(n || '').replace(/\((R|TM)\)/gi, '').replace(/\s+(w\/|with)\s.*$/i, '').replace(/@.*$/, '').replace(/\d+th Gen\s+/i, '')
     .replace(/\b\d+-Core\b|\bProcessor\b|\bCPU\b/gi, '').replace(/^(AMD|Intel)\s+/i, '').replace(/\s+/g, ' ').trim();
-  if (window.cp && cp.onSample) cp.onSample((s) => {
-    if (!s) return;
-    if (s.cpu?.name) $('nCpu').textContent = shortCpu(s.cpu.name);
-    if (s.gpu?.name) $('nGpu').textContent = shortGpu(s.gpu.name);
-  });
+  const names = (cpu, gpu) => {
+    if (cpu) $('nCpu').textContent = shortCpu(cpu);
+    if (gpu) $('nGpu').textContent = shortGpu(gpu);
+  };
+  // the names from the last start are there from the first moment; the first sensor sample corrects them if a part changed
+  const q = new URLSearchParams(location.search);
+  names(q.get('cpu'), q.get('gpu'));
+  if (window.cp && cp.onSample) cp.onSample((s) => s && names(s.cpu?.name, s.gpu?.name));
   const steps = [[0, 'Starting the sensors…'], [2300, 'Reading your processor and graphics card…'], [3600, 'Starting the FPS counter…'], [5000, 'Ready']];
   let si = 0;
   const chipAt = { cCpu: 2500, cGpu: 2750 };

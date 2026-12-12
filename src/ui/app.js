@@ -48,7 +48,7 @@
   // File size: 34 KB, 1.2 MB…
   const fmtSize = (b) => (b == null ? '--' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
   // Your keyboard shortcuts (Overlay page)
-  const hk = () => state.settings?.hotkeys || { record: 'Ctrl+Alt+R', overlay: 'Ctrl+Alt+O', panel: 'Ctrl+Alt+P' };
+  const hk = () => state.settings?.hotkeys || { record: 'Ctrl+Alt+T', overlay: 'Ctrl+Alt+O', panel: 'Ctrl+Alt+P' };
   // Opened as the small quick panel over a game (only the overlay settings)
   const PANEL = new URLSearchParams(location.search).has('panel');
   // in-game settings: Keyboard shortcuts folded away unless you open them with the arrow (remembered)
@@ -58,7 +58,7 @@
   const totalW = (r) => r.power?.total ?? (r.cpu.power == null && r.gpu.power == null ? null : (r.cpu.power || 0) + (r.gpu.power || 0));
   // Whole PC = CPU + GPU (measured) + the rest (motherboard, RAM, drives, fans — estimated). Falls back to CPU + GPU.
   const systemW = (r) => r.power?.system ?? totalW(r);
-  const powerSub = (s) => `≈ whole PC · CPU ${f0(s.cpu.power)} + GPU ${f0(s.gpu.power)} W measured${s.power?.rest != null ? ` + rest ≈ ${s.power.rest} W` : ''}`;
+  const powerSub = (s) => (s.power?.system != null ? 'Whole PC, estimated' : 'CPU + GPU');
 
   // Your limits (Setup → Temperature limits): below "warm" = OK, from "warm" = Warm, from "hot" = Hot
   const TEMP_DEFAULTS = { cpu: { warm: 80, hot: 90 }, gpu: { warm: 80, hot: 88 } };
@@ -952,27 +952,30 @@
     const perGame = [3, 4, 5].includes(state.settings.sessionsPerGame) ? state.settings.sessionsPerGame : 3;
     const when = (s) => new Date(s.startedAt).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
     // Latest first: every session, newest on top, whatever the game
+    // (the bar: this session's average FPS next to the fastest one in the list)
+    const topFps = Math.max(0, ...list.map((s) => s.summary?.avgFps || 0));
     const fullRow = (s) => {
       const m = s.summary || {};
       const tl = tagLine(s.tags);
       return `<button class="session-row" data-id="${esc(s.id)}">
-        <div><div class="nm">${esc(s.name || 'Recording…')}${s.live ? '<span class="live">● RECORDING</span>' : ''}</div><div class="dt">${when(s)}<span class="sz">${fmtSize(s.size)}</span>${s.shots ? `<span class="sz">· ${s.shots} screenshot${s.shots > 1 ? 's' : ''}</span>` : ''}</div>
-          ${tl ? `<div class="tagline">${tl}</div>` : ''}</div>
-        <div class="c">Duration<b>${fmtDur(m.duration || 0)}</b></div>
-        <div class="c">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
-        <div class="c">CPU avg<b>${m.cpuTemp ? Math.round(m.cpuTemp.avg) + '°' : '--'}</b></div>
-        <div class="c">GPU avg<b>${m.gpuTemp ? Math.round(m.gpuTemp.avg) + '°' : '--'}</b></div>
+        <div><div class="nm">${esc(s.name || 'Recording…')}${s.live ? '<span class="live">● RECORDING</span>' : ''}</div><div class="dt">${when(s)}</div>
+          <div class="dt">${fmtDur(m.duration || 0)} · ${fmtSize(s.size)}${s.shots ? ` · ${s.shots} screenshot${s.shots > 1 ? 's' : ''}` : ''}</div></div>
+        <div class="c fps">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
+        <div class="fpsb">${m.avgFps && topFps ? `<i style="width:${Math.max(2, Math.round((m.avgFps / topFps) * 100))}%" title="The longest bar is the fastest session in this list (${topFps} FPS)"></i>` : ''}${tl ? `<div class="tagline">${tl}</div>` : ''}</div>
+        <div class="c t-cpu">CPU avg<b>${m.cpuTemp ? Math.round(m.cpuTemp.avg) + '°' : '--'}</b></div>
+        <div class="c t-gpu">GPU avg<b>${m.gpuTemp ? Math.round(m.gpuTemp.avg) + '°' : '--'}</b></div>
         <div class="c">›</div></button>`;
     };
     // By game: only the FPS and the key settings, so you can compare sessions of the same game at a glance
-    const gameRow = (s) => {
+    // (the bar: next to the fastest session of the same game)
+    const gameRow = (s, best) => {
       const m = s.summary || {};
       return `<button class="session-row game-row" data-id="${esc(s.id)}">
         <div><div class="nm">${when(s)}${s.live ? '<span class="live">● RECORDING</span>' : ''}</div><div class="dt">${fmtDur(m.duration || 0)}${s.shots ? ` · ${s.shots} screenshot${s.shots > 1 ? 's' : ''}` : ''}</div></div>
-        <div class="c">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
+        <div class="c fps">Avg FPS<b>${m.avgFps ?? '--'}</b></div>
         <div class="c">1% low<b>${m.low1 ?? '--'}</b></div>
         <div class="c">›</div>
-        <div class="tagline gr-tags">${tagLine(s.tags) || '<span class="fd">No graphics settings saved</span>'}</div></button>`;
+        <div class="fpsb gr-tags">${m.avgFps && best ? `<i style="width:${Math.max(2, Math.round((m.avgFps / best) * 100))}%" title="The longest bar is the fastest session of this game (${best} FPS)"></i>` : ''}<div class="tagline">${tagLine(s.tags) || '<span class="fd">No graphics settings saved</span>'}</div></div></button>`;
     };
     let body;
     if (!list.length) body = '<div class="card"><div class="empty">No sessions yet. Press <b>Start recording</b>, play for a while, then press it again.</div></div>';
@@ -989,7 +992,7 @@
         const best = Math.max(...ss.map((s) => s.summary?.avgFps || 0));
         const more = ss.length - perGame;
         return [g, `<div class="card game-card"><h2>${esc(g)}</h2><div class="sub">${ss.length} session${ss.length > 1 ? 's' : ''}${best ? ` · best average ${best} FPS` : ''}</div>
-          <div class="gc-list ${more > 0 ? 'scrolls' : ''}">${ss.map(gameRow).join('')}</div>
+          <div class="gc-list ${more > 0 ? 'scrolls' : ''}">${ss.map((s) => gameRow(s, best)).join('')}</div>
           ${more > 0 ? `<div class="gc-more">↓ ${more} older — scroll the list</div>` : ''}</div>`, { w: 'half', fixedHeight: true }];
       }));
     }
@@ -1477,7 +1480,7 @@
       series: [['CPU', 'cp'], ['GPU', 'gp'], ['CPU + GPU', 'tp'], ['Whole PC ≈', 'sp']] },
     { id: 'clocks', name: 'Clock speed', sub: 'MHz — CPU = its fastest core', unit: ' MHz', sugMin: 0, stats: true, series: [['CPU', 'cc'], ['GPU', 'gc']] },
     { id: 'latency', name: 'Latency', sub: 'ms — lower feels more responsive. Render latency: from the start of a frame until it is on the screen (every game). PC latency: only games with NVIDIA Reflex', unit: ' ms', sugMin: 0, stats: true, series: [['Render latency', 'lat'], ['PC latency (Reflex)', 'pcl']] },
-    { id: 'bottleneck', name: 'Bottleneck', sub: '% of each frame the graphics card and the processor were busy. Near 100% = that part is the limit (GPU-bound / CPU-bound). Both lower = an FPS cap, V-Sync or the game holds the FPS', unit: '%', min: 0, max: 100, stats: true, series: [['GPU busy', 'gb'], ['CPU busy', 'cb']], note: BOUND_NOTE },
+    { id: 'bottleneck', name: 'Bottleneck', sub: '% of each frame the graphics card and the processor were busy. Near 100% = that part is the limit (GPU-bound / CPU-bound). Both lower = an FPS cap, V-Sync or the game holds the FPS', unit: '%', min: 0, max: 100, stats: true, series: [['CPU busy', 'cb'], ['GPU busy', 'gb']], note: BOUND_NOTE },
     { id: 'drives', name: 'Drives', sub: '°C of each SSD — NVMe drives get hot while loading; around 70–80 °C they slow down', unit: '°', sugMin: 25, arr: 'dt' },
     { id: 'diskio', name: 'Drive speed', sub: 'MB/s read and written by all drives together — loading screens show as spikes', unit: ' MB/s', sugMin: 0, stats: true, series: [['Read', 'dr'], ['Write', 'dw']] },
     { id: 'battery', name: 'Battery', sub: 'Laptop: battery charge % during the session — green where it went up (charging), red where it went down (on battery)', unit: '%', min: 0, max: 100, laptop: true, series: [['Battery', 'bp']] },
@@ -1907,18 +1910,20 @@
         ${PANEL ? '<button class="btn panel-close" id="panelClose" title="Close (Esc)">✕</button>' : ''}</div>
       ${state.settings.fsWarnHidden ? '' : `<div class="banner fs-warn" id="fsWarn">${lineIc('warn')}<div><b>Doesn't show in Exclusive fullscreen.</b> Set your game to <b>Borderless</b> or <b>Windowed fullscreen</b> in its video settings.${PANEL ? '' : ' <button class="linkish fs-more" id="fsMore">Why, and what else to check ›</button>'}</div><button class="fs-x" id="fsX" title="Got it — don't show this again (the full tip stays at the bottom of this page)">✕</button></div>`}
       <div class="card">
-        <div class="ov-steps">
+        <div class="ov-top"><div class="ov-steps"><div class="ov-side">
           <div><div class="ov-step"><b>1</b> Choose the style</div><div class="seg" id="ovStyle">${styles.map(([v, l, t]) => `<button data-v="${v}" title="${t}" class="${style() === v ? 'on' : ''}">${l}</button>`).join('')}</div><div class="ov-tip">Each style keeps its own items, corner, size and colours.</div></div>
           <div id="ovScreenStep" class="ov-step-screen" hidden><div class="ov-step"><b>2</b> Choose the screen</div><div class="seg" id="ovDisp"></div><div class="ov-tip">If it's turned off or unplugged, the overlay moves to the main screen and comes back by itself.</div></div>
-          <div><div class="ov-step"><b id="ovNumCorner">2</b> Choose the corner</div><div class="ov-tip">The corner of the screen the overlay sits in. The arrows below move it a little from there.</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="ov-step-corner"><div class="ov-step"><b id="ovNumCorner">2</b> Choose the corner</div><div class="ov-tip">The corner of the screen the overlay sits in. The arrows below move it a little from there.</div><div class="seg" id="ovPos">${corners.map(([v, l]) => `<button data-v="${v}" class="${o.position === v ? 'on' : ''}">${l}</button>`).join('')}</div>
             <div class="ov-nudge" id="ovNudge" title="Click = 10 px, hold to keep moving, Shift + click = 50 px"><span class="fd ov-nudge-lab">Move it a little</span><span class="ov-arrows"><button data-nx="-1" aria-label="Left">←</button><button data-ny="-1" aria-label="Up">↑</button><button data-ny="1" aria-label="Down">↓</button><button data-nx="1" aria-label="Right">→</button></span><span class="ov-nudge-row2"><button class="ov-reset" id="ovOffReset">Back to the corner</button><span class="fd" id="ovOff"></span></span></div></div>
-          <div class="ov-step-items"><div class="ov-step"><b id="ovNumItems">3</b> <span id="ovStep3">Drag each item into a box</span></div><div class="ov-tip" id="ovHelp">Click an item on the screen to take it off. Drop on a full box to swap.</div></div>
+          </div>
+          <div class="ov-step-items"><div class="ov-step"><b id="ovNumItems">3</b> <span id="ovStep3">Drag each item into a box</span></div><div class="ov-tip" id="ovHelp">Click an item on the screen to take it off. Drop on a full box to swap.</div><span class="fd ov-corner-hint">Click a corner of the screen to move the overlay there</span></div>
         </div>
         <div class="ov-screen ${o.position}" id="ovScreen">
           <div class="ov-screen-label">YOUR SCREEN</div>
+          ${corners.map(([v, l]) => `<button class="ov-corner" data-v="${v}" title="Move the overlay to this corner of the screen" ${o.position === v ? 'hidden' : ''}>${l}</button>`).join('')}
           <div class="ov-grid ov-editor ${o.noBg ? 'nobg' : ''}" id="ovGrid" style="--op:${o.opacity}"></div>
           <div id="ovStyled" hidden></div>
-        </div>
+        </div></div>
         <div class="ov-palette-h">Not on the overlay — drag onto the screen or click to add</div>
         <div class="ov-palette" id="ovPal"></div>
         <div class="ov-look">
@@ -2018,7 +2023,7 @@
       const el = $('#ovStyled');
       el.hidden = boxes;
       const s = last();
-      if (boxes || !s) return;
+      if (boxes || !s) return placeCorners();
       const ov = { ...cur(), items };
       el.className = 'ov-' + st + (ov.noBg ? ' nobg' : '');
       el.style.setProperty('--op', ov.opacity);
@@ -2046,6 +2051,33 @@
       const k = Math.min(1, (sc.clientWidth - 24) / el.offsetWidth, (sc.clientHeight - 24) / el.offsetHeight);
       el.style.transformOrigin = `${pos.startsWith('bottom') ? 'bottom' : 'top'} ${pos.endsWith('right') ? 'right' : 'left'}`;
       el.style.transform = k < 1 ? `scale(${k})` : '';
+      placeCorners();
+    }
+    // The corners you can click on the screen picture. Where the overlay itself covers a corner, its button
+    // moves next to the overlay (or above / below it), so every corner can always be clicked
+    function placeCorners() {
+      const sc = $('#ovScreen'), box = style() === 'boxes' ? $('#ovGrid') : $('#ovStyled');
+      if (!sc || !box) return;
+      const S = sc.getBoundingClientRect(), b = box.getBoundingClientRect(), M = 12, GAP = 10;
+      const W = sc.clientWidth, H = sc.clientHeight, R = { l: b.left - S.left, r: b.right - S.left, t: b.top - S.top, b: b.bottom - S.top };
+      const hits = (x, y, w, h, q) => x < q.r + GAP - 2 && x + w > q.l - GAP + 2 && y < q.b + GAP - 2 && y + h > q.t - GAP + 2;
+      const put = [], moved = [];
+      $$('#ovScreen .ov-corner').forEach((el) => {
+        el.hidden = el.dataset.v === cur().position;
+        const w = el.offsetWidth, h = el.offsetHeight; // (0 = the small window, which has the corner buttons instead)
+        if (el.hidden || !w) return;
+        const right = el.dataset.v.endsWith('right'), bottom = el.dataset.v.startsWith('bottom');
+        const p = { el, w, h, bottom, x: right ? W - M - w : M, y: bottom ? H - M - h : M };
+        if (!hits(p.x, p.y, w, h, R)) return put.push(p);
+        const nx = right ? R.l - GAP - w : R.r + GAP, ny = bottom ? R.t - GAP - h : R.b + GAP;
+        if (nx >= M && nx + w <= W - M) p.x = nx; else if (ny >= M && ny + h <= H - M) p.y = ny;
+        moved.push(p);
+      });
+      for (const p of moved) {
+        for (let i = 0; i < 3 && put.some((q) => hits(p.x, p.y, p.w, p.h, { l: q.x, r: q.x + q.w, t: q.y, b: q.y + q.h })); i++) p.y += (p.bottom ? -1 : 1) * (p.h + GAP);
+        put.push(p);
+      }
+      put.forEach((p) => { p.el.style.left = p.x + 'px'; p.el.style.top = p.y + 'px'; });
     }
     function morph(a, b) {
       const an = [...a.childNodes], bn = [...b.childNodes];
@@ -2274,14 +2306,14 @@
       save({ opacity: Number(e.target.value) }).then(drawPreview);
     };
     $('#ovSc').oninput = (e) => save({ scale: Number(e.target.value) });
-    $('#ovPos').onclick = (e) => {
-      const b = e.target.closest('button');
+    $('#ovPos').onclick = $('#ovScreen').onclick = (e) => {
+      const b = e.target.closest('#ovPos button, .ov-corner');
       if (!b) return;
       const old = cur().position, nu = b.dataset.v;
       // Mirror the layout, so the item that was next to the edge stays next to the edge
       if (old.endsWith('right') !== nu.endsWith('right')) items.forEach((x) => (x.c = COLS - 1 - x.c));
       if (old.startsWith('bottom') !== nu.startsWith('bottom')) items.forEach((x) => (x.r = ROWS - 1 - x.r));
-      $$('#ovPos button').forEach((x) => x.classList.toggle('on', x === b));
+      $$('#ovPos button').forEach((x) => x.classList.toggle('on', x.dataset.v === nu));
       $('#ovScreen').className = 'ov-screen ' + nu;
       save({ position: nu, items: items.map((x) => ({ ...x })), offset: { x: 0, y: 0 } }).then(() => { draw(); drawOff(); });
     };
@@ -2331,7 +2363,7 @@
     drawOff();
     // live values in the preview (only while not dragging)
     // (not while a mouse button is down: redrawing the line / panel would swallow a click on × or the start of a drag)
-    on(window, 'resize', fitPreview);
+    on(window, 'resize', () => { fitPreview(); placeCorners(); });
     let mouseDown = false;
     on(page, 'mousedown', () => (mouseDown = true));
     on(window, 'mouseup', () => (mouseDown = false));
@@ -2368,10 +2400,9 @@
   const RES_CLASSES = [{ id: '1080', label: '1080p', px: 1920 * 1080 }, { id: '1440', label: '1440p', px: 2560 * 1440 }, { id: '2160', label: '4K', px: 3840 * 2160 }];
   const GPU_EXP = 0.85; // the card's time per frame grows a bit slower than the number of pixels
   const BAL_LO = 0.42, BAL_HI = 0.58; // the bar within 8% of its middle = "Balanced — good"
-  // marks on the balance bar: green = the edge of "balanced" (42 / 58), orange = one part clearly limits (30 / 70),
-  // red = one part strongly limits (15 / 85)
-  const BAR_TICKS = [[15, 'bad'], [30, 'mid'], [42, 'good'], [58, 'good'], [70, 'mid'], [85, 'bad']]
-    .map(([p, c]) => `<i class="bn-tick ${c}" style="left:${p}%"></i>`).join('');
+  // the balance bar starts from its middle: to the left = the processor limits, to the right = the graphics card limits.
+  // The green zone in the middle is "balanced" (BAL_LO - BAL_HI).
+  const BAR_ZONE = `<i class="bn-zone" style="left:${BAL_LO * 100}%;width:${(BAL_HI - BAL_LO) * 100}%"></i>`;
   const resOf = (s) => {
     const m = /(\d{3,5})\s*x\s*(\d{3,5})/i.exec(s?.tags?.res || '');
     return m ? { w: +m[1], h: +m[2], px: +m[1] * +m[2] } : null;
@@ -2458,20 +2489,22 @@
       return { rc, per: [], x: null, src: 'Unknown', n: () => 0 };
     });
     const verdictOf = (r) => (r.x == null ? 'unknown' : (r.per.length && r.per.every((y) => y.p.verdict === 'limit')) || r.atTarget ? 'limit' : r.x > BAL_HI ? 'cpu' : r.x < BAL_LO ? 'gpu' : 'balanced');
-    const VERDICT = { cpuLittle: '<b class="bn-cpu">The processor limits a little</b>', cpu: '<b class="bn-cpu">The processor limits</b>', gpu: '<b class="bn-gpu">The graphics card limits</b>', balanced: '<b class="bn-ok">Balanced — good</b>', limit: `<b class="bn-ok">Reaches your ${target} FPS</b>`, unknown: '<span class="fd">Not known for these parts</span>' };
+    const VERDICT = { cpuLittle: '<b class="bn-cpu">Processor, a little</b>', cpu: '<b class="bn-cpu">Processor</b>', gpu: '<b class="bn-gpu">Graphics card</b>', balanced: '<b class="bn-ok">Balanced</b>', limit: `<b class="bn-ok">Reaches your ${target} FPS</b>`, unknown: '<span class="fd">Not known for these parts</span>' };
     const bar = (r) => {
       let v = verdictOf(r);
-      // between the green and the orange marks: the processor limits only a little
+      // just outside the green zone: the processor limits only a little
       if (v === 'cpu' && r.x <= 0.7) v = 'cpuLittle';
       const cpuW = r.x == null ? 50 : Math.round(r.x * 100);
-      const games = r.per.length ? `${r.n('limit') ? `${balanceMode ? 'at the game\'s FPS limit' : 'reaches your target'} in ${r.n('limit')}` : ''}${r.n('cpu') ? ` · processor short in ${r.n('cpu')}` : ''}${r.n('gpu') ? ` · card short in ${r.n('gpu')}` : ''}${r.n('balanced') ? ` · both short in ${r.n('balanced')}` : ''} of ${r.per.length} game${r.per.length > 1 ? 's' : ''}`
+      // how many of the games say the same (hover: what each of the others says)
+      const count = r.n(v === 'cpuLittle' ? 'cpu' : v), all = `${r.per.length} game${r.per.length > 1 ? 's' : ''}`;
+      const detail = r.per.length ? [['limit', balanceMode ? 'At the game\'s FPS limit' : 'Reaches your target'], ['cpu', 'Processor limits'], ['gpu', 'Graphics card limits'], ['balanced', 'Balanced']].filter(([k]) => r.n(k)).map(([k, l]) => `${l}: ${r.n(k)} of ${all}`).join('\n') : '';
+      const games = r.per.length ? (count ? `${count} of ${all}` : `average of ${all}`)
         : r.gpuFps ? `about ${Math.round(Math.min(r.gpuFps, r.cpuFps, target))}${upTo(` of your ${target}`)} FPS` : '';
       return `<button class="bn-row ${state.bnRes === r.rc.id ? 'on' : ''}" data-bnres="${r.rc.id}"><span class="bn-rl">${r.rc.label}${r.rc.id === played && withRes.length ? '<span class="bn-you">you play most</span>' : ''}</span>
         <span class="bn-barw" title="Processor ${cpuW} / ${100 - cpuW} graphics card — 50 / 50 is perfectly balanced">
-          <span class="bn-bar"><i class="bn-c" style="width:${cpuW}%"></i><i class="bn-g" style="width:${100 - cpuW}%"></i><i class="bn-mid"></i></span>
-          ${BAR_TICKS}
+          <span class="bn-bar">${BAR_ZONE}${r.x == null ? '' : cpuW > 50 ? `<i class="bn-c" style="width:${cpuW - 50}%"></i>` : `<i class="bn-g" style="width:${50 - cpuW}%"></i>`}</span><i class="bn-mid"></i>
           <span class="bn-pct">CPU ${cpuW} / ${100 - cpuW} GPU</span></span>
-        <span class="bn-rv">${VERDICT[v]}<span class="fd">${games.replace(/^ · /, '')}</span></span><span class="bn-src ${r.src.replace(/\s/g, '-').toLowerCase()}">${r.src}</span></button>`;
+        <span class="bn-rv"${detail ? ` title="${esc(detail)}"` : ''}>${VERDICT[v]}<span class="fd">${games}</span></span><span class="bn-src ${r.src.replace(/\s/g, '-').toLowerCase()}">${r.src}</span></button>`;
     };
 
     // what holds THIS system back (at the resolution you play): only that part is suggested, in price tiers
@@ -2584,8 +2617,8 @@
     // boxes and cards: move (drag), hide (×), wider / narrower (⇔) and the live chart taller / lower (↕), like the other pages
     const balanceCard = `<div class="card"><h2>Balance by resolution</h2><div class="sub">${rows.some((r) => r.per.length) ? `Each resolution is worked out from the games included at it (Include in "Your games" — ${RES_CLASSES.map((rc) => `${rc.label}: ${incAt(rc.id).length}`).join(', ')}), with the same settings (DLSS included). Click a resolution to see what to upgrade for it.` : games.length ? 'None of your games is included — switch one on in "Your games" (Include).' : 'No sessions with this information yet — this is an estimate from the two parts. Record a session for a real result.'}</div>
         <div class="bn-rows">${rows.map(bar).join('')}</div>
-        <div class="bn-legend"><span>the processor limits</span><span>balanced</span><span>the graphics card limits</span></div></div>`;
-    const liveCard = card('Bottleneck right now', '% of each frame the graphics card and the processor were busy — near 100% = that part limits your FPS', 'cBn', [{ label: 'GPU busy', color: S[0] }, { label: 'CPU busy', color: S[1] }])
+        <div class="bn-legend"><div><span class="bn-cpu">the processor limits</span><span class="bn-ok">balanced</span><span class="bn-gpu">the graphics card limits</span></div></div></div>`;
+    const liveCard = card('Bottleneck right now', '% of each frame the graphics card and the processor were busy — near 100% = that part limits your FPS', 'cBn', [{ label: 'CPU busy', color: S[0] }, { label: 'GPU busy', color: S[1] }])
       .replace(/<\/div>$/, `<div class="chart-note">${BOUND_NOTE}</div></div>`);
     const up = upgrade();
     // laptops: everything works, but some numbers are less exact — say so
@@ -2609,7 +2642,7 @@
         ...(up ? [['c-bn-up', up, { w: 'full', fixedHeight: true }]] : []),
       ], { noResize: true })}
       <div class="chart-note" style="margin:4px 4px 0">How it's worked out: Measured = your sessions. From your sessions = the card's time per frame (it changes with the number of pixels) and the processor's FPS where it was the limit. Estimate = average benchmark results for your parts, not your games. Everything is counted only up to your target: your screen's Hz, or a game's own FPS limit.</div>`;
-    const upLive = liveChart('cBn', [{ label: 'GPU busy', color: S[0], get: (r) => r.fps?.gpuBusy }, { label: 'CPU busy', color: S[1], get: (r) => r.fps?.cpuBusy }], { unit: '%', min: 0, max: 100 });
+    const upLive = liveChart('cBn', [{ label: 'CPU busy', color: S[0], get: (r) => r.fps?.cpuBusy }, { label: 'GPU busy', color: S[1], get: (r) => r.fps?.gpuBusy }], { unit: '%', min: 0, max: 100 });
     const cpuShort = cpuName.replace(/\s+\d+-Core Processor|\(R\)|\(TM\)|^AMD |^Intel /gi, '').trim();
     const drawTiles = () => {
       if (state.dragTile) return;
