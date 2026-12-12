@@ -42,10 +42,12 @@
     [/5090 Laptop/i, 'RTX 5090 Laptop', 130], [/4090 Laptop/i, 'RTX 4090 Laptop', 120], [/5080 Laptop/i, 'RTX 5080 Laptop', 115], [/4080 Laptop/i, 'RTX 4080 Laptop', 105],
     [/5070 Ti Laptop/i, 'RTX 5070 Ti Laptop', 90], [/3080 Ti Laptop/i, 'RTX 3080 Ti Laptop', 80], [/5070 Laptop/i, 'RTX 5070 Laptop', 75], [/4070 Laptop/i, 'RTX 4070 Laptop', 72],
     [/3080 Laptop/i, 'RTX 3080 Laptop', 72], [/5060 Laptop/i, 'RTX 5060 Laptop', 70], [/4060 Laptop/i, 'RTX 4060 Laptop', 66], [/3070 Ti Laptop/i, 'RTX 3070 Ti Laptop', 66],
-    [/3070 Laptop/i, 'RTX 3070 Laptop', 62], [/4050 Laptop/i, 'RTX 4050 Laptop', 52], [/3060 Laptop/i, 'RTX 3060 Laptop', 52], [/2080.*(Laptop|Max-Q)/i, 'RTX 2080 Laptop', 50],
+    [/3070 Laptop/i, 'RTX 3070 Laptop', 62], [/5050.*Laptop/i, 'RTX 5050 Laptop', 56], [/4050 Laptop/i, 'RTX 4050 Laptop', 52], [/3060 Laptop/i, 'RTX 3060 Laptop', 52], [/2080.*(Laptop|Max-Q)/i, 'RTX 2080 Laptop', 50],
     [/2070.*(Laptop|Max-Q)/i, 'RTX 2070 Laptop', 44], [/2060.*(Laptop|Max-Q)/i, 'RTX 2060 Laptop', 38], [/3050 Ti Laptop/i, 'RTX 3050 Ti Laptop', 32], [/3050.*Laptop/i, 'RTX 3050 Laptop', 30],
     [/1660 Ti.*(Laptop|Max-Q)/i, 'GTX 1660 Ti Laptop', 30], [/1650.*(Laptop|Max-Q)/i, 'GTX 1650 Laptop', 20],
-    [/6850M|6800M/i, 'RX 6800M', 70], [/7600S|7600M/i, 'RX 7600S', 50], [/6700M|6650M|6600M/i, 'RX 6600M', 48], [/890M/i, 'Radeon 890M', 22], [/780M/i, 'Radeon 780M', 18], [/680M/i, 'Radeon 680M', 15],
+    [/RTX 2050/i, 'RTX 2050 Laptop', 22], [/MX570/i, 'MX570 Laptop', 20], [/MX550/i, 'MX550 Laptop', 13], [/MX450/i, 'MX450 Laptop', 12], [/MX[23][35]0|MX1[35]0/i, 'MX Laptop', 8],
+    [/6850M|6800M/i, 'RX 6800M', 70], [/7700S/i, 'RX 7700S', 54], [/7600S|7600M/i, 'RX 7600S', 50], [/6700M|6650M|6600M/i, 'RX 6600M', 48], [/RX 5600M/i, 'RX 5600M', 38], [/6500M|6550M/i, 'RX 6500M', 26], [/RX 5500M/i, 'RX 5500M', 25],
+    [/890M/i, 'Radeon 890M', 22], [/Radeon.* 880M/i, 'Radeon 880M', 20], [/Radeon.* 760M/i, 'Radeon 760M', 15], [/780M/i, 'Radeon 780M', 18], [/680M/i, 'Radeon 680M', 15],
     // NVIDIA desktop
     [/RTX 5090/i, 'RTX 5090', 230], [/RTX 4090/i, 'RTX 4090', 190], [/RTX 5080/i, 'RTX 5080', 160], [/4080 SUPER/i, 'RTX 4080 Super', 150], [/RTX 4080/i, 'RTX 4080', 145],
     [/5070 Ti/i, 'RTX 5070 Ti', 140], [/4070 Ti SUPER/i, 'RTX 4070 Ti Super', 128], [/4070 Ti/i, 'RTX 4070 Ti', 118], [/RTX 5070/i, 'RTX 5070', 112], [/4070 SUPER/i, 'RTX 4070 Super', 108],
@@ -53,7 +55,7 @@
     [/5060 Ti/i, 'RTX 5060 Ti', 85], [/4060 Ti/i, 'RTX 4060 Ti', 75], [/3070 Ti/i, 'RTX 3070 Ti', 76], [/RTX 3070/i, 'RTX 3070', 72], [/RTX 5060/i, 'RTX 5060', 72],
     [/2080 Ti/i, 'RTX 2080 Ti', 70], [/3060 Ti/i, 'RTX 3060 Ti', 64], [/2080 SUPER|RTX 2080/i, 'RTX 2080', 60], [/RTX 4060/i, 'RTX 4060', 60], [/2070 SUPER/i, 'RTX 2070 Super', 55],
     [/RTX 2070/i, 'RTX 2070', 50], [/RTX 3060/i, 'RTX 3060', 50], [/1080 Ti/i, 'GTX 1080 Ti', 50], [/2060 SUPER/i, 'RTX 2060 Super', 48], [/RTX 2060/i, 'RTX 2060', 42],
-    [/RTX 3050/i, 'RTX 3050', 34], [/1660 (SUPER|Ti)/i, 'GTX 1660 Super', 35], [/GTX 1080/i, 'GTX 1080', 40], [/GTX 1660/i, 'GTX 1660', 31], [/GTX 1070/i, 'GTX 1070', 32], [/GTX 1650/i, 'GTX 1650', 22], [/GTX 1060/i, 'GTX 1060', 24],
+    [/RTX 5050/i, 'RTX 5050', 54], [/RTX 3050/i, 'RTX 3050', 34], [/1660 (SUPER|Ti)/i, 'GTX 1660 Super', 35], [/GTX 1080/i, 'GTX 1080', 40], [/GTX 1660/i, 'GTX 1660', 31], [/GTX 1070/i, 'GTX 1070', 32], [/GTX 1650/i, 'GTX 1650', 22], [/GTX 1060/i, 'GTX 1060', 24], [/1050 Ti/i, 'GTX 1050 Ti', 15], [/GTX 1050/i, 'GTX 1050', 12],
     // AMD desktop
     [/9070 XT/i, 'RX 9070 XT', 140], [/RX 9070/i, 'RX 9070', 125], [/9060 XT/i, 'RX 9060 XT', 80], [/7900 XTX/i, 'RX 7900 XTX', 150], [/7900 XT\b/i, 'RX 7900 XT', 130], [/7900 GRE/i, 'RX 7900 GRE', 112],
     [/7800 XT/i, 'RX 7800 XT', 104], [/7700 XT/i, 'RX 7700 XT', 88], [/7600 XT/i, 'RX 7600 XT', 60], [/RX 7600/i, 'RX 7600', 58], [/6950 XT/i, 'RX 6950 XT', 108], [/6900 XT/i, 'RX 6900 XT', 100],
@@ -91,7 +93,10 @@
     for (const x of list) if (x[0].test(n)) return x;
     return null;
   };
+  // Graphics built into the processor, by name (same test as builtInGpu in src/sensors.js)
+  const builtIn = (name) => { const n = String(name || '').trim(); return /Radeon(\(TM\))?(\s+(RX )?Vega ([3-9]|1[01])|\s+R[2-7])?\s+Graphics$|Radeon(\(TM\))?\s+([6-8]\d0M|80[456]0S)\b/i.test(n) || (/Intel/i.test(n) && !/Arc.*\b[AB]\d{2,3}/i.test(n)); };
   window.HWDB = {
+    builtIn,
     cpu: (name) => { const x = find(CPUS, name); return x ? { name: x[1], fps: x[2], socket: x[3], laptop: x[3] === 'laptop' } : null; },
     gpu: (name) => { const x = find(GPUS, name); return x ? { name: x[1], fps: x[2], laptop: /Laptop|M$|S$|\d{3}M/.test(x[1]) } : null; },
     gpuBuy: GPU_BUY,

@@ -15,6 +15,9 @@ function pick(list, pred) {
   return list.find(pred) || null;
 }
 
+// Graphics built into the processor, by name (same test as builtIn in ui/hwdb.js)
+const builtInGpu = (name) => { const n = String(name || '').trim(); return /Radeon(\(TM\))?(\s+(RX )?Vega ([3-9]|1[01])|\s+R[2-7])?\s+Graphics$|Radeon(\(TM\))?\s+([6-8]\d0M|80[456]0S)\b/i.test(n) || (/Intel/i.test(n) && !/Arc.*\b[AB]\d{2,3}/i.test(n)); };
+
 class Sensors extends EventEmitter {
   constructor() {
     super();
@@ -112,8 +115,9 @@ class Sensors extends EventEmitter {
     const coreClocks = cpuS.filter((x) => x.t === 'Clock' && /Core #/i.test(x.n)).map((x) => x.v).filter((v) => v > 0);
     const cpuClock = coreClocks.length ? Math.round(Math.max(...coreClocks)) : null;
 
-    // ---- GPU (first dedicated GPU)
-    const gpuName = (gpuS.find((x) => x.hw === 'GpuNvidia' || x.hw === 'GpuAmd') || gpuS[0])?.hn || null;
+    // ---- GPU (the first dedicated one; graphics built into the processor only when there is nothing else —
+    // many laptops have both, and an AMD processor's own graphics come before the NVIDIA card in the list)
+    const gpuName = (gpuS.find((x) => !builtInGpu(x.hn)) || gpuS[0])?.hn || null;
     const g = gpuS.filter((x) => x.hn === gpuName);
     const gpuFans = [];
     for (const f of g.filter((x) => x.t === 'Fan')) {

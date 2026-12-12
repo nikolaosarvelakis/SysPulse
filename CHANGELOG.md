@@ -2,6 +2,13 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-12 — Laptop: battery and graphics card (v0.2.5)
+
+- **Laptop — Battery charge:** look at the last **10 min, 30 min, 1 h, 2 h or 5 h**. "Earlier" still goes back up to 7 days.
+- **Laptop — Recent charging & battery use:** the date shows next to the day, for example *Sat 12/12 16:24*.
+- **Laptops with two graphics cards:** SysPulse now reads the dedicated card, not the graphics built into the processor, so its temperature and usage are the right ones.
+- **Bottleneck:** it knows more laptop graphics cards (RTX 5050, RTX 2050, MX and more), and says when the graphics are built into the processor.
+
 ## 2026-12-12 — App color, new look, move things around (v0.2.4)
 
 - **App color** (Setup → App): **Standard**, **White** or **Reverse**, for the whole app. They are built in, nothing to download.

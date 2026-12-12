@@ -2479,7 +2479,10 @@
     const s0 = last() || {};
     const laptop = isLaptop();
     const cpuName = st.static?.cpu || s0.cpu?.name || '';
-    const gpuName = s0.gpu?.name || String(st.static?.gpu || '').split(',').pop().trim();
+    // (a laptop can have two: built into the processor + a dedicated one that sleeps — then Windows' list has the dedicated one)
+    const winGpus = String(st.static?.gpu || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const sensorGpu = s0.gpu?.name || '';
+    const gpuName = (sensorGpu && !window.HWDB?.builtIn(sensorGpu) ? sensorGpu : winGpus.find((n) => window.HWDB?.gpu(n) && !window.HWDB.builtIn(n))) || sensorGpu || winGpus[winGpus.length - 1] || '';
     const hw = { cpu: window.HWDB?.cpu(cpuName), gpu: window.HWDB?.gpu(gpuName) };
     // your target: the most FPS your screen shows (its Hz); a game's own FPS limit lowers it for that game
     const screens = await cp.displays().catch(() => []);
@@ -2696,7 +2699,7 @@
         T('bn-target', balanceMode ? tile('Your target', 'None', '', `Hardware balance: your ${hz} Hz screen isn't counted`)
           : tile('Your target', target, 'FPS', `Your ${hz} Hz screen — a game's own FPS limit counts instead when lower`)),
         T('bn-cpu', tile('Processor', esc(cpuShort || 'Unknown'), '', hw.cpu ? (hw.cpu.socket === 'laptop' ? 'Laptop processor' : 'Socket ' + hw.cpu.socket) : 'Not in SysPulse\'s list', '', 'txt')),
-        T('bn-gpu', tile('Graphics card', esc(gpuName.replace(/^NVIDIA GeForce |^AMD Radeon |^Intel\(R\) /i, '') || 'Unknown'), '', hw.gpu ? (hw.gpu.laptop ? 'Laptop graphics card' : 'Desktop graphics card') : 'Not in SysPulse\'s list', '', 'txt')),
+        T('bn-gpu', tile('Graphics card', esc(gpuName.replace(/^NVIDIA GeForce |^AMD Radeon |^Intel\(R\) /i, '') || 'Unknown'), '', window.HWDB?.builtIn(gpuName) ? 'Built into the processor' : hw.gpu ? (laptop || hw.gpu.laptop ? 'Laptop graphics card' : 'Desktop graphics card') : gpuName ? 'No speed estimate for it yet' : 'Not found', '', 'txt')),
       ]);
     };
     drawTiles();
@@ -2833,6 +2836,8 @@
   }
   const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const dayClock = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  // with the date too: "Sat 12/12 17:22" (day/month)
+  const dateClock = (t) => { const d = new Date(t), z = (n) => String(n).padStart(2, '0'); return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${z(d.getDate())}/${z(d.getMonth() + 1)} ${clock(t)}`; };
   pages.laptop = () => {
     const s0 = last();
     if (!s0?.battery) {
@@ -2853,8 +2858,8 @@
       <div class="tiles one-row many" id="tiles"></div>
       ${chartsArea('laptop', [
         ['c-bat-log', '<div class="card"><h2>Recent charging & battery use</h2><div class="sub">Each time you unplug or plug in, SysPulse notes how much the battery went down or up, and in how long (kept while SysPulse runs).</div><div id="batLog"></div></div>', { w: 'full', fixedHeight: true }],
-        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last hours (kept 7 days). Click a green or red part to see that period and what you played.</div></div><div class="grow"></div>
-            <div class="seg" id="bhRange">${[5, 12, 24, 48, 168].map((h) => `<button data-h="${h}" class="${(state.batRange || 5) === h ? 'on' : ''}">${h >= 48 ? h / 24 + ' d' : h + ' h'}</button>`).join('')}</div>
+        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last minutes or hours. "Earlier" goes back up to 7 days.</div></div><div class="grow"></div>
+            <div class="seg" id="bhRange">${[1 / 6, 0.5, 1, 2, 5].map((h) => `<button data-h="${h}" class="${(state.batRange || 5) === h ? 'on' : ''}">${h < 1 ? Math.round(h * 60) + ' min' : h + ' h'}</button>`).join('')}</div>
             <div class="bh-nav"><button class="btn" id="bhPrev" title="Earlier">‹ Earlier</button><button class="btn" id="bhNow">Now</button><button class="btn" id="bhNext" title="Later">Later ›</button></div></div>
           ${legend(pLegend)}<div class="chart"><canvas id="cBh"></canvas></div><div id="bhPick" class="bh-pick"></div></div>`, { w: 'full', h: 'l' }],
         ['c-bat-rate', card('Charging / using', 'Watts: + = charging, − = running on the battery', 'cBr', rLegend), { w: 'full', h: 'm' }],
@@ -2878,7 +2883,7 @@
         const p = batPace(x.mode, x.from, x.to, x.endT - x.startT);
         const on = x.mode === 'battery';
         return `<tr><td><span class="bl-k"><span class="bl-dot ${on ? 'bat' : 'chg'}"></span><b>${on ? 'On battery' : 'Charging'}</b></span></td>
-          <td>${dayClock(x.startT)} – ${clock(x.endT)}</td><td>${x.from}% → ${x.to}%</td>
+          <td>${dateClock(x.startT)} – ${new Date(x.startT).toDateString() === new Date(x.endT).toDateString() ? clock(x.endT) : dateClock(x.endT)}</td><td>${x.from}% → ${x.to}%</td>
           <td><b>${p.diff > 0 ? '+' : '−'}${Math.abs(p.diff)}%</b> in ${fmtSpan(p.ms)}</td><td class="fd">${p.perHour != null ? `≈ ${Math.round(p.perHour)}% per hour` : ''}</td></tr>`;
       }).join('')}</table>${more}` : '<div class="empty">Nothing yet — unplug or plug in your laptop, and the time it took is noted here.</div>';
       if ($('#batAll')) $('#batAll').onclick = () => { state.batLogAll = !state.batLogAll; drawLog(); };
@@ -2975,7 +2980,7 @@
       for (; t <= scale.max; t += tickStep) ticks.push({ value: t });
       scale.ticks = ticks;
     };
-    ch.options.plugins.tooltip.callbacks.title = (items) => (items.length ? dayClock(items[0].parsed.x) : '');
+    ch.options.plugins.tooltip.callbacks.title = (items) => (items.length ? dateClock(items[0].parsed.x) : '');
 
     const draw = () => {
       const pts = all();
@@ -2988,7 +2993,7 @@
       // not that much history yet: show just what there is (zoomed in), not an empty chart
       if (!state.batEnd && first > start) start = Math.max(start, first - Math.max(60000, (now - first) * 0.03));
       const span = end - start;
-      const step = span <= 1.5 * 3600e3 ? 15 * 60000 : span <= 3 * 3600e3 ? 30 * 60000 : span <= 8 * 3600e3 ? 3600e3 : span <= 14 * 3600e3 ? 2 * 3600e3
+      const step = span <= 12 * 60000 ? 60000 : span <= 35 * 60000 ? 5 * 60000 : span <= 65 * 60000 ? 10 * 60000 : span <= 1.5 * 3600e3 ? 15 * 60000 : span <= 3 * 3600e3 ? 30 * 60000 : span <= 8 * 3600e3 ? 3600e3 : span <= 14 * 3600e3 ? 2 * 3600e3
         : span <= 26 * 3600e3 ? 3 * 3600e3 : span <= 50 * 3600e3 ? 6 * 3600e3 : 24 * 3600e3;
       ch.options.scales.x.min = start;
       ch.options.scales.x.max = end;
@@ -3023,7 +3028,7 @@
       const name = s === 'b' ? 'On battery' : s === 'c' ? 'Charging' : 'Plugged in, not charging';
       const played = sessions.filter((x2) => x2.startedAt < pickRun.b && x2.startedAt + (x2.summary?.duration || 0) * 1000 > pickRun.a);
       $('#bhPick').innerHTML = `<div class="bh-row"><span class="bl-k"><span class="bl-dot" style="background:${COL[s]}"></span><b>${name}</b></span>
-          <span>${dayClock(pickRun.a)} – ${clock(pickRun.b)}</span><span>${from}% → ${to}%</span>
+          <span>${dateClock(pickRun.a)} – ${new Date(pickRun.a).toDateString() === new Date(pickRun.b).toDateString() ? clock(pickRun.b) : dateClock(pickRun.b)}</span><span>${from}% → ${to}%</span>
           <span><b>${p.diff > 0 ? '+' : p.diff < 0 ? '−' : ''}${Math.abs(p.diff)}%</b> in ${fmtSpan(p.ms)}</span>${p.perHour != null ? `<span class="fd">≈ ${Math.round(p.perHour)}% per hour</span>` : ''}
           <button class="bh-x" id="bhX" title="Close">×</button></div>
         <div class="bh-played">${played.length ? `<span class="fd">Played then:</span> ${played.map((x2) => `<button class="tag bh-sess" data-open-session="${esc(x2.id)}">${esc(x2.game || x2.name || 'Session')} · ${clock(x2.startedAt)} · ${fmtLeft(x2.summary?.duration || 60)} ›</button>`).join('')}`
