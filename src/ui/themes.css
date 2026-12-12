@@ -72,7 +72,7 @@
   /* chart colours: purple, yellow, light blue first, then red, blue, green (+ pink, orange). Checked for colour-blind readers. */
   --s1: #8f62f2; --s2: #bb8d00; --s3: #1898c4; --s4: #cc2448; --s5: #3d7bff; --s6: #16a05c; --s7: #d9559f; --s8: #d9701f;
 }
-[data-theme="ember"] .sidebar, [data-theme="ember"] .titlebar { background: #000; }
+[data-theme="ember"] .sidebar, [data-theme="ember"] .titlebar { background: var(--side); }
 /* selected menu item: a raised "3D" button — light edge on top, darker at the bottom, soft shadow under it */
 [data-theme="ember"] .sidebar button.active {
   background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.30) 0%, rgba(var(--accent-rgb), 0.12) 55%, rgba(var(--accent-rgb), 0.08) 100%);
@@ -83,6 +83,18 @@
 }
 [data-theme="ember"] .sidebar button { border: 1px solid transparent; }
 [data-theme="ember"] .sidebar button:hover:not(.active) { background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)); }
+
+/* Grey background: clearly lighter than the black menu, also on IPS screens (where black looks dark grey).
+   The boxes are a step lighter than it, the rows / fields inside them a step darker. */
+:root[data-theme="ember"] {
+  --page: #292a2e; --surface: #1e1f22; --surface-2: #26272b; --muted: #a6a5a0;
+  --tile-a: #4b4c52; --tile-b: #3c3d42; --tile-l: #b9b9b4; --card-a: #36373c; --card-b: #303135; --btn-h: #34353a;
+  --first-a: #f1f1f3; --first-b: #dedee2; --first-l: #55555a; --first-v: #141416; /* the first box on the FPS page */
+  --nav: #a7a7a2; --nav-on: #fff; --shade: rgba(0, 0, 0, 0.35);
+}
+[data-theme="ember"][data-tiles="hyper"] .tile { background: linear-gradient(180deg, var(--tile-a) 0%, var(--tile-b) 100%); }
+[data-theme="ember"][data-tiles="hyper"] .card { background: linear-gradient(180deg, var(--card-a), var(--card-b)); }
+[data-theme="ember"] .btn:hover:not(.primary, .danger-fill) { background: var(--btn-h); }
 
 /* background options behind the boxes (data-bg) */
 :root[data-bg="grey"] { --page: #232326; }                 /* clear dark grey */
@@ -117,20 +129,19 @@
 .sidebar button.active { font-weight: 700; }
 
 /* ===== Left menu: hide the names (icons only), with the button at the top — like Spotify's library ===== */
-.nav-toggle { flex: none; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 32px; margin: -4px 0 0 6px; border-radius: 10px;
-  color: #8c8c90; cursor: pointer; transition: background 0.15s, color 0.15s; }
-.nav-toggle:hover, .nav-toggle:focus-visible { background: rgba(255, 255, 255, 0.07); color: #fff; outline: none; }
+.nav-toggle { flex: none; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 32px; margin: -4px 0 0 8px; border-radius: 10px;
+  color: var(--nav, #8c8c90); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.nav-toggle:hover, .nav-toggle:focus-visible { background: rgba(var(--w), 0.07); color: var(--nav-on, #fff); outline: none; }
 .nav-toggle svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .nav-toggle .nt-arrow { transition: transform 0.2s; transform-origin: 14.5px 12px; }
-.sidebar { transition: width 0.18s ease, padding 0.18s ease; }
+/* closing: only the right side moves in. The icons stay exactly where they are, the names fade away. */
+.sidebar { transition: width 0.2s ease; overflow-x: hidden; }
 .sidebar button { position: relative; }
-.sidebar .nl { white-space: nowrap; overflow: hidden; }
-html.nav-min .sidebar { width: 84px !important; padding-left: 12px !important; padding-right: 12px !important; }
-html.nav-min .sidebar button { justify-content: center; padding: 0 !important; gap: 0 !important; }
-html.nav-min .sidebar .nl { display: none; }
-html.nav-min .nav-toggle { align-self: center; margin-left: 0; }
+.sidebar button svg { flex: none; }
+.sidebar .nl { white-space: nowrap; overflow: hidden; min-width: 0; transition: opacity 0.14s ease; }
+html.nav-min .sidebar { width: 81px !important; } /* 12 + a 56 px button (the icon in its middle) + 12 + the line */
+html.nav-min .sidebar .nl { opacity: 0; }
 html.nav-min .nav-toggle .nt-arrow { transform: scaleX(-1); }
-html.nav-min .nav-sep { margin-left: 0 !important; margin-right: 0 !important; }
 html.nav-min .sidebar .nav-dot { position: absolute; top: 7px; right: 7px; margin: 0; }
 [data-layout="top"] .nav-toggle { display: none; }
 
@@ -145,17 +156,17 @@ html.nav-min .sidebar .nav-dot { position: absolute; top: 7px; right: 7px; margi
 [data-layout="top"] .nav-dot { position: static; margin-left: 4px; }
 
 /* ===== PREVIEW: info boxes in the Xiaomi HyperOS control-centre style (data-tiles="hyper", ?tiles=hyper) ===== */
-[data-tiles="hyper"] .tile { border-radius: 28px; padding: 16px 18px; border: 1px solid rgba(255, 255, 255, 0.07);
+[data-tiles="hyper"] .tile { border-radius: 28px; padding: 16px 18px; border: 1px solid rgba(var(--w), 0.07);
   background: linear-gradient(180deg, #3a3a3d 0%, #2b2b2e 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 22px rgba(0, 0, 0, 0.35); }
-[data-tiles="hyper"] .tile .l { color: #b9b9b4; }
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 22px var(--shade, rgba(0, 0, 0, 0.35)); }
+[data-tiles="hyper"] .tile .l { color: var(--tile-l, #b9b9b4); }
 [data-tiles="hyper"] .tile .v { font-size: 34px; }
 /* on the FPS page only, the first box is "on", like the Wi-Fi tile: light background, dark text */
-[data-tiles="hyper"] #tiles.fps-tiles .tile:first-child { background: linear-gradient(180deg, #f1f1f3, #dedee2); border-color: transparent; }
-[data-tiles="hyper"] #tiles.fps-tiles .tile:first-child .l, [data-tiles="hyper"] #tiles.fps-tiles .tile:first-child .s { color: #55555a; }
-[data-tiles="hyper"] #tiles.fps-tiles .tile:first-child .v { color: #141416; }
+[data-tiles="hyper"] #tiles.fps-tiles .tile:first-child { background: linear-gradient(180deg, var(--first-a, #f1f1f3), var(--first-b, #dedee2)); border-color: transparent; }
+[data-tiles="hyper"] #tiles.fps-tiles .tile:first-child .l, [data-tiles="hyper"] #tiles.fps-tiles .tile:first-child .s { color: var(--first-l, #55555a); }
+[data-tiles="hyper"] #tiles.fps-tiles .tile:first-child .v { color: var(--first-v, #141416); }
 [data-tiles="hyper"] .tile .status-chip { width: 26px; height: 26px; }
-[data-tiles="hyper"] .card { border-radius: 28px; border-color: rgba(255, 255, 255, 0.06);
+[data-tiles="hyper"] .card { border-radius: 28px; border-color: rgba(var(--w), 0.06);
   background: linear-gradient(180deg, #232325, #1b1b1d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 [data-tiles="hyper"] .banner { border-radius: 22px; }
 [data-tiles="hyper"] .btn, [data-tiles="hyper"] .rec-btn { border-radius: 999px; }
@@ -164,7 +175,7 @@ html.nav-min .sidebar .nav-dot { position: absolute; top: 7px; right: 7px; margi
    ?nav=box     : every item is a dark box; the selected one is a bit lighter (still darker than the chart boxes)
    ?nav=box-sel : only the selected item is a box (a bit darker than the chart boxes) */
 [data-nav] .sidebar { gap: 8px !important; }
-[data-nav][data-theme] .sidebar button { border-radius: 18px; color: #a7a7a2; }
+[data-nav][data-theme] .sidebar button { border-radius: 18px; color: var(--nav, #a7a7a2); }
 [data-nav][data-theme] .sidebar button svg { stroke: currentColor; }
 /* selected: box a little darker than the chart boxes (#232325 → #1b1b1d), white text and icon */
 [data-nav][data-theme] .sidebar button.active {
@@ -181,7 +192,7 @@ html.nav-min .sidebar .nav-dot { position: absolute; top: 7px; right: 7px; margi
 }
 [data-nav="box"][data-theme] .sidebar button:hover:not(.active) { background: linear-gradient(180deg, #161618, #111113); }
 [data-nav] .nav-sep { margin: auto 8px 8px !important; } /* (auto on top: Overlay + Setup at the bottom) */
-/* card (the default): every item looks like the app's boxes (Setup, charts); the selected one turns white
+/* card (?nav=card): every item looks like the app's boxes (Setup, charts); the selected one turns white
    with black text and a grey icon, like the "FPS now" box on the FPS page */
 [data-nav="card"][data-theme] .sidebar button:not(.active) {
   background: linear-gradient(180deg, #19191b, #131315); color: #c9c9c4; /* a bit darker than the chart boxes */
@@ -193,3 +204,23 @@ html.nav-min .sidebar .nav-dot { position: absolute; top: 7px; right: 7px; margi
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55);
 }
 [data-nav="card"][data-theme] .sidebar button.active svg { stroke: #55555a; }
+
+/* plain (?nav=plain): no boxes at all; the selected one is white, with a small line at the left edge */
+[data-nav="plain"] .sidebar { gap: 2px !important; }
+[data-nav="plain"][data-theme] .sidebar button { color: #8f8f8b; overflow: visible; }
+[data-nav="plain"][data-theme] .sidebar button:hover:not(.active) { background: none; color: #fff; }
+[data-nav="plain"][data-theme] .sidebar button.active { background: none; border-color: transparent; box-shadow: none; }
+[data-nav="plain"][data-theme] .sidebar button.active svg { stroke: var(--accent); }
+[data-nav="plain"][data-theme] .sidebar button.active::before { content: ''; position: absolute; left: -13px; top: 10px; bottom: 10px; width: 4px;
+  border-radius: 0 4px 4px 0; background: var(--accent); }
+
+/* tab (the default): no boxes; the selected one has the page's colour and runs into the page, like a folder tab */
+[data-nav="tab"] .sidebar { gap: 4px !important; padding-right: 0 !important; border-right: 0; }
+[data-nav="tab"][data-theme] .sidebar button { border-radius: 18px 0 0 18px; color: var(--nav, #a7a7a2); }
+[data-nav="tab"][data-theme] .sidebar button:hover:not(.active) { background: none; color: var(--nav-on, #fff); }
+[data-nav="tab"][data-theme] .sidebar button.active svg { stroke: currentColor; }
+[data-nav="tab"][data-theme] .sidebar button.active { text-shadow: none; color: var(--nav-on, #fff); background: var(--page); border-color: transparent; box-shadow: none; z-index: 1; }
+[data-nav="tab"][data-theme] .sidebar button.active::before, [data-nav="tab"][data-theme] .sidebar button.active::after { content: ''; position: absolute;
+  right: -1px; width: 16px; height: 16px; pointer-events: none; }
+[data-nav="tab"][data-theme] .sidebar button.active::before { bottom: calc(100% + 1px); background: radial-gradient(circle at 0 0, transparent 15.5px, var(--page) 16px); }
+[data-nav="tab"][data-theme] .sidebar button.active::after { top: calc(100% + 1px); background: radial-gradient(circle at 0 100%, transparent 15.5px, var(--page) 16px); }

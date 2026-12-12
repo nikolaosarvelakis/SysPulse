@@ -1,0 +1,71 @@
+/* App color (Setup): other values for the named colours of app.css and themes.css. "Standard" is those files as they are. */
+
+/* ===== White ===== */
+:root[data-app="white"] {
+  color-scheme: light;
+  --page: #e9ebef; --side: #ffffff; --surface: #ffffff; --surface-2: #eef0f3; --panel-bg: #e9ebef;
+  --ink: #17191d; --ink-2: #3f434b; --muted: #5f636b;
+  --border: rgba(20, 24, 32, 0.14); --grid: rgba(20, 24, 32, 0.09); --axis: rgba(20, 24, 32, 0.22); --line: rgba(20, 24, 32, 0.14);
+  --w: 20, 24, 32; --hi: #17191d;
+  --good-t: #12791a; --good-t2: #1b7440; --good-t3: #2f7a45; --mid-t: #8a6400; --mid-t2: #95590a; --bad-t: #c02b2b; --info-t: #1d62b8; --warning: #a86a00;
+  --s1: #7a4fe0; --s2: #a37700; --s3: #0f7ba5; --s4: #c21f43; --s5: #2f66e0; --s6: #128a4e; --s7: #c23f88; --s8: #bd5a12;
+  --pop: #ffffff; --pop-2: #dfe2e7; --sw-off: #c3c7ce; --lift: #f1f2f5; --fps-bar: #6f7681;
+  --tile-a: #fbfbfc; --tile-b: #f3f4f6; --tile-l: #565a62; --card-a: #ffffff; --card-b: #fdfdfe; --btn-h: #e2e5ea; --shade: rgba(30, 40, 60, 0.1);
+  --first-a: #2b2d32; --first-b: #1d1f23; --first-l: #bcbec4; --first-v: #ffffff;
+  --nav: #50545c; --nav-on: #111317;
+  --cs-body: #e4e6ea; --cs-edge: #bfc4cc; --cs-front: #d9dce2; --cs-edge2: #c3c8d0; --cs-chip: #f7f8fa; --cs-chip2: #bfc4cc; --cs-lbl: #6a6f78; --cs-mut: #5a5f68;
+  --cs-fan: #f7f8fa; --cs-fan2: #b1b6bf; --cs-ring: #dde0e5; --cs-ring2: #bfc4cc; --cs-blade: #767d88; --cs-hub: #eef0f3; --cs-off: #a3a9b3;
+}
+/* what stays dark on purpose (the screen of a game) keeps its light text */
+:root[data-app="white"] :is(.ov-screen, .overlay-preview, .lightbox) {
+  --ink: #f0efec; --ink-2: #c3c2b7; --muted: #a6a5a0; --border: rgba(255, 255, 255, 0.1); --w: 255, 255, 255; --hi: #fff;
+}
+/* Overlay page: the names in the overlay's own bright colours, darker here so you can read them on white */
+:root[data-app="white"] .ov-color-k { filter: brightness(0.62) saturate(1.4); }
+
+/* sliders in White, and with the Black accent on every background: light line and a black circle (--p = how full, set in app.js) */
+:root:is([data-app="white"], [data-accent-id="black"]) input[type=range] {
+  appearance: none; height: 18px; background: none; cursor: pointer;
+}
+:root:is([data-app="white"], [data-accent-id="black"]) input[type=range]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--p, 50%), #d3d7dd var(--p, 50%));
+}
+:root:is([data-app="white"], [data-accent-id="black"]) input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #17191d;
+}
+/* Black accent: completely black, also on the dark backgrounds (a thin light edge keeps it visible there) */
+:root[data-accent-id="black"] input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(90deg, #000 var(--p, 50%), #d3d7dd var(--p, 50%)); }
+:root[data-accent-id="black"] input[type=range]::-webkit-slider-thumb { background: #000; }
+:root[data-accent-id="black"]:not([data-app="white"]) input[type=range]::-webkit-slider-runnable-track { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3); }
+:root[data-accent-id="black"]:not([data-app="white"]) input[type=range]::-webkit-slider-thumb { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6); }
+
+/* Black accent: the outline of the box / chart / row you are about to swap with, and of the chosen App color, is black too.
+   On the dark backgrounds it has a thin light edge (a black line alone disappears on them). */
+:root[data-accent-id="black"] :is(#tiles .tile, #charts .card, .cl-row).drop-target { outline-color: #000; outline-width: 3px; }
+:root[data-accent-id="black"]:not([data-app="white"]) :is(#tiles .tile, #charts .card).drop-target { box-shadow: 0 0 0 2px var(--page), 0 0 0 6px var(--accent); }
+:root[data-accent-id="black"]:not([data-app="white"]) .cl-row.drop-target { box-shadow: 0 0 0 7px var(--card-b), 0 0 0 11px var(--accent); }
+:root[data-accent-id="black"]:not([data-app="white"]) .ac-opt.on { border-color: #000; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--accent); }
+
+/* Black accent: icons, step numbers and selected items are solid black with white on them, on every background */
+:root[data-accent-id="black"] :is(.lic, .banner.fs-warn .lic, .pg-step > b, .ov-step b, .upd-btn, .gb-go, .upd-tag.you, .centre-btn.on, .ask-chips .ov-chip.on, .chart-list button.on) {
+  background: #000; color: #fff; border-color: rgba(var(--w), 0.3);
+}
+:root[data-accent-id="black"] :is(.lic, .pg-step > b, .ov-step b, .gb-go, .chart-list button.on) { box-shadow: inset 0 0 0 1px rgba(var(--w), 0.16); }
+:root[data-accent-id="black"] .upd-btn:hover { background: #1d1e21; }
+:root[data-accent-id="black"] .chart-list button.on i { background: #fff; }
+:root[data-accent-id="black"] .games-box .gb-go { color: #fff; padding: 7px 13px; border-radius: 99px; }
+/* bars: black on a light line, like the sliders */
+:root[data-accent-id="black"] :is(.drv-table .bar, .upd-prog) { background: #d3d7dd; }
+:root[data-accent-id="black"] :is(.drv-table .bar, .upd-prog) i { background: #000; border-radius: 0; }
+:root[data-accent-id="black"]:not([data-app="white"]) :is(.drv-table .bar, .upd-prog) { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3); }
+:root[data-accent-id="black"] .g-dot.on { background: #000; }
+:root[data-accent-id="black"]:not([data-app="white"]) .g-dot.on { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6); }
+/* boxes with a light tint of the accent: darker instead of greyer */
+:root[data-accent-id="black"]:not([data-app="white"]) :is(.banner.setup-sum, .banner.fs-warn, .pick-banner, .g-step .g-tip, .temp-which, .bn-row.on, .session-list.picking .session-row.picked) { background: rgba(0, 0, 0, 0.32); }
+
+/* ===== Reverse ===== */
+:root[data-app="reverse"] {
+  --page: #000000; --side: #292a2e; --surface: #0c0c0d; --surface-2: #131315; --muted: #9d9c97; --panel-bg: #000000;
+  --tile-a: #303136; --tile-b: #25262a; --card-a: #1c1d20; --card-b: #17181a; --btn-h: #2a2b30; --lift: #303136;
+  --nav: #bdbdb8;
+}

@@ -179,7 +179,7 @@
     deleteSession: async () => true,
     renameSession: async (_id, n) => { session.name = n; return true; },
     openSessionsFolder: async () => {},
-    getSettings: async () => settings,
+    getSettings: async () => ({ ...settings, appColor: localStorage.getItem('coolpulse:app') || 'standard' }),
     setSettings: async (p) => { settings = merge({ ...settings }, p); return settings; },
     overlaySize: () => {},
     openExternal: async () => {},

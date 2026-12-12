@@ -135,7 +135,7 @@
     // (in a table row the button goes inside the first cell)
     const i = html.startsWith('<tr') ? html.indexOf('<td>') + 4 : html.indexOf('>') + 1;
     // info boxes (tiles) can also be dragged onto another box to swap places
-    const drag = html.startsWith('<div class="tile') ? ' draggable="true" title="Drag onto another box to swap places"' : '';
+    const drag = html.startsWith('<div class="tile') ? ' data-drag title="Drag onto another box to swap places"' : '';
     return html.slice(0, i).replace(/^<(div|tr)/, `<$1 data-hid="${page}:${esc(id)}"${drag}`).replace('class="', 'class="hideable ') +
       `<button class="hide-btn" data-hide-btn="${page}:${esc(id)}" title="Hide this">×</button>` + html.slice(i);
   }
@@ -180,7 +180,7 @@
       if (!out) return ''; // hidden
       const lay = opts.noResize ? { ...def } : { ...def, ...(state.settings.chartLayout?.[page]?.[id] || {}) };
       const tools = `<div class="card-tools">
-        <button class="ct-btn drag-handle" draggable="true" data-drag-card="${page}:${esc(id)}" title="Drag onto another card to swap places">⠿</button>
+        <button class="ct-btn drag-handle" data-drag-card="${page}:${esc(id)}" title="Drag onto another card to swap places">⠿</button>
         ${opts.noResize ? '' : `<button class="ct-btn" data-cw="${page}:${esc(id)}" title="${lay.w === 'full' ? 'Make it half width' : 'Make it full width'}">⇔</button>`}
         ${def.fixedHeight || opts.noResize ? '' : `<button class="ct-btn" data-ch="${page}:${esc(id)}" title="Height: ${H_NAMES[lay.h]} — click to change">↕</button>`}</div>`;
       const i = out.indexOf('>') + 1;
@@ -493,9 +493,9 @@
   // ---------------- fans
   // Case types (settings.caseType) and how many fans fit on each side
   const CASE_TYPES = {
-    standard: { name: 'SFF / Mini-ITX – Mid Tower', max: { front: 3, top: 3, rear: 1, bottom: 3, side: 0 } },
-    fishbowl: { name: 'Mid Tower fishbowl', hint: 'glass front, fans on the side — e.g. Corsair 3500X', max: { front: 0, top: 3, rear: 1, bottom: 3, side: 3 } },
-    tower: { name: 'Full / Super Tower', max: { front: 4, top: 4, rear: 2, bottom: 3, side: 3 } },
+    standard: { short: 'Mid Tower', name: 'SFF / Mini-ITX – Mid Tower', max: { front: 3, top: 3, rear: 1, bottom: 3, side: 0 } },
+    fishbowl: { short: 'Fishbowl', name: 'Mid Tower fishbowl', hint: 'glass front, fans on the side — e.g. Corsair 3500X', max: { front: 0, top: 3, rear: 1, bottom: 3, side: 3 } },
+    tower: { short: 'Full Tower', name: 'Full / Super Tower', max: { front: 4, top: 4, rear: 2, bottom: 3, side: 3 } },
   };
   const caseType = () => (CASE_TYPES[state.settings.caseType] ? state.settings.caseType : 'standard');
   const caseMax = () => CASE_TYPES[caseType()].max;
@@ -705,17 +705,21 @@
           Temperatures, usage, power and FPS still work. The graphics card fan is shown if the laptop reports it.</div></div>`, { w: 'full', fixedHeight: true }] : null,
         laptop ? null : ['c-case', `<div class="card case-card">
         <div class="page-head" style="margin-bottom:6px"><div><h2>My PC</h2><div class="sub">Choose your case type, then put each fan where it is (seen from the side, front on the right): ${(() => { const m = caseMax(); return casePos().map((p) => `${m[p]} ${p === 'side' ? 'on the side panel' : POS_NAME[p].toLowerCase()}`).join(', '); })()}.</div></div>
-          <div class="grow"></div>
-          <div class="cooler-pick"><span class="range-l">Case</span><div class="seg" id="caseTypeSeg">${Object.entries(CASE_TYPES).map(([id, t]) =>
-            `<button data-casetype="${id}" class="${caseType() === id ? 'on' : ''}" title="${esc(t.hint || t.name)}">${esc(t.name)}</button>`).join('')}</div></div>
-          <div class="cooler-pick"><span class="range-l">CPU cooler</span><div class="seg" id="coolerSeg">
-            <button data-cooler="air" class="${coolerType() === 'air' ? 'on' : ''}">Air cooler (CPU fan)</button>
-            <button data-cooler="aio" class="${coolerType() === 'aio' ? 'on' : ''}">AIO liquid (pump)</button></div>
-            ${!state.settings.cooler && coolerType() ? '<span class="fd">found automatically</span>' : ''}</div>
-          <button class="btn ${editing ? 'primary' : ''}" id="caseEdit">${editing ? 'Done' : 'Place fans'}</button></div>
+        </div>
+        <div class="case-picks">
+            <div><span class="range-l">Case</span><div class="seg" id="caseTypeSeg">${Object.entries(CASE_TYPES).map(([id, t]) =>
+              `<button data-casetype="${id}" class="${caseType() === id ? 'on' : ''}" title="${esc(t.name + (t.hint ? ' — ' + t.hint : ''))}">${esc(t.short)}</button>`).join('')}</div></div>
+            <div><span class="range-l">CPU cooler${!state.settings.cooler && coolerType() ? ' <span class="fd">· found automatically</span>' : ''}</span><div class="seg" id="coolerSeg">
+              <button data-cooler="air" class="${coolerType() === 'air' ? 'on' : ''}" title="A fan on a heatsink">Air</button>
+              <button data-cooler="aio" class="${coolerType() === 'aio' ? 'on' : ''}" title="AIO: a pump on the processor, fans on a radiator">Liquid (pump)</button></div></div>
+            <button class="btn ${editing ? 'primary' : ''}" id="caseEdit">${editing ? 'Done' : 'Place fans'}</button>
+          </div>
         <div class="case-wrap ${editing ? 'editing' : ''} ${state.settings.fanAnimations === false ? 'no-anim' : ''}">
           <div id="caseBox"></div>
-          <div id="caseEditor" ${editing ? '' : 'hidden'}></div>
+          <div class="case-info">
+            <div id="caseList" ${editing ? 'hidden' : ''}></div>
+            <div id="caseEditor" ${editing ? '' : 'hidden'}></div>
+          </div>
         </div>
       </div>`, { w: 'full', fixedHeight: true }],
         ['c-curve', `<div class="card"><h2>Fan speed % by temperature</h2>
@@ -729,7 +733,40 @@
       ].filter(Boolean))}`;
 
     // ---- case drawing + editor (skipped when you hid the "My PC" card)
-    const drawCase = () => $('#caseBox') && ($('#caseBox').innerHTML = caseSvg(fans.filter((f) => f.src === 'board'), last(), colorOf));
+    const drawCase = () => {
+      if ($('#caseBox')) $('#caseBox').innerHTML = caseSvg(fans.filter((f) => f.src === 'board'), last(), colorOf);
+      drawList();
+    };
+    // Next to the drawing: where each fan is and how fast it spins (one row per header, like the coloured lines)
+    function drawList() {
+      const box = $('#caseList'), s = last();
+      if (!box || editing || state.dragRow) return; // (not while you drag a row)
+      const dirs = caseDir(), MAX = caseMax(), cfg = state.settings.caseFans || {};
+      const pk = pumpKey(), ck = coolerFanKey();
+      // each row can be dragged onto another one to swap places (the order is saved in settings.rowOrder.fans)
+      const row = (id, title, sub, rpm, f) => [id, `<div class="cl-row" data-row="${esc(id)}" title="${esc(sub)}&#10;Drag onto another row to swap places"><b${f ? ` style="--c:${colorOf(f)}" class="cl-c"` : ''}>${esc(title)}</b>${rpm === null
+        ? '<div class="cl-v txt">iCUE</div>' : `<div class="cl-v">${rpm ?? '--'}<small>RPM</small></div>`}</div>`];
+      const placed = (c) => casePos().map((p) => [p, Math.min(MAX[p], c?.[p] || 0)]).filter(([, n]) => n > 0);
+      const where = (at) => at.map(([p, n]) => `${POS_NAME[p]} ${n} fan${n > 1 ? 's' : ''}`).join(' + ');
+      const air = (at) => { const d = [...new Set(at.map(([p]) => dirs[p]))]; return d.length > 1 ? 'pulls air in and pushes it out' : d[0] === 'intake' ? 'pulls air in' : 'pushes air out'; };
+      const rows = [];
+      const onSides = fans.filter((f) => f.src === 'board' && !isPump(f.key)).map((f) => ({ f, at: placed(cfg[f.key]) }));
+      const order = (x) => (x.at.length ? ALL_POS.indexOf(x.at[0][0]) : 9);
+      const icue = placed(icueCfg());
+      if (icue.length) onSides.push({ f: null, at: icue });
+      for (const { f, at } of onSides.sort((a, b) => order(a) - order(b))) {
+        if (!f) rows.push(row('icue-fans', where(at), `${ICUE_INFO} They ${air(at).replace(/pulls/, 'pull').replace(/pushes/, 'push')}.`, null));
+        else if (at.length) rows.push(row(f.key, where(at), `${f.name}, ${air(at)}`, fanOf(s, f.key)?.rpm, f));
+        else rows.push(row(f.key, f.name, 'Not placed yet: press Place fans', fanOf(s, f.key)?.rpm, f));
+      }
+      const byKey = (k) => fans.find((f) => f.key === k);
+      if (pk && pk !== 'none') rows.push(row('pump', 'Pump', 'Liquid cooler', pk === 'icue' ? null : fanOf(s, pk)?.rpm, byKey(pk)));
+      if (ck) rows.push(row('cooler', 'CPU cooler', 'Its fan, on the processor', fanOf(s, ck)?.rpm, byKey(ck)));
+      const g = (s?.gpu.fans || []).map((x) => x.rpm);
+      if (g.length) rows.push(row('gpu-card', 'Graphics card', Math.max(...g) > 0 ? 'Its own fans' : "Its own fans, they stop while it's cool", Math.max(...g), fans.find((f) => f.src === 'gpu')));
+      const saved = state.settings.rowOrder?.fans || [], pos = ([id], i) => (saved.includes(id) ? saved.indexOf(id) : 1000 + i);
+      box.innerHTML = rows.map((r, i) => [pos(r, i), r[1]]).sort((a, b) => a[0] - b[0]).map((r) => r[1]).join('') || '<div class="empty">No fan speeds yet. Motherboard fans need administrator + PawnIO (see Setup).</div>';
+    }
     const drawEditor = () => {
       if (!editing || !$('#caseEditor')) return;
       const cfg = { ...(state.settings.caseFans || {}), [ICUE_KEY]: icueCfg() };
@@ -737,7 +774,7 @@
       const used = { ...NO_FANS };
       const POS = casePos(), MAX = caseMax();
       // one column per side this case type has (+ the centre column) — the grid adapts to it
-      const cols = `grid-template-columns: minmax(150px, 1.4fr) repeat(${POS.length}, minmax(70px, 1fr))${coolerType() ? ' minmax(92px, 1fr)' : ''}`;
+      const cols = `grid-template-columns: minmax(var(--ce-n, 150px), 1.4fr) repeat(${POS.length}, minmax(var(--ce-s, 82px), 1fr))${coolerType() ? ' minmax(88px, 1fr)' : ''}`;
       const board = [...fans.filter((f) => f.src === 'board'), ...(coolerType() === 'aio' ? [icueFan()] : [])];
       // count only fans that are shown (not old / hidden / pump headers)
       for (const k in cfg) if (board.some((f) => f.key === k) && !isPump(k)) for (const p of POS) used[p] += cfg[k][p] || 0;
@@ -747,7 +784,7 @@
       const centreName = ct === 'aio' ? 'Pump' : 'CPU cooler';
       const top = ct
         ? ''
-        : `<div class="ce-pump"><div><div class="fl">Which CPU cooler do you have?</div><div class="fd">Choose "Air cooler" or "AIO liquid" at the top right of this card. Then you can choose which header is your ${'pump / cooler fan'}.</div></div></div>`;
+        : `<div class="ce-pump"><div><div class="fl">Which CPU cooler do you have?</div><div class="fd">Choose Air or Liquid above. Then you can choose which header is your ${'pump / cooler fan'}.</div></div></div>`;
       $('#caseEditor').innerHTML = `
         ${top}
         <div class="ce-h" style="${cols}"><span>Fan header</span>${POS.map((p) => `<span>${POS_NAME[p]} <em>${used[p]}/${MAX[p]}</em>
@@ -918,6 +955,7 @@
       const modes = s.board.fans.map((f) => f.mode).filter((m) => m && m !== 'Undefined');
       if ($('#ctrlMode')) $('#ctrlMode').textContent = s.board.fans.length ? (modes.some((m) => m === 'Software') ? 'Software' : 'BIOS') : s.gpu.fans.length ? 'BIOS / GPU' : '--';
       $$('[data-rpm]').forEach((el) => (el.textContent = `${fanOf(s, el.dataset.rpm)?.rpm ?? '--'} RPM`));
+      drawList();
       $$('[data-pump]').forEach((el) => (el.textContent = fanOf(s, el.dataset.pump)?.rpm ?? '--'));
       $$('[data-rpmnum]').forEach((el) => (el.textContent = fanOf(s, el.dataset.rpmnum)?.rpm ?? '--'));
       const gf = s.gpu.fans.map((g) => g.rpm);
@@ -1074,6 +1112,8 @@
 .sd-card { --sd-ink: #f2f2ee; --sd-ink2: #c9c9c3; --sd-mut: #9a9a94; --sd-mut2: #6f6f6a; --sd-line: rgba(255,255,255,.08); --sd-line2: rgba(255,255,255,.22);
   --sd-panel: rgba(255,255,255,.045); --sd-track: rgba(255,255,255,.07); --sd-tie: #ffd23f;
   --sd-bg: radial-gradient(520px 260px at 0% 0%, rgba(255,255,255,.06), transparent 60%), linear-gradient(180deg, #17181b, #0e0f11); }
+/* the app's own grey (page and boxes of App color "Standard") */
+.sd-card.bg-grey { --sd-bg: #292a2e; --sd-panel: linear-gradient(180deg, #36373c, #303135); --sd-track: rgba(255,255,255,.1); --sd-line: rgba(255,255,255,.1); --sd-mut: #a6a5a0; --sd-mut2: #8f8e89; }
 .sd-card.bg-black { --sd-bg: #000; --sd-panel: rgba(255,255,255,.06); --sd-track: rgba(255,255,255,.09); }
 .sd-card.bg-white { --sd-bg: #f6f6f2; --sd-ink: #16171a; --sd-ink2: #3a3b3f; --sd-mut: #6b6c70; --sd-mut2: #8d8e92; --sd-line: rgba(0,0,0,.08); --sd-line2: rgba(0,0,0,.2);
   --sd-panel: rgba(0,0,0,.045); --sd-track: rgba(0,0,0,.08); --sd-tie: #c99700; }
@@ -1208,13 +1248,13 @@
       const col = { a: 'red', b: 'green', ...(state.settings.cardColors || {}) };
       if (col.a === col.b) col.b = CARD_COLORS.find(([id]) => id !== col.a)[0];
       const hex = (id) => CARD_COLORS.find((c) => c[0] === id)?.[2] || '#ffffff';
-      // the card's background: 5 to pick from (shown as colours)
-      const CARD_BGS = [['classic', 'Classic', 'linear-gradient(160deg, #2a2b30, #0e0f11)'], ['black', 'Black', '#000'], ['white', 'White', '#f6f6f2'],
+      // the card's background (shown as colours)
+      const CARD_BGS = [['classic', 'Classic', 'linear-gradient(160deg, #2a2b30, #0e0f11)'], ['grey', 'Grey, like the app', 'linear-gradient(180deg, #3c3d42, #36373c)'], ['black', 'Black', '#000'], ['white', 'White', '#f6f6f2'],
         ['midnight', 'Midnight blue', 'radial-gradient(circle at 75% 15%, #3d9cff, #0d1630 60%)'], ['dusk', 'Dusk', 'linear-gradient(140deg, #ff5fa2, #a06bff 50%, #1d0f2b)'],
         ['emerald', 'Emerald', 'radial-gradient(circle at 25% 15%, #22c9b0, #08261c 60%)'], ['ember', 'Ember', 'linear-gradient(140deg, #ff9a1f, #ff4d4d 45%, #2a1208)']];
       const bg = CARD_BGS.some((b) => b[0] === state.settings.cardBg) ? state.settings.cardBg : 'classic';
       // name colours that wouldn't show on this background are hidden (too little contrast with its main colour)
-      const BG_BASE = { classic: '#16171a', black: '#000000', white: '#f6f6f2', midnight: '#0f1a36', dusk: '#2a1236', emerald: '#0a2a1e', ember: '#2a1208' };
+      const BG_BASE = { classic: '#16171a', grey: '#36373c', black: '#000000', white: '#f6f6f2', midnight: '#0f1a36', dusk: '#2a1236', emerald: '#0a2a1e', ember: '#2a1208' };
       const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
       const fits = (id) => { const x = lum(hex(id)), y = lum(BG_BASE[bg] || '#16171a'); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) >= 2.2; };
       const shown = CARD_COLORS.filter(([id]) => fits(id));
@@ -1858,13 +1898,15 @@
           changes.forEach((chg, i) => {
             const px = x.getPixelForValue(chg.t);
             if (px < a.left || px > a.right) return;
-            ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5a1f';
+            const css = getComputedStyle(document.documentElement), col = (n, d) => css.getPropertyValue(n).trim() || d;
+            ctx.strokeStyle = col('--accent', '#ff5a1f');
             ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
             ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
             ctx.setLineDash([]);
-            ctx.fillStyle = ctx.strokeStyle;
+            ctx.fillStyle = col('--accent-fill', ctx.strokeStyle);
             ctx.beginPath(); ctx.arc(px, a.top + 9, 9, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Bahnschrift, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.strokeStyle = col('--accent-edge', 'transparent'); ctx.lineWidth = 1; ctx.stroke(); // (thin edge when the colour would hardly show)
+            ctx.fillStyle = col('--on-accent', '#fff'); ctx.font = 'bold 11px Bahnschrift, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillText(String(i + 1), px, a.top + 9.5);
           });
           ctx.restore();
@@ -1928,8 +1970,8 @@
         <div class="ov-palette" id="ovPal"></div>
         <div class="ov-look">
         <div class="field"><div><div class="fl">No background</div><div class="fd">Only the numbers, with a dark outline so you can read them</div></div><label class="switch"><input type="checkbox" id="ovNoBg" ${o.noBg ? 'checked' : ''}><span></span></label></div>
-        <div class="field" id="ovOpRow" ${o.noBg ? 'style="opacity:.4;pointer-events:none"' : ''}><div><div class="fl">Black background</div><div class="fd">How dark the background is</div></div><input type="range" id="ovOp" min="0.2" max="1" step="0.05" value="${o.opacity}"></div>
-        <div class="field"><div><div class="fl">Size</div><div class="fd">Smaller or bigger on the screen</div></div><input type="range" id="ovSc" min="0.6" max="1.6" step="0.1" value="${o.scale}"></div>
+        <div class="field" id="ovOpRow" ${o.noBg ? 'style="opacity:.4;pointer-events:none"' : ''}><div><div class="fl">Black background</div><div class="fd">How dark the background is</div></div><input type="range" id="ovOp" min="0.2" max="1" step="0.05" value="${o.opacity}" style="--p:${(o.opacity - 0.2) / 0.8 * 100}%"></div>
+        <div class="field"><div><div class="fl">Size</div><div class="fd">Smaller or bigger on the screen</div></div><input type="range" id="ovSc" min="0.6" max="1.6" step="0.1" value="${o.scale}" style="--p:${(o.scale - 0.6) * 100}%"></div>
         <div class="field"><div><div class="fl">Colours</div><div class="fd">FPS, GPU, CPU and RAM each in their own colour, or all white</div></div><div class="seg" id="ovColor"><button data-v="0" class="${o.color === false ? 'on' : ''}">No color</button><button data-v="1" class="${o.color !== false ? 'on' : ''}">With color</button></div></div>
         <div class="ov-colors" id="ovColors" ${o.color === false ? 'hidden' : ''}>${colorRows()}</div>
         </div>
@@ -2301,6 +2343,7 @@
       $('#ovOpRow').style.cssText = e.target.checked ? 'opacity:.4;pointer-events:none' : '';
       save({ noBg: e.target.checked }).then(drawPreview);
     };
+    $$('#ovOp, #ovSc').forEach((s) => s.addEventListener('input', () => s.style.setProperty('--p', (s.value - s.min) / (s.max - s.min) * 100 + '%')));
     $('#ovOp').oninput = (e) => {
       $('#ovGrid').style.setProperty('--op', e.target.value);
       save({ opacity: Number(e.target.value) }).then(drawPreview);
@@ -2810,7 +2853,7 @@
       <div class="tiles one-row many" id="tiles"></div>
       ${chartsArea('laptop', [
         ['c-bat-log', '<div class="card"><h2>Recent charging & battery use</h2><div class="sub">Each time you unplug or plug in, SysPulse notes how much the battery went down or up, and in how long (kept while SysPulse runs).</div><div id="batLog"></div></div>', { w: 'full', fixedHeight: true }],
-        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last hours (kept 7 days). Click a green or red part of the line to see that period and what you played.</div></div><div class="grow"></div>
+        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last hours (kept 7 days). Click a green or red part to see that period and what you played.</div></div><div class="grow"></div>
             <div class="seg" id="bhRange">${[5, 12, 24, 48, 168].map((h) => `<button data-h="${h}" class="${(state.batRange || 5) === h ? 'on' : ''}">${h >= 48 ? h / 24 + ' d' : h + ' h'}</button>`).join('')}</div>
             <div class="bh-nav"><button class="btn" id="bhPrev" title="Earlier">‹ Earlier</button><button class="btn" id="bhNow">Now</button><button class="btn" id="bhNext" title="Later">Later ›</button></div></div>
           ${legend(pLegend)}<div class="chart"><canvas id="cBh"></canvas></div><div id="bhPick" class="bh-pick"></div></div>`, { w: 'full', h: 'l' }],
@@ -2897,9 +2940,9 @@
         if (b <= a) return;
         const c = ch.ctx;
         c.save();
-        c.fillStyle = 'rgba(255,255,255,0.07)';
+        c.fillStyle = `rgba(${colors.w}, 0.07)`;
         c.fillRect(a, top, b - a, bottom - top);
-        c.strokeStyle = 'rgba(255,255,255,0.25)';
+        c.strokeStyle = `rgba(${colors.w}, 0.25)`;
         c.setLineDash([4, 4]);
         c.beginPath(); c.moveTo(a, top); c.lineTo(a, bottom); c.moveTo(b, top); c.lineTo(b, bottom); c.stroke();
         c.restore();
@@ -2908,7 +2951,10 @@
     const ch = make(canvas, { series: [{ label: 'Charge', color: BAT_C.flat }], unit: '%', min: 0, max: 100, plugins: [band] });
     charts.push(ch);
     const ds = ch.data.datasets[0];
-    ds.segment = { borderColor: (ctx) => COL[ds.data[ctx.p1DataIndex]?.s] || BAT_C.flat };
+    // the line and the area under it take the colour of what the battery was doing
+    const segCol = (ctx) => COL[ds.data[ctx.p1DataIndex]?.s] || BAT_C.flat;
+    ds.fill = 'origin';
+    ds.segment = { borderColor: segCol, backgroundColor: (ctx) => segCol(ctx) + '38' };
     ds.pointHitRadius = 6;
     // (over more than a day the marks show the day too: "Tue 18:00", or just "Tue 3 Dec" a day apart)
     const dayName = (v) => new Date(v).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -2988,7 +3034,7 @@
       const x = ch.scales.x.getValueForPixel(evt.x);
       if (x != null) pick(x);
     };
-    $('#bhPick').innerHTML = `<span class="fd">${lineIc('bulb', 'tip')} Click a green or red part of the line to see that period — when, how much, and which sessions you played.</span>`;
+    $('#bhPick').innerHTML = `<span class="fd">${lineIc('bulb', 'tip')} Click a green or red part to see that period — when, how much, and which sessions you played.</span>`;
     $('#bhPick').onclick = (e) => {
       if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; ch.update('none'); return; }
       const s2 = e.target.closest('[data-open-session]');
@@ -3215,6 +3261,19 @@
       navigator.clipboard.writeText(txt).then(() => toast('Specs copied — paste them anywhere'));
     };
   };
+
+  // ---------------- App color (Setup): Standard, White, Reverse (colors.css)
+  const appColorNow = () => document.documentElement.dataset.app || 'standard';
+  function showAppColor(id) {
+    if ((id || 'standard') === appColorNow()) return false;
+    window.cpApplyAppColor(id);
+    window.Charts.recolor();
+    return true;
+  }
+  const appColorPick = () => window.CP_APP_COLORS.map(([id, name]) => {
+    const on = appColorNow() === id;
+    return `<button class="ac-opt ${on ? 'on' : ''}" data-app-color="${id}" aria-pressed="${on}"><span class="ac-mini ${id}" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>${name}</b></button>`;
+  }).join('');
 
   // ---------------- clean uninstall (a window that asks what to remove)
   async function openUninstall() {
@@ -3466,6 +3525,8 @@
         }).join('')}
       </div>
       <div class="card"><h2>App</h2>
+        <div class="field ac-field"><div><div class="fl">App color</div><div class="fd">The colours of the background, the menu and the boxes.</div></div>
+          <div class="ac-pick">${appColorPick()}</div></div>
         <div class="field"><div><div class="fl">Accent colour</div><div class="fd">The colour of switches, sliders, buttons and highlights. The left menu stays as it is.</div></div>
           <div class="accent-pick">${window.CP_ACCENTS.map(([id, name, c, t]) => `<button class="accent-sw ${(state.settings.accent || 'ember') === id ? 'on' : ''}" data-accent="${id}" title="${name}" style="--c:${c};--t:${t}">${(state.settings.accent || 'ember') === id ? '✓' : ''}</button>`).join('')}</div></div>
         <div class="field"><div><div class="fl">Fan animations</div><div class="fd">The spinning fans and pump on the Fans page. Turn off to make the app even lighter.</div></div><label class="switch"><input type="checkbox" id="fanAnim" ${state.settings.fanAnimations !== false ? 'checked' : ''}><span></span></label></div>
@@ -3512,6 +3573,9 @@
       $('.lim-reset', row).onclick = () => saveLim(TEMP_DEFAULTS[kind].warm, TEMP_DEFAULTS[kind].hot);
     });
     $('#fanAnim').onchange = (e) => cp.setSettings({ fanAnimations: e.target.checked }).then((s) => (state.settings = s));
+    $$('[data-app-color]').forEach((b) => (b.onclick = () => {
+      if (showAppColor(b.dataset.appColor)) cp.setSettings({ appColor: b.dataset.appColor }).then((s) => { state.settings = s; render(); });
+    }));
     // Accent colour: changes right away (and in the quick panel too)
     $$('[data-accent]').forEach((b) => (b.onclick = () => {
       window.cpApplyAccent(b.dataset.accent);
@@ -3650,85 +3714,167 @@
     if (ext) cp.openExternal(ext.dataset.ext);
   });
 
-  // ---------------- drag an info box onto another one to swap their places (Dashboard, Temperatures)
-  document.addEventListener('dragstart', (e) => {
-    const t = e.target.closest?.('#tiles [data-hid][draggable="true"]');
-    if (!t) return;
-    state.dragTile = t.dataset.hid;
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', state.dragTile);
-    t.classList.add('dragging');
-  });
-  document.addEventListener('dragover', (e) => {
-    if (!state.dragTile) return;
-    const t = e.target.closest?.('#tiles [data-hid]');
-    $$('#tiles .drop-target').forEach((x) => x !== t && x.classList.remove('drop-target'));
-    if (t && t.dataset.hid !== state.dragTile) {
-      e.preventDefault();
-      t.classList.add('drop-target');
-    }
-  });
-  document.addEventListener('dragend', () => {
-    state.dragTile = null;
-    $$('#tiles .dragging, #tiles .drop-target').forEach((x) => x.classList.remove('dragging', 'drop-target'));
-  });
-  document.addEventListener('drop', (e) => {
-    const from = state.dragTile;
-    const t = e.target.closest?.('#tiles [data-hid]');
-    if (!from || !t || t.dataset.hid === from) return;
-    e.preventDefault();
-    const page = from.split(':')[0];
-    const ids = $$('#tiles [data-hid]').map((x) => x.dataset.hid.slice(page.length + 1)); // order on screen
-    const a = ids.indexOf(from.slice(page.length + 1)), b = ids.indexOf(t.dataset.hid.slice(page.length + 1));
-    [ids[a], ids[b]] = [ids[b], ids[a]];
-    const rest = (state.settings.tileOrder?.[page] || []).filter((x) => !ids.includes(x)); // keep hidden ones' places
-    state.dragTile = null;
-    cp.setSettings({ tileOrder: { ...(state.settings.tileOrder || {}), [page]: [...ids, ...rest] } }).then((s) => {
-      state.settings = s;
-      render();
+  // ---------------- the info boxes at the top of a page lean towards the mouse
+  // The boxes are drawn again every second, so the box under the mouse gets its lean back right away (no jump).
+  (() => {
+    const MAX = 15, calm = matchMedia('(prefers-reduced-motion: reduce)');
+    let el = null, box = null, x = 0, y = 0;
+    const lean = () => {
+      const rx = (0.5 - (y - box.top) / box.height) * 2 * MAX, ry = ((x - box.left) / box.width - 0.5) * 2 * MAX;
+      el.style.transform = `perspective(700px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+    };
+    const flat = () => { if (el) el.style.transform = ''; el = box = null; };
+    const take = (t) => { // (measured flat, so the edges don't move away from the mouse)
+      if (!t || state.dragTile) return flat();
+      if (el && el !== t) el.style.transform = '';
+      el = t;
+      t.style.transform = '';
+      const q = t.getBoundingClientRect();
+      box = { left: q.left, top: q.top, width: t.offsetWidth, height: t.offsetHeight };
+      lean();
+    };
+    const inside = () => box && x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height;
+    document.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' || calm.matches || state.dragTile || state.dragCard || state.dragRow) return flat();
+      x = e.clientX; y = e.clientY;
+      if (el?.isConnected && inside()) return lean();
+      const t = e.target.closest?.('#page .tiles .tile');
+      if (t || el) take(t);
     });
-  });
+    document.addEventListener('dragstart', flat);
+    document.addEventListener('scroll', flat, true);
+    document.documentElement.addEventListener('pointerleave', flat);
+    new MutationObserver(() => {
+      if (!el || el.isConnected) return;
+      const t = inside() && document.elementFromPoint(x, y)?.closest('#page .tiles .tile');
+      el = null;
+      if (t) { t.classList.add('lean-now'); take(t); t.offsetWidth; t.classList.remove('lean-now'); } else box = null;
+    }).observe($('#page'), { childList: true, subtree: true });
+  })();
 
-  // ---------------- drag a chart by its ⠿ handle onto another chart to swap them
-  document.addEventListener('dragstart', (e) => {
-    const h = e.target.closest?.('.drag-handle[data-drag-card]');
-    if (!h) return;
-    state.dragCard = h.dataset.dragCard;
-    const card = h.closest('[data-cid]');
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', state.dragCard);
-    if (card) { e.dataTransfer.setDragImage(card, 30, 20); card.classList.add('dragging'); }
-  });
-  document.addEventListener('dragover', (e) => {
-    if (!state.dragCard) return;
-    const c = e.target.closest?.('#charts [data-cid]');
-    $$('#charts .drop-target').forEach((x) => x !== c && x.classList.remove('drop-target'));
-    if (c && `${state.dragCard.split(':')[0]}:${c.dataset.cid}` !== state.dragCard) {
-      e.preventDefault();
-      c.classList.add('drop-target');
+  // ---------------- drag an info box (or a chart, by its ⠿ handle) onto another one to swap their places
+  // While you hold a box nothing else moves (the one under it gets an outline). When you let go, the two glide
+  // straight to each other's place, above the boxes in between, which stay where they are.
+  (() => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    // What can be dragged. key = "page:id", flag = the state that stops redraws while you drag.
+    const KINDS = {
+      tile: { root: '#tiles', items: '#tiles .tile[data-drag]', key: (el) => el.dataset.hid, flag: 'dragTile', save: 'tileOrder', grow: 0.05, hop: 0.035, lean: true },
+      card: { root: '#charts', items: '#charts > [data-cid]', key: (el) => `${$('#charts').dataset.page}:${el.dataset.cid}`, flag: 'dragCard', save: 'chartOrder', grow: 0.015, hop: 0.01, lean: false },
+      row: { root: '#caseList', items: '#caseList > [data-row]', key: (el) => `fans:${el.dataset.row}`, flag: 'dragRow', save: 'rowOrder', grow: 0.02, hop: 0.015, lean: false },
+    };
+    const list = (kind) => $$(kind.items);
+    let press = null, held = null;
+    const scrollY = () => $('main').scrollTop;
+    const put = (b) => { b.el.style.transform = `translate(${b.x}px, ${b.y}px) scale(${b.k})` + (b.rx || b.ry ? ` perspective(700px) rotateX(${b.rx || 0}deg) rotateY(${b.ry || 0}deg)` : ''); };
+    // Glide home (to its own place in the row). A longer way takes a bit longer, never slow
+    function glide(b, z, hop) {
+      const { x, y, k, rx = 0, ry = 0 } = b, d = Math.hypot(x, y), ms = calm.matches ? 0 : Math.min(620, 260 + d * 0.45), t0 = performance.now();
+      b.el.classList.add('moving');
+      b.el.style.zIndex = z;
+      return new Promise((done) => {
+        const step = (now) => {
+          const p = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1, e = 1 - Math.pow(1 - p, 3);
+          Object.assign(b, { x: x * (1 - e), y: y * (1 - e), k: k + (1 - k) * e + (d > 30 ? hop * Math.sin(Math.PI * e) : 0), rx: rx * (1 - e), ry: ry * (1 - e) });
+          put(b);
+          if (p < 1 && b.el.isConnected) return requestAnimationFrame(step);
+          b.el.style.transform = b.el.style.zIndex = '';
+          b.el.classList.remove('moving', 'dragging');
+          done();
+        };
+        requestAnimationFrame(step);
+      });
     }
-  });
-  document.addEventListener('dragend', () => {
-    state.dragCard = null;
-    $$('#charts .dragging, #charts .drop-target').forEach((x) => x.classList.remove('dragging', 'drop-target'));
-  });
-  document.addEventListener('drop', (e) => {
-    const from = state.dragCard;
-    const c = e.target.closest?.('#charts [data-cid]');
-    if (!from || !c) return;
-    e.preventDefault();
-    const page = from.split(':')[0], fromId = from.slice(page.length + 1);
-    const ids = $$('#charts [data-cid]').map((x) => x.dataset.cid);
-    const a = ids.indexOf(fromId), b = ids.indexOf(c.dataset.cid);
-    state.dragCard = null;
-    if (a < 0 || b < 0 || a === b) return;
-    [ids[a], ids[b]] = [ids[b], ids[a]];
-    const rest = (state.settings.chartOrder?.[page] || []).filter((x) => !ids.includes(x));
-    cp.setSettings({ chartOrder: { ...(state.settings.chartOrder || {}), [page]: [...ids, ...rest] } }).then((s) => {
-      state.settings = s;
-      render();
+    function setOver(t) {
+      if (held.over === t) return;
+      held.over?.classList.remove('drop-target');
+      held.over = t;
+      t?.classList.add('drop-target');
+    }
+    function lift() {
+      const { kind, key } = press;
+      const el = list(kind).find((q) => kind.key(q) === key); // (it may have been drawn again since you pressed)
+      if (!el) return (press = null);
+      state[kind.flag] = key;
+      $(kind.root).classList.add('swapping');
+      el.style.transform = '';
+      const ghost = document.createElement('div');
+      ghost.className = 'tile-ghost';
+      Object.assign(ghost.style, { left: el.offsetLeft + 'px', top: el.offsetTop + 'px', width: el.offsetWidth + 'px', height: el.offsetHeight + 'px' });
+      el.parentNode.append(ghost);
+      const me = (held = { kind, el, ghost, x: 0, y: 0, k: 1, px: press.x, py: press.y, x0: press.x, y0: press.y + scrollY(), over: null });
+      el.classList.add('moving', 'dragging');
+      el.style.zIndex = 10;
+      const follow = () => {
+        if (held !== me) return;
+        if (!el.isConnected) { held = press = null; state[kind.flag] = null; return; } // (the page changed meanwhile)
+        // near the top / bottom edge the page scrolls by itself, so you can reach the charts further down
+        const m = $('main'), q = m.getBoundingClientRect(), up = q.top + 50 - me.py, down = me.py - (q.bottom - 50);
+        if (up > 0) m.scrollTop -= Math.min(14, up / 3); else if (down > 0) m.scrollTop += Math.min(14, down / 3);
+        if (up > 0 || down > 0) aim();
+        const vx = (me.px - me.x0 - me.x) * 0.34, vy = (me.py + scrollY() - me.y0 - me.y) * 0.34, lim = (v, m) => (calm.matches || !kind.lean ? 0 : Math.max(-m, Math.min(m, v)));
+        Object.assign(me, { x: me.x + vx, y: me.y + vy, k: me.k + (1 + kind.grow - me.k) * 0.25, rx: lim(-vy * 0.5, 10), ry: lim(vx * 0.5, 12) });
+        put(me);
+        requestAnimationFrame(follow);
+      };
+      follow();
+    }
+    async function drop(cancel) {
+      press = null;
+      if (!held) return;
+      const a = held, kind = a.kind, to = cancel ? null : a.over;
+      setOver(null);
+      held = null;
+      a.ghost.remove();
+      $(kind.root)?.classList.remove('swapping');
+      const moves = [];
+      let saved = null;
+      if (to) {
+        const page = state[kind.flag].split(':')[0], b = { el: to, x: 0, y: 0, k: 1 };
+        // where everything is now (a full-width chart that changes place can also push the others up or down)
+        const all = [a, b, ...list(kind).filter((el) => el !== a.el && el !== to).map((el) => ({ el, x: 0, y: 0, k: 1 }))];
+        const was = all.map((q) => [q.el.offsetLeft + q.x, q.el.offsetTop + q.y]);
+        const mark = document.createComment('');
+        a.el.replaceWith(mark); to.replaceWith(a.el); mark.replaceWith(to);
+        all.forEach((q, i) => { q.x = was[i][0] - q.el.offsetLeft; q.y = was[i][1] - q.el.offsetTop; });
+        for (const q of all) if (q === a || q === b || Math.hypot(q.x, q.y) > 1) { q.el.classList.add('moving'); put(q); if (q !== a) moves.push(glide(q, q === b ? 8 : 1, q === b ? kind.hop : 0)); }
+        const ids = list(kind).map((x) => kind.key(x).slice(page.length + 1)); // the new order on screen
+        const rest = (state.settings[kind.save]?.[page] || []).filter((x) => !ids.includes(x)); // keep hidden ones' places
+        saved = cp.setSettings({ [kind.save]: { ...(state.settings[kind.save] || {}), [page]: [...ids, ...rest] } }).then((s) => { state.settings = s; }).catch(() => {});
+      }
+      moves.push(glide(a, 10, kind.hop));
+      await Promise.all([...moves, saved]);
+      state[kind.flag] = null; // (from here on the boxes are drawn every second again)
+    }
+    // the box under the mouse
+    function aim() {
+      const r = $(held.kind.root).getBoundingClientRect(), x = held.px - r.left, y = held.py - r.top;
+      setOver(list(held.kind).find((q) => q !== held.el && x >= q.offsetLeft && x <= q.offsetLeft + q.offsetWidth && y >= q.offsetTop && y <= q.offsetTop + q.offsetHeight) || null);
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button || state.dragTile || state.dragCard || state.dragRow) return;
+      const card = e.target.closest?.('#charts .drag-handle')?.closest('[data-cid]');
+      const t = card || (e.pointerType !== 'touch' && !e.target.closest?.('button, a, input') && e.target.closest?.(`${KINDS.tile.items}, ${KINDS.row.items}`));
+      if (!t) return;
+      const kind = card ? KINDS.card : t.dataset.row ? KINDS.row : KINDS.tile;
+      press = { kind, key: kind.key(t), x: e.clientX, y: e.clientY };
     });
-  });
+    document.addEventListener('pointermove', (e) => {
+      if (!press) return;
+      if (!(e.buttons & 1)) return drop(true); // (let go outside the window)
+      if (!held) {
+        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+        lift();
+        if (!held) return;
+      }
+      held.px = e.clientX; held.py = e.clientY;
+      aim();
+    });
+    document.addEventListener('pointerup', () => drop(false));
+    document.addEventListener('pointercancel', () => drop(true));
+    window.addEventListener('blur', () => drop(true));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && held) drop(true); });
+  })();
 
   // ---------------- recording button
   function drawRec() {
@@ -3777,6 +3923,7 @@
   cp.onSettings((s) => {
     state.settings = s;
     if (s.accent) window.cpApplyAccent(s.accent); // changed in the other window
+    if (showAppColor(s.appColor)) render();
   });
 
   async function refreshStatus() {
@@ -3872,11 +4019,13 @@
     if (!u?.releases?.length) return;
     // only what the version you'd get brings; other newer versions you skipped are behind "Show more"
     const more = u.releases.length - 1;
+    const skipped = u.releases.slice(1).map((x) => x.version);
+    const names = skipped.length > 1 ? `${skipped.slice(0, -1).join(', ')} and ${skipped[skipped.length - 1]}` : skipped[0];
     const one = (r, i) => `<div class="upd-rel ${i ? 'upd-more' : ''}" ${i ? 'hidden' : ''}><div class="upd-v"><b>${esc(r.version)}</b><span class="fd">${fmtDay(r.date)}</span></div><div class="upd-notes">${mdLite(r.notes)}</div></div>`;
     openModal(`SysPulse ${esc(u.latest)} is available`,
-      `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. Here is what ${esc(u.latest)} brings — so you can decide if it's worth updating.</div>
+      `<div class="sub" style="margin-top:0">You have version <b>${esc(u.current)}</b>. Here is what ${esc(u.latest)} brings — so you can decide if it's worth updating.${more ? ` <b>You also get everything from ${esc(names)}</b>, which you don't have yet.` : ''}</div>
       ${u.releases.map(one).join('')}
-      ${more ? `<button class="btn" id="updShowMore" style="margin:6px 0 4px">Show more — ${more} other new version${more > 1 ? 's' : ''} you don't have yet</button>` : ''}
+      ${more ? `<button class="btn" id="updShowMore" style="margin:6px 0 4px">Show more — what ${esc(names)} brought</button>` : ''}
       ${updFoot(u)}`, 'wide');
     const sm = $('#updShowMore');
     if (sm) sm.onclick = () => { $$('.upd-more').forEach((x) => (x.hidden = false)); sm.hidden = true; };
@@ -3885,7 +4034,7 @@
   const canQuick = (u) => !!(u?.quick && cp.installUpdate);
   function updFoot(u) {
     return canQuick(u)
-      ? `<div class="sub" id="updHow"><b>Update now</b> downloads only what changed (${fmtSize(u.quick.size)}), checks it, and restarts SysPulse — about 10 seconds. Your settings and sessions stay. <span class="fd">(Or <button class="linkish upd-link" data-ext="${esc(u.url)}">download the full zip</button> from GitHub.)</span></div>
+      ? `<div class="sub" id="updHow"><b>Update now</b> downloads ${u.releases.length > 1 ? `all ${u.releases.length} new versions together` : 'only what changed'} (${fmtSize(u.quick.size)}), checks it, and restarts SysPulse — about 10 seconds. Your settings and sessions stay. <span class="fd">(Or <button class="linkish upd-link" data-ext="${esc(u.url)}">download the full zip</button> from GitHub.)</span></div>
         <div class="modal-btns" id="updBtns"><button class="btn" data-upd-skip>Skip this version</button><button class="btn" data-modal-x>Later</button><button class="btn primary" data-upd-install>Update now</button></div>`
       : `<div class="sub" id="updHow">To update: download the new zip, close SysPulse (Quit next to the clock), and extract it over your old SysPulse folder. Your settings and sessions stay.</div>
         <div class="modal-btns" id="updBtns"><button class="btn" data-upd-skip>Skip this version</button><button class="btn" data-modal-x>Later</button><button class="btn primary" data-ext="${esc(u.url)}">Download ${esc(u.latest)}</button></div>`;
@@ -3951,6 +4100,7 @@
         else if (d) toast(`The update didn't finish — you still have ${d.version}. Try again, or download it from GitHub.`, 7000);
       }).catch(() => {});
     }
+    showAppColor(state.settings.appColor); // (normally the same as the first frame: theme-boot.js)
     if (state.settings.accent && !new URLSearchParams(location.search).get('accent')) window.cpApplyAccent(state.settings.accent);
     if (PANEL) {
       document.body.classList.add('panel-mode');

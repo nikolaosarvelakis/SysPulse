@@ -13,11 +13,23 @@
     // box style: default "hyper" = rounded Xiaomi-style boxes (?tiles=flat for the old square ones)
     const tiles = new URLSearchParams(location.search).get('tiles') || localStorage.getItem('coolpulse:tiles') || 'hyper';
     if (tiles) document.documentElement.dataset.tiles = tiles;
-    // left menu style: default "card" = boxes like the rest of the app, the selected one white (?nav=box / box-sel / off for others)
-    const nav = new URLSearchParams(location.search).get('nav') || 'card';
+    // left menu style: default "tab" = no boxes, the selected one runs into the page (?nav=card / plain / box / box-sel / off for others)
+    const nav = new URLSearchParams(location.search).get('nav') || 'tab';
     if (nav !== 'off') document.documentElement.dataset.nav = nav;
   } catch {}
 })();
+
+// App color (Setup, colors.css). Saved in settings.appColor, and kept in localStorage too so the right colours show from the first frame.
+let accentNow = null;
+window.CP_APP_COLORS = [['standard', 'Standard'], ['white', 'White'], ['reverse', 'Reverse']];
+window.cpApplyAppColor = function (id) {
+  const on = id !== 'standard' && window.CP_APP_COLORS.some((x) => x[0] === id);
+  if (on) document.documentElement.dataset.app = id;
+  else delete document.documentElement.dataset.app;
+  try { if (on) localStorage.setItem('coolpulse:app', id); else localStorage.removeItem('coolpulse:app'); } catch {}
+  if (accentNow) window.cpApplyAccent(accentNow); // (its readable version depends on the background)
+};
+try { window.cpApplyAppColor(localStorage.getItem('coolpulse:app')); } catch {}
 
 // Accent colour (switches, sliders, buttons… — not the left menu). Chosen in Setup, saved in settings.accent,
 // and kept in localStorage too so the right colour shows from the first frame.
@@ -31,15 +43,30 @@ window.CP_ACCENTS = [
   ['purple', 'Purple', '#9566ff', '#fff'],
   ['sky', 'Light blue', '#4cb8f0', '#051420'],
   ['white', 'White', '#ededed', '#141416'],
+  ['grey', 'Grey', '#8b8f98', '#101114'],
+  ['black', 'Black', '#000000', '#fff'],
 ];
+// How different two colours look: 1 = the same, 21 = black on white
+const lum = (c) => c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+// --accent-fill = exactly the colour you chose (buttons, switches). --accent = the same for text, lines and sliders,
+// made darker / lighter only when it would hardly show on the boxes (e.g. white on White, black on Standard).
 window.cpApplyAccent = function (id) {
   const a = window.CP_ACCENTS.find((x) => x[0] === id) || window.CP_ACCENTS[0];
+  accentNow = a[0];
   const hex = a[2].slice(1);
-  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+  const fill = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const light = document.documentElement.dataset.app === 'white';
+  const box = light ? [255, 255, 255] : [48, 49, 53], to = light ? 0 : 255;
+  let ink = fill;
+  if (contrast(fill, box) < 2.5) for (let k = 1; k <= 20 && contrast(ink, box) < 4.5; k++) ink = fill.map((v) => Math.round(v + (to - v) * k / 20));
   const st = document.documentElement.style;
-  st.setProperty('--accent', a[2]);
-  st.setProperty('--accent-rgb', rgb);
+  st.setProperty('--accent', `rgb(${ink.join(', ')})`);
+  st.setProperty('--accent-rgb', ink.join(', '));
+  st.setProperty('--accent-fill', a[2]);
+  st.setProperty('--accent-edge', contrast(fill, box) < 1.8 ? `rgba(${ink.join(', ')}, 0.75)` : 'transparent');
   st.setProperty('--on-accent', a[3]);
+  document.documentElement.dataset.accentId = a[0]; // (the sliders look at it, see colors.css)
   try { localStorage.setItem('coolpulse:accent', a[0]); } catch {}
 };
 try {

@@ -163,14 +163,22 @@ function pinDetails(win) {
   try { win.setAppDetails({ appId: 'SysPulse', appIconPath: ICON, appIconIndex: 0, relaunchCommand, relaunchDisplayName: 'SysPulse' }); } catch {}
 }
 
+// The window's top bar (Windows draws its minimise / close buttons) in the colours of the App color (Setup; see ui/colors.css)
+const BARS = {
+  standard: { color: '#000000', symbolColor: '#c3c2b7' },
+  white: { color: '#ffffff', symbolColor: '#3f434b' },
+  reverse: { color: '#292a2e', symbolColor: '#c3c2b7' },
+};
+const barOf = (id) => (Object.hasOwn(BARS, id) ? BARS[id] : BARS.standard);
 function createMain(show) {
   // a bit bigger when the screen has room (so a session's 8 boxes fit comfortably), never bigger than the screen
   const wa = screen.getPrimaryDisplay().workAreaSize;
+  const bar = barOf(store.settings.appColor); // (the colours of the chosen App color)
   mainWin = new BrowserWindow({
     width: Math.max(980, Math.min(1460, wa.width - 40)), height: Math.max(640, Math.min(880, wa.height - 40)), minWidth: 980, minHeight: 640, show,
-    backgroundColor: '#000000', title: 'SysPulse', icon: ICON,
+    backgroundColor: bar.color, title: 'SysPulse', icon: ICON,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#000000', symbolColor: '#c3c2b7', height: 38 },
+    titleBarOverlay: { ...bar, height: 38 },
     webPreferences: { preload: PRELOAD },
   });
   pinDetails(mainWin);
@@ -703,6 +711,10 @@ function setupIpc() {
     // (the corner can change with the style too: each style keeps its own)
     if (patch.overlay && ('position' in patch.overlay || 'screen' in patch.overlay || 'style' in patch.overlay || 'styles' in patch.overlay)) placeOverlay();
     if (patch.hotkeys) registerHotkeys();
+    if ('appColor' in patch && mainWin && !mainWin.isDestroyed()) {
+      const bar = barOf(s.appColor);
+      try { mainWin.setTitleBarOverlay({ ...bar, height: 38 }); mainWin.setBackgroundColor(bar.color); } catch {}
+    }
     send(overlay, 'settings', s);
     // keep the main window and the quick panel in sync with each other
     if (_e.sender !== mainWin?.webContents) send(mainWin, 'settings', s);

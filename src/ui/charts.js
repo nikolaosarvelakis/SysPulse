@@ -2,12 +2,14 @@
 (function () {
   const css = getComputedStyle(document.documentElement);
   const v = (n) => css.getPropertyValue(n).trim();
-  const C = {
-    s: [v('--s1'), v('--s2'), v('--s3'), v('--s4'), v('--s5'), v('--s6'), v('--s7'), v('--s8')],
-    ink: v('--ink'), ink2: v('--ink-2'), muted: v('--muted'), grid: v('--grid'), axis: v('--axis'), surface: v('--surface'),
-  };
-
-  Chart.defaults.color = C.muted;
+  const C = { s: [] };
+  // reads the colours of the app again (also after you change the App color)
+  function recolor() {
+    for (let i = 0; i < 8; i++) C.s[i] = v(`--s${i + 1}`);
+    Object.assign(C, { ink: v('--ink'), ink2: v('--ink-2'), muted: v('--muted'), grid: v('--grid'), axis: v('--axis'), surface: v('--surface'), pop: v('--pop'), w: v('--w') });
+    Chart.defaults.color = C.muted;
+  }
+  recolor();
   Chart.defaults.font.family = 'Bahnschrift, "Segoe UI", system-ui, sans-serif';
   Chart.defaults.font.size = 11;
   Chart.defaults.animation = false;
@@ -31,7 +33,7 @@
       const { top, bottom } = chart.chartArea;
       const ctx = chart.ctx;
       ctx.save();
-      ctx.strokeStyle = 'rgba(240,239,236,0.35)';
+      ctx.strokeStyle = `rgba(${C.w}, 0.35)`;
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
       ctx.restore();
@@ -94,7 +96,7 @@
           legend: { display: false },
           decimation: { enabled: !isScatter, algorithm: 'lttb', samples: 900 },
           tooltip: {
-            backgroundColor: '#2b2b29', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
+            backgroundColor: C.pop, borderColor: `rgba(${C.w}, 0.12)`, borderWidth: 1,
             titleColor: C.ink, bodyColor: C.ink2, padding: 10, boxWidth: 10, boxHeight: 3, usePointStyle: false,
             callbacks: {
               title: (items) =>
@@ -123,5 +125,5 @@
       .join('')}</div>`;
   }
 
-  window.Charts = { make, setData, legend, colors: C, fmtDur, fmtClock };
+  window.Charts = { make, setData, legend, colors: C, recolor, fmtDur, fmtClock };
 })();

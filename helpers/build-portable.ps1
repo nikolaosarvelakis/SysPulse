@@ -27,7 +27,12 @@ Write-Host 'Copying SysPulse...'
 $app = Join-Path $out 'resources\app'
 New-Item -ItemType Directory -Force $app | Out-Null
 $pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
-foreach ($dir in 'src', 'tools', 'assets') { Copy-Item (Join-Path $root $dir) $app -Recurse }
+foreach ($dir in 'tools', 'assets') { Copy-Item (Join-Path $root $dir) $app -Recurse }
+# src: everything except what the app doesn't use
+$skip = 'appcolors.js', 'appcolors.json', 'previews'
+New-Item -ItemType Directory -Force (Join-Path $app 'src\ui') | Out-Null
+Get-ChildItem (Join-Path $root 'src') | Where-Object { $_.Name -notin ($skip + 'ui') } | Copy-Item -Destination (Join-Path $app 'src') -Recurse
+Get-ChildItem (Join-Path $root 'src\ui') | Where-Object { $_.Name -notin $skip } | Copy-Item -Destination (Join-Path $app 'src\ui') -Recurse
 New-Item -ItemType Directory -Force (Join-Path $app 'helpers') | Out-Null
 foreach ($f in 'sensors.ps1', 'specs.ps1') { Copy-Item (Join-Path $root "helpers\$f") (Join-Path $app 'helpers') }
 $chart = Join-Path $app 'node_modules\chart.js\dist'

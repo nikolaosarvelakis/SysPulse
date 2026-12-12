@@ -2,6 +2,17 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-12 — App color, new look, move things around (v0.2.4)
+
+- **App color** (Setup → App): **Standard**, **White** or **Reverse**, for the whole app. They are built in, nothing to download.
+- **New Standard look:** a clearer grey background with the black menu, and the page you're on runs into the page itself.
+- **Accent colour:** two new ones, **Grey** and **Black**. Every accent now stays easy to see on every App color.
+- **Move things around:** drag a box or a chart (by its ⠿) and the two glide to each other's place, while the rest stay still. The boxes also lean a little towards the mouse.
+- **Fans:** next to the case drawing there's a list with the speed of each fan group, the pump and the graphics card. Drag a row to change the order.
+- **Left menu:** it closes towards its icons, which stay where they are.
+- **Comparison card:** a new background, the grey of the app.
+- **Laptop:** the battery chart is filled in, green while charging and red on battery.
+
 ## 2026-12-12 — Choose the corner on the screen, new bars (v0.2.3)
 
 - **Overlay page:** the settings sit on the right of the screen picture, and you choose the corner by **clicking it on the screen**. The overlay settings inside the game (Ctrl+Alt+P) look the same.
