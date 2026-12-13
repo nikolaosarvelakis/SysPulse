@@ -2858,7 +2858,7 @@
       <div class="tiles one-row many" id="tiles"></div>
       ${chartsArea('laptop', [
         ['c-bat-log', '<div class="card"><h2>Recent charging & battery use</h2><div class="sub">Each time you unplug or plug in, SysPulse notes how much the battery went down or up, and in how long (kept while SysPulse runs).</div><div id="batLog"></div></div>', { w: 'full', fixedHeight: true }],
-        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last minutes or hours. "Earlier" goes back up to 7 days.</div></div><div class="grow"></div>
+        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last minutes or hours. Drag the chart to go back, up to 7 days.</div></div><div class="grow"></div>
             <div class="seg" id="bhRange">${[1 / 6, 0.5, 1, 2, 5].map((h) => `<button data-h="${h}" class="${(state.batRange || 5) === h ? 'on' : ''}">${h < 1 ? Math.round(h * 60) + ' min' : h + ' h'}</button>`).join('')}</div>
             <div class="bh-nav"><button class="btn" id="bhPrev" title="Earlier">‹ Earlier</button><button class="btn" id="bhNow">Now</button><button class="btn" id="bhNext" title="Later">Later ›</button></div></div>
           ${legend(pLegend)}<div class="chart"><canvas id="cBh"></canvas></div><div id="bhPick" class="bh-pick"></div></div>`, { w: 'full', h: 'l' }],
@@ -3036,9 +3036,45 @@
       ch.update('none');
     };
     ch.options.onClick = (evt) => {
+      if (dragged) return; // (letting go after a drag isn't a click)
       const x = ch.scales.x.getValueForPixel(evt.x);
       if (x != null) pick(x);
     };
+    // Hold the chart and drag it: to the right = earlier, to the left = later (stops at the oldest point and at now)
+    let grab = null, dragged = false, frame = 0;
+    canvas.style.cursor = 'grab';
+    canvas.style.touchAction = 'pan-y';
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const { left, right } = ch.chartArea, H = (state.batRange || 5) * 3600e3;
+      grab = { x: e.clientX, end: state.batEnd || last()?.t || Date.now(), perPx: H / Math.max(1, right - left) };
+      dragged = false;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!grab) return;
+      const dx = e.clientX - grab.x;
+      if (!dragged) {
+        if (Math.abs(dx) < 5) return;
+        dragged = true;
+        canvas.setPointerCapture(e.pointerId); // (keeps moving when the mouse leaves the chart)
+        canvas.style.cursor = 'grabbing';
+        ch.options.plugins.tooltip.enabled = false;
+      }
+      const now = last()?.t || Date.now(), pts = all();
+      const oldest = (pts.length ? pts[0][0] : now) + (state.batRange || 5) * 3600e3;
+      const end = Math.max(oldest, grab.end - dx * grab.perPx);
+      state.batEnd = end >= now ? null : end;
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (canvas.isConnected) draw(); });
+    });
+    const letGo = () => {
+      if (!grab) return;
+      grab = null;
+      canvas.style.cursor = 'grab';
+      ch.options.plugins.tooltip.enabled = true;
+    };
+    canvas.addEventListener('pointerup', letGo);
+    canvas.addEventListener('pointercancel', letGo);
+    canvas.addEventListener('pointerleave', () => { if (!dragged) letGo(); });
     $('#bhPick').innerHTML = `<span class="fd">${lineIc('bulb', 'tip')} Click a green or red part to see that period — when, how much, and which sessions you played.</span>`;
     $('#bhPick').onclick = (e) => {
       if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; ch.update('none'); return; }
@@ -3267,7 +3303,7 @@
     };
   };
 
-  // ---------------- App color (Setup): Standard, White, Reverse (colors.css)
+  // ---------------- App color (Setup): Standard, White, Reverse, Black (colors.css)
   const appColorNow = () => document.documentElement.dataset.app || 'standard';
   function showAppColor(id) {
     if ((id || 'standard') === appColorNow()) return false;

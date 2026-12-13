@@ -361,6 +361,8 @@ td:first-child { color: var(--ink); }
 .ac-mini.standard { --m-page: #292a2e; --m-side: #000; --m-box: #4b4c52; }
 .ac-mini.white { --m-page: #e3e6eb; --m-side: #fff; --m-box: #fff; }
 .ac-mini.reverse { --m-page: #000; --m-side: #292a2e; --m-box: #303136; }
+.ac-mini.black { --m-page: #000; --m-box: #000; --m-side: linear-gradient(#c9cbd0, #c9cbd0) 50% 12px / 14px 7px no-repeat #000; }
+.ac-mini.black i:not(:first-child) { border: 1px solid #4a4a4e; }
 /* accent colour picker in Setup */
 .accent-pick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .accent-sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer;
@@ -944,3 +946,6 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .hk-card.folded .hk-arrow { transform: rotate(-90deg); }
 .hk-card.folded .hk-row { display: none; }
 .brand-ver { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); opacity: .75; margin-left: -3px; align-self: flex-end; padding-bottom: 1px; cursor: default; } /* the version, discreetly next to the name */
+
+/* room for the move / size buttons that show on hover, so they do not cover Now and Later */
+.bh-head { padding-top: 16px; }

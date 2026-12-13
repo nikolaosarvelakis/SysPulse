@@ -15,7 +15,7 @@ processor or your graphics card is holding your games back.
 - **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
-- **Your look** — three app colors (Standard, White, Reverse) and ten accent colours. Drag the boxes and the charts where you want them.
+- **Your look** — four app colors (Standard, White, Reverse, Black) and ten accent colours. Drag the boxes and the charts where you want them.
 - **Updates** — tells you when a new version is out and what changed, and updates itself with one click (only what changed is downloaded). You can read what changed in every version, also after updating.
 
 It only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
@@ -90,7 +90,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ## App colors
 
-The pictures above show **Standard**. In **Setup → App → App color** you can also pick White or Reverse.
+The pictures above show **Standard**. In **Setup → App → App color** you can also pick White, Reverse or Black.
 
 ### White
 ![White: Dashboard](docs/screenshots/15-white-dashboard.png)
@@ -101,6 +101,11 @@ The pictures above show **Standard**. In **Setup → App → App color** you can
 ![Reverse: Dashboard](docs/screenshots/18-reverse-dashboard.png)
 ![Reverse: Fans](docs/screenshots/19-reverse-fans.png)
 ![Reverse: Bottleneck](docs/screenshots/20-reverse-bottleneck.png)
+
+### Black
+![Black: Dashboard](docs/screenshots/21-black-dashboard.png)
+![Black: Fans](docs/screenshots/22-black-fans.png)
+![Black: Bottleneck](docs/screenshots/23-black-bottleneck.png)
 
 ## Good to know
 

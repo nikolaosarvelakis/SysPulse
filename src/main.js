@@ -168,6 +168,7 @@ const BARS = {
   standard: { color: '#000000', symbolColor: '#c3c2b7' },
   white: { color: '#ffffff', symbolColor: '#3f434b' },
   reverse: { color: '#292a2e', symbolColor: '#c3c2b7' },
+  black: { color: '#000000', symbolColor: '#c3c2b7' },
 };
 const barOf = (id) => (Object.hasOwn(BARS, id) ? BARS[id] : BARS.standard);
 function createMain(show) {

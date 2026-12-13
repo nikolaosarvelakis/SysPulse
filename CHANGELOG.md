@@ -2,6 +2,12 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-13 — Black app color, drag the battery chart (v0.2.6)
+
+- **App color — Black:** a new, completely black look (Setup → App → App color). The boxes are only a thin line, and the open page is light grey in the menu.
+- **Laptop — Battery charge:** hold the chart and drag it: to the right to go back in time, to the left to come forward again.
+- **Laptop:** the small move and size buttons no longer cover **Now** and **Later**.
+
 ## 2026-12-12 — Laptop: battery and graphics card (v0.2.5)
 
 - **Laptop — Battery charge:** look at the last **10 min, 30 min, 1 h, 2 h or 5 h**. "Earlier" still goes back up to 7 days.

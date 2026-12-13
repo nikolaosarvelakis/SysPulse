@@ -69,3 +69,16 @@
   --tile-a: #303136; --tile-b: #25262a; --card-a: #1c1d20; --card-b: #17181a; --btn-h: #2a2b30; --lift: #303136;
   --nav: #bdbdb8;
 }
+
+/* ===== Black: everything completely black, the boxes are only a thin line; the open page is light grey in the menu ===== */
+:root[data-app="black"] {
+  --page: #000000; --side: #000000; --surface: #000000; --surface-2: #0d0d0e; --panel-bg: #000000; --muted: #9a9994;
+  --border: rgba(255, 255, 255, 0.15); --tile-a: #000000; --tile-b: #000000; --card-a: #000000; --card-b: #000000; --btn-h: #1a1a1c; --lift: #101011;
+  --pop: #0a0a0b; --pop-2: #1a1a1c; --nav: #a9a9a4; --shade: transparent;
+  --cs-body: #000000; --cs-front: #050505; --cs-chip: #0c0c0d;
+}
+:root[data-app="black"][data-tiles="hyper"] :is(.tile, .card) { border-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
+:root[data-app="black"][data-nav="tab"] .sidebar { padding-right: 12px !important; border-right: 1px solid rgba(255, 255, 255, 0.13); }
+:root[data-app="black"][data-nav="tab"] .sidebar button { border-radius: 18px; }
+:root[data-app="black"][data-nav="tab"] .sidebar button.active { background: #c9cbd0; color: #0b0b0c; }
+:root[data-app="black"][data-nav="tab"] .sidebar button.active::before, :root[data-app="black"][data-nav="tab"] .sidebar button.active::after { content: none; }

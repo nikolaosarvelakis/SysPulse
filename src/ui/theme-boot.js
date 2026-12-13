@@ -21,7 +21,7 @@
 
 // App color (Setup, colors.css). Saved in settings.appColor, and kept in localStorage too so the right colours show from the first frame.
 let accentNow = null;
-window.CP_APP_COLORS = [['standard', 'Standard'], ['white', 'White'], ['reverse', 'Reverse']];
+window.CP_APP_COLORS = [['standard', 'Standard'], ['white', 'White'], ['reverse', 'Reverse'], ['black', 'Black']];
 window.cpApplyAppColor = function (id) {
   const on = id !== 'standard' && window.CP_APP_COLORS.some((x) => x[0] === id);
   if (on) document.documentElement.dataset.app = id;
