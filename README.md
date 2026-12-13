@@ -11,7 +11,7 @@ processor or your graphics card is holding your games back.
 - **Live readings** — CPU / GPU temperatures, usage, clocks, power, RAM and VRAM, every second.
 - **FPS** — FPS, 1% low and frame time of the game you're playing.
 - **In-game overlay** — FPS, temperatures, latency… on your game, in 4 styles (Boxes, Line, Panel, Cards), on the screen and in the corner you want, moved a little with the arrows if you like.
-- **Sessions** — record a game session with one key, then read its charts and its graphics settings, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF).
+- **Sessions** — record a game session with one key, then read its charts and its graphics settings, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
 - **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
@@ -60,6 +60,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ### Fans
 ![Fans](docs/screenshots/06-fans.png)
+![Place fans](docs/screenshots/06b-place-fans.png)
 
 ### Drives
 ![Drives](docs/screenshots/07-drives.png)
@@ -72,6 +73,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ### Comparison card
 ![Comparison card](docs/screenshots/09b-comparison-card.png)
+![Saved cards](docs/screenshots/09c-saved-cards.png)
 
 ### Specs
 ![Specs](docs/screenshots/10-specs.png)

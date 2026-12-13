@@ -2,6 +2,14 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-13 — New comparison card, saved cards (v0.2.7)
+
+- **Comparison card — new look:** the first game's bar on top, the second right under it, the better number in bold and the difference next to each name.
+- **Comparison card — your layout:** 1 or 2 stats per row, Average FPS on a row of its own, drag a stat to another place or into an empty one, and **Extend** or **Make half** any of them. The menu has three tabs: Stats, Names and Look.
+- **Saved cards** (Sessions → Saved cards): press **Save card** to keep a card in SysPulse. Open it later to change it, every change is kept. **New card** starts another one.
+- **Fans — Place fans:** it now slides in from the right, next to the drawing, instead of opening under it.
+- **Fix:** the "cooler" difference on the card is counted from the degrees you see (64° and 59° = 5° cooler).
+
 ## 2026-12-13 — Black app color, drag the battery chart (v0.2.6)
 
 - **App color — Black:** a new, completely black look (Setup → App → App color). The boxes are only a thin line, and the open page is light grey in the menu.

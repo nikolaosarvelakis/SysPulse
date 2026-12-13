@@ -740,7 +740,7 @@
     // Next to the drawing: where each fan is and how fast it spins (one row per header, like the coloured lines)
     function drawList() {
       const box = $('#caseList'), s = last();
-      if (!box || editing || state.dragRow) return; // (not while you drag a row)
+      if (!box || editing || state.dragRow || state.caseMoving) return; // (not while you drag a row, or while they slide)
       const dirs = caseDir(), MAX = caseMax(), cfg = state.settings.caseFans || {};
       const pk = pumpKey(), ck = coolerFanKey();
       // each row can be dragged onto another one to swap places (the order is saved in settings.rowOrder.fans)
@@ -774,7 +774,7 @@
       const used = { ...NO_FANS };
       const POS = casePos(), MAX = caseMax();
       // one column per side this case type has (+ the centre column) — the grid adapts to it
-      const cols = `grid-template-columns: minmax(var(--ce-n, 150px), 1.4fr) repeat(${POS.length}, minmax(var(--ce-s, 82px), 1fr))${coolerType() ? ' minmax(88px, 1fr)' : ''}`;
+      const cols = `--ce-p: ${POS.length}`;
       const board = [...fans.filter((f) => f.src === 'board'), ...(coolerType() === 'aio' ? [icueFan()] : [])];
       // count only fans that are shown (not old / hidden / pump headers)
       for (const k in cfg) if (board.some((f) => f.key === k) && !isPump(k)) for (const p of POS) used[p] += cfg[k][p] || 0;
@@ -787,9 +787,8 @@
         : `<div class="ce-pump"><div><div class="fl">Which CPU cooler do you have?</div><div class="fd">Choose Air or Liquid above. Then you can choose which header is your ${'pump / cooler fan'}.</div></div></div>`;
       $('#caseEditor').innerHTML = `
         ${top}
-        <div class="ce-h" style="${cols}"><span>Fan header</span>${POS.map((p) => `<span>${POS_NAME[p]} <em>${used[p]}/${MAX[p]}</em>
-          <button class="dir-btn" data-dir="${p}" style="--c:${AIR[dirs[p]]}" title="Click to switch">${dirs[p] === 'intake' ? '← Intake' : 'Exhaust →'}</button></span>`).join('')}
-          ${ct ? `<span>${centreName} <em>${centreKey ? 1 : 0}/1</em><span class="fd" style="font-weight:500">centre, on the CPU</span></span>` : ''}</div>
+        <div class="ce-h ${POS.length > 4 ? 'tight' : ''}" style="${cols}">${POS.map((p) => `<span>${POS_NAME[p]} <em>${used[p]}/${MAX[p]}</em>
+          <button class="dir-btn" data-dir="${p}" style="--c:${AIR[dirs[p]]}" title="Click to switch">${dirs[p] === 'intake' ? '← Intake' : 'Exhaust →'}</button></span>`).join('')}</div>
         ${board.map((f) => {
           const c = cfg[f.key] || {};
           const isCentre = centreKey === f.key || (f.virtual && centreKey === 'icue');
@@ -798,7 +797,7 @@
           const sub = f.virtual ? 'On the Corsair iCUE LINK hub — speed not readable (controlled by iCUE)' : `Fan #${f.key.split('/').pop() * 1 + 1} · ${f.maxRpm > 0 ? 'now ' + (fanOf(last(), f.key)?.rpm ?? '--') + ' RPM' : 'not spinning'}`;
           const centreCell = !ct ? '' : f.virtual && ct !== 'aio' ? '<span></span>'
             : `<button class="centre-btn ${isCentre ? 'on' : ''}" data-centre="${esc(f.virtual ? 'icue' : f.key)}" title="${isCentre ? 'Click to remove' : `Make this your ${centreName.toLowerCase()}`}">${isCentre ? `✓ ${centreName}` : centreName}</button>`;
-          return `<div class="ce-row" style="${cols}">
+          return `<div class="ce-row ${POS.length > 4 ? 'tight' : ''} ${lockSides ? 'centre' : ''}" style="${cols}">
             <div class="ce-n"><i class="ce-sw" style="background:${colorOf(f)}"></i><div style="flex:1"><input class="ce-name" data-key="${esc(f.key)}" value="${esc(state.settings.fanNames?.[f.key] || '')}" placeholder="${esc(def)}">
               <div class="fd">${esc(sub)}</div>
               </div></div>
@@ -810,14 +809,46 @@
     };
     drawCase();
     drawEditor();
+    // Place fans / Done: what is on the right slides out one by one, the drawing glides to its new size,
+    // and the other one slides in from the right
+    async function switchEdit() {
+      if (state.caseMoving) return;
+      const go = () => { state.caseEdit = !editing; render(); };
+      const card = $('.case-card');
+      if (!card || matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+      const parts = (ed) => $$(ed ? '#caseEditor > *' : '#caseList > *');
+      const place = (c) => { const r = $('#caseBox').getBoundingClientRect(), p = c.getBoundingClientRect(); return { x: r.left - p.left, y: r.top - p.top, w: r.width, h: p.height }; };
+      state.caseMoving = true;
+      try {
+        await Promise.all(parts(editing).map((el, i) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }],
+          { duration: 150, delay: i * 24, easing: 'ease-in', fill: 'forwards' }).finished));
+        if (!card.isConnected) return; // (another page was opened meanwhile)
+        const a = place(card);
+        state.caseMoving = false;
+        go();
+        state.caseMoving = true;
+        const c = $('.case-card');
+        if (!c) return;
+        const b = place(c), ease = 'cubic-bezier(.22,.8,.25,1)';
+        const box = $('#caseBox');
+        box.style.transformOrigin = '0 0';
+        box.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.w / b.w})` }, { transform: 'none' }], { duration: 440, easing: ease });
+        c.style.overflow = 'hidden';
+        c.classList.add('moving');
+        const done = [c.animate([{ height: `${a.h}px` }, { height: `${b.h}px` }], { duration: 440, easing: ease }),
+          ...parts(!editing).map((el, i) => el.animate([{ opacity: 0, transform: 'translateX(70px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 60 + i * 45, easing: ease, fill: 'backwards' }))];
+        await Promise.all(done.map((x) => x.finished));
+        c.style.overflow = '';
+        c.classList.remove('moving');
+      } catch { /* (the page was drawn again in the middle: it is already right) */ } finally { state.caseMoving = false; }
+    }
     on($('#page'), 'click', (e) => {
       const ctb = e.target.closest('[data-casetype]');
       if (ctb) return cp.setSettings({ caseType: ctb.dataset.casetype }).then((s) => { state.settings = s; render(); });
       const pt = e.target.closest('[data-pctype]');
       if (pt) return cp.setSettings({ pcType: pt.dataset.pctype }).then((s) => { state.settings = s; render(); });
       if (e.target.closest('#caseEdit')) {
-        state.caseEdit = !editing;
-        return render();
+        return switchEdit();
       }
       const cb = e.target.closest('[data-cooler]');
       if (cb) {
@@ -980,6 +1011,7 @@
 
   // ---------------- sessions
   pages.sessions = async () => {
+    if (state.savedCards) return savedCardsView();
     if (state.compare) return compareView(state.compare);
     if (state.sessionId) return sessionDetail(state.sessionId);
     const list = (await cp.listSessions()).filter((s) => !state.pick || !s.live);
@@ -1040,13 +1072,15 @@
         ${byGame ? hiddenBar('sessions') : ''}
         <div class="seg" id="viewSeg" title="How to list the sessions"><button data-v="latest" class="${byGame ? '' : 'on'}">Latest first</button><button data-v="game" class="${byGame ? 'on' : ''}">By game</button></div>
         ${list.length > 1 ? `<button class="btn ${picking ? 'primary' : ''}" id="cmpBtn" title="Pick two sessions and see them side by side">Compare</button>` : ''}
-        <button class="btn" id="openFolder">Open folder</button></div>
+        <button class="btn" id="openFolder">Open folder</button>
+        ${list.length > 1 || savedCards().length ? `<button class="btn sv-go" id="savedGo" title="The comparison cards you saved: open one to change it">Saved cards${savedCards().length ? ` (${savedCards().length})` : ''}</button>` : ''}</div>
       ${picking ? `<div class="banner pick-banner"><div><b>Compare: pick ${state.pick.length ? 'one more session' : 'two sessions'}</b> (${state.pick.length} of 2) — e.g. the same game on High and on Ultra, or DLSS Quality and Balanced.</div><button class="btn" id="pickCancel">Cancel</button></div>`
         : '<div class="sub" style="margin:-8px 0 12px">Sessions shorter than 20 seconds are not kept.</div>'}
       <div class="session-list ${picking ? 'picking' : ''}">${body}</div>`;
     $('#openFolder').onclick = () => cp.openSessionsFolder();
-    if ($('#cmpBtn')) $('#cmpBtn').onclick = () => { state.pick = picking ? null : []; render(); };
-    if ($('#pickCancel')) $('#pickCancel').onclick = () => { state.pick = null; render(); };
+    if ($('#savedGo')) $('#savedGo').onclick = () => { state.pick = null; state.savedCards = true; render(); };
+    if ($('#cmpBtn')) $('#cmpBtn').onclick = () => { state.pick = picking ? null : []; state.newCard = false; render(); };
+    if ($('#pickCancel')) $('#pickCancel').onclick = () => { state.pick = null; if (state.newCard) { state.newCard = false; state.savedCards = true; } render(); };
     if (picking) $$('.session-row').forEach((b) => b.classList.toggle('picked', state.pick.includes(b.dataset.id)));
     // each game's list is exactly as tall as its first N sessions (rows can be 1 or 2 lines tall)
     $$('.gc-list.scrolls').forEach((l) => {
@@ -1069,44 +1103,45 @@
       if (!picking) { state.sessionId = id; state.sessionBack = null; return render(); }
       // compare mode: click to pick / un-pick; the second pick opens the comparison
       state.pick = state.pick.includes(id) ? state.pick.filter((x) => x !== id) : [...state.pick, id];
-      if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; state.compareCard = false; }
+      if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; state.compareCard = !!state.newCard; state.cardId = null; }
       render();
     }));
     onTick = null;
   };
 
   const SD_CSS = `
-.sd-card { width: 640px; box-sizing: border-box; padding: 26px 26px 16px; border-radius: 18px; color: var(--sd-ink); font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif;
+.sd-card { width: 640px; box-sizing: border-box; padding: 30px 32px 18px; border-radius: 18px; color: var(--sd-ink); font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
   background: var(--sd-bg); border: 1px solid var(--sd-line); }
-.sd-kicker { display: table; margin: 0 auto 10px; padding: 4px 12px; border-radius: 99px; background: var(--sd-line); font-size: 11px; letter-spacing: .14em; font-weight: 600; color: var(--sd-ink2); }
-.sd-title { text-align: center; font-size: 30px; font-weight: 800; line-height: 1.15; }
-.sd-title .a { color: var(--sd-a); } .sd-title .b { color: var(--sd-b); } .sd-title .vs { color: var(--sd-ink); font-size: .7em; margin: 0 .15em; }
-.sd-sub { text-align: center; font-size: 14px; color: var(--sd-mut); margin-top: 6px; }
-.sd-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 6px; }
-.sd-leg { padding: 10px 12px; border-radius: 12px; background: var(--sd-panel); min-width: 0; border-top: 3px solid; }
-.sd-leg.a { border-color: var(--sd-a); } .sd-leg.b { border-color: var(--sd-b); }
-.sd-leg b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sd-leg.a b { color: var(--sd-a); } .sd-leg.b b { color: var(--sd-b); }
-.sd-leg span { display: block; font-size: 11.5px; color: var(--sd-mut); margin-top: 3px; }
-.sd-blk { padding: 14px 16px 16px; border-radius: 14px; background: var(--sd-panel); margin-top: 10px; }
-.sd-top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; min-height: 28px; }
-.sd-top b { font-size: 18px; font-weight: 750; }
-.sd-badge { margin-left: auto; padding: 3px 10px; border-radius: 8px; border: 2px solid; font-weight: 800; font-size: 13px; white-space: nowrap; max-width: 62%; overflow: hidden; text-overflow: ellipsis; transform: rotate(-2deg); }
-.sd-badge.tie { color: var(--sd-tie); border-color: var(--sd-tie); font-size: 15px; letter-spacing: .04em; }
-.sd-badge.a { color: var(--sd-a); border-color: var(--sd-a); } .sd-badge.b { color: var(--sd-b); border-color: var(--sd-b); }
-.sd-badge.n { color: var(--sd-ink2); border-color: var(--sd-line2); }
-.sd-row { display: flex; align-items: baseline; gap: 10px; margin-top: 9px; font-size: 13px; font-weight: 700; }
-.sd-n { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sd-n.a { color: var(--sd-a); } .sd-n.b { color: var(--sd-b); }
-.sd-v { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; } .sd-v small { font-size: 11px; color: var(--sd-mut); margin-left: 2px; }
-.sd-bar { height: 12px; border-radius: 99px; background: var(--sd-track); margin-top: 5px; overflow: hidden; }
-.sd-bar i { display: block; height: 100%; border-radius: 99px; } .sd-bar i.a { background: var(--sd-a); } .sd-bar i.b { background: var(--sd-b); }
-.sd-gfx { display: grid; grid-template-columns: auto 1fr 1fr; gap: 7px 14px; font-size: 13px; margin-top: 6px; }
+.sd-kicker { margin-bottom: 6px; font-size: 14px; color: var(--sd-mut); }
+.sd-title { font-size: 32px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.sd-title .a { color: var(--sd-a); } .sd-title .b { color: var(--sd-b); } .sd-title .vs { color: var(--sd-mut); font-size: .6em; font-weight: 400; margin-left: .15em; }
+.sd-sub { font-size: 14px; color: var(--sd-mut); margin-top: 5px; }
+.sd-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 14px 0 22px; }
+.sd-leg { padding-left: 11px; border-left: 4px solid; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--sd-mut); }
+.sd-leg.a { border-color: var(--sd-a); } .sd-leg.b { border-color: var(--sd-b); } .sd-leg span { display: block; }
+/* one stat = its name and the difference, and two bars: the 1st session on top, the 2nd right under it */
+.sd-grid { display: grid; grid-template-columns: minmax(0, 1fr); } .sd-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 34px; grid-auto-flow: dense; }
+.sd-blk { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 0 18px; align-items: start; padding: 18px 0; border-top: 1px solid var(--sd-line); }
+.sd-grid.two .sd-blk.full { grid-column: 1 / -1; }
+.sd-h b { display: block; font-size: 17px; font-weight: 700; line-height: 1.2; }
+.sd-badge { display: block; margin-top: 5px; font-size: 14px; } .sd-badge.a { color: var(--sd-a); } .sd-badge.b { color: var(--sd-b); } .sd-badge.tie { color: var(--sd-tie); } .sd-badge.n { color: var(--sd-ink2); }
+.sd-q { display: grid; grid-template-columns: minmax(0, 1fr) 78px; gap: 12px; align-items: center; } .sd-q + .sd-q { margin-top: 5px; }
+.sd-q u { display: block; height: 18px; border-radius: 3px; background: var(--sd-track); } .sd-q i { display: block; height: 100%; border-radius: 3px; } .sd-q i.a { background: var(--sd-a); } .sd-q i.b { background: var(--sd-b); }
+.sd-q span { text-align: right; white-space: nowrap; font-size: 19px; line-height: 22px; color: var(--sd-mut); } .sd-q.w span { color: var(--sd-ink); font-weight: 700; } .sd-q small { font-size: .78em; margin-left: 1px; }
+.sd-blk.big .sd-h b { font-size: 22px; } .sd-blk.big .sd-badge { font-size: 17px; } .sd-blk.big .sd-q { grid-template-columns: minmax(0, 1fr) 96px; } .sd-blk.big .sd-q u { height: 50px; }
+.sd-blk.big .sd-q span { font-family: "Bahnschrift Condensed", Bahnschrift, "Segoe UI", sans-serif; font-size: 62px; line-height: 50px; } .sd-blk.big .sd-q small { display: none; }
+/* half a line (2 stats per row): the name and the difference side by side, the bars under them */
+.sd-grid.two .sd-blk:not(.full) { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+.sd-grid.two .sd-blk:not(.full) .sd-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .sd-grid.two .sd-blk:not(.full) .sd-h b { font-size: 15.5px; }
+.sd-grid.two .sd-blk:not(.full) .sd-badge { margin: 0; white-space: nowrap; } .sd-grid.two .sd-blk:not(.full) .sd-q { grid-template-columns: minmax(0, 1fr) 66px; gap: 10px; }
+.sd-t { display: flex; justify-content: space-between; gap: 14px; font-size: 14px; font-weight: 700; line-height: 22px; } .sd-t .a { color: var(--sd-a); } .sd-t .b { color: var(--sd-b); } .sd-t span:last-child { text-align: right; }
+.sd-gfx { display: grid; grid-template-columns: auto 1fr 1fr; gap: 7px 14px; font-size: 13.5px; }
 .sd-gfx .k { color: var(--sd-mut); } .sd-gfx .a { color: var(--sd-a); font-weight: 700; } .sd-gfx .b { color: var(--sd-b); font-weight: 700; }
 .sd-gfx .chg { text-decoration: underline 2px var(--sd-tie); text-underline-offset: 3px; }
-.sd-empty { margin-top: 10px; padding: 26px; text-align: center; color: var(--sd-mut); border: 1px dashed var(--sd-line2); border-radius: 14px; font-size: 13px; }
-.sd-wave-h { margin-top: 14px; font-size: 12px; font-weight: 700; color: var(--sd-ink2); } .sd-wave-h span { font-weight: 400; color: var(--sd-mut2); margin-left: 6px; }
+.sd-empty { padding: 26px; text-align: center; color: var(--sd-mut); border: 1px dashed var(--sd-line2); border-radius: 14px; font-size: 13px; }
+.sd-over { grid-column: 1 / -1; margin-top: 16px; } .sd-wave-h { font-size: 13px; color: var(--sd-mut); }
 .sd-wave { display: block; margin-top: 6px; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; }
-.sd-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--sd-mut2); margin-top: 14px; letter-spacing: .06em; }
+.sd-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--sd-mut2); border-top: 1px solid var(--sd-line); padding-top: 15px; }
 .sd-wave line { stroke: var(--sd-track); } .sd-wave text { fill: var(--sd-mut2); }
 /* backgrounds */
 .sd-card { --sd-ink: #f2f2ee; --sd-ink2: #c9c9c3; --sd-mut: #9a9a94; --sd-mut2: #6f6f6a; --sd-line: rgba(255,255,255,.08); --sd-line2: rgba(255,255,255,.22);
@@ -1127,12 +1162,57 @@
   --sd-panel: rgba(255,255,255,.055); --sd-track: rgba(255,255,255,.08); --sd-line: rgba(255,170,220,.14); }
 `;
 
+  // ---------------- comparison cards saved in the app. Each one keeps its two sessions, its words and its look; open = edit
+  const savedCards = () => state.settings.savedCards || [];
+  const setSavedCards = (l) => cp.setSettings({ savedCards: l }).then((x) => (state.settings = x));
+  async function savedCardsView() {
+    if (!$('#sdCss')) document.head.insertAdjacentHTML('beforeend', `<style id="sdCss">${SD_CSS}</style>`);
+    const there = new Set((await cp.listSessions()).map((s) => s.id));
+    if (!state.savedCards || state.page !== 'sessions') return; // (another page was opened meanwhile)
+    const cards = savedCards();
+    const day = (t) => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); // (the year only when it isn't this one)
+    const one = (c) => {
+      const ok = c.ids.every((id) => there.has(id)), top = Math.max(...c.fps.map((v) => v || 0)) || 1;
+      const line = (w, i) => `<div class="sv-n ${w}">${esc(c.text[w])}</div><div class="sd-q ${(c.fps[i] || 0) >= top ? 'w' : ''}"><u><i class="${w}" style="width:${c.fps[i] ? ((c.fps[i] / top) * 100).toFixed(1) : 0}%"></i></u><span>${c.fps[i] ? Math.round(c.fps[i]) : '--'}</span></div>`;
+      return `<div class="sv"><button class="sv-open sd-card bg-${esc(c.bg)}" data-open-card="${esc(c.id)}" ${ok ? '' : 'disabled'} style="--sd-a:${esc(c.paint[0])};--sd-b:${esc(c.paint[1])}">${line('a', 0)}${line('b', 1)}</button>
+        <div class="sv-foot"><span>${ok ? `Saved ${day(c.at)}` : 'One of its sessions was deleted'}</span><button class="btn" data-del-card="${esc(c.id)}">Delete</button></div></div>`;
+    };
+    $('#page').innerHTML = `
+      <button class="back" id="back">‹ Back to Sessions</button>
+      <div class="page-head"><div><h1>Saved cards</h1><p>${cards.length ? 'Open a card to change it, copy it or save it as a picture.' : there.size > 1 ? 'Nothing saved yet. Press New card and pick two sessions.' : 'A card compares two sessions. Record at least two first.'}</p></div></div>
+      <div class="sv-list">${cards.map(one).join('')}${there.size > 1 ? '<button class="sv-new" id="svNew"><span aria-hidden="true">+</span>New card</button>' : ''}</div>`;
+    $('#back').onclick = () => { state.savedCards = false; state.compare = null; state.compareCard = false; render(); };
+    $('.sv-list').onclick = async (e) => {
+      // New: pick two sessions, and their card opens already saved
+      if (e.target.closest('#svNew')) { Object.assign(state, { savedCards: false, sessionId: null, compare: null, compareCard: false, pick: [], newCard: true }); return render(); }
+      const del = e.target.closest('[data-del-card]')?.dataset.delCard, open = e.target.closest('[data-open-card]')?.dataset.openCard;
+      if (del) {
+        const before = savedCards(), at = before.findIndex((c) => c.id === del), gone = before[at];
+        if (!gone) return;
+        await setSavedCards(before.filter((c) => c.id !== del));
+        if (state.cardId === del) state.cardId = null;
+        render();
+        toast(`Card deleted <button class="btn ov-undo" id="svUndo">Undo</button>`, 6000);
+        $('#svUndo').onclick = async () => { $('#toast').hidden = true; const l = [...savedCards()]; l.splice(Math.min(at, l.length), 0, gone); await setSavedCards(l); if (state.savedCards) render(); };
+        return;
+      }
+      const c = savedCards().find((x) => x.id === open);
+      if (!c) return;
+      state.settings = await cp.setSettings({ cardItems: c.items, cardWide: c.wide, cardCols: c.cols, cardFpsRow: c.fpsRow, cardWave: c.wave, cardBadges: c.badges, cardBg: c.bg, cardColors: c.colors });
+      Object.assign(state, { savedCards: false, sessionId: null, pick: null, compare: [...c.ids], compareFirst: c.ids[0], compareSwap: false, compareCard: true, cardId: c.id, cardText: { key: c.ids.join('|'), ...c.text } });
+      render();
+    };
+    onTick = null;
+  }
+
   // ---------------- compare two sessions side by side
   async function compareView(ids) {
     const got = await Promise.all(ids.map((id) => cp.getSession(id)));
     if (got.some((x) => !x)) { state.compare = null; return render(); }
     // A = the older one, B = the newer one ("what changed since"); ⇄ swaps them
     let [A, B] = got.sort((x, y) => x.startedAt - y.startedAt);
+    if (state.compareFirst && B.id === state.compareFirst && !state.compareSwap) state.compareSwap = true;
+    state.compareFirst = null;
     if (state.compareSwap) [A, B] = [B, A];
     const list = (s, k) => s.samples.map((r) => r[k]).filter((v) => v != null && v > 0);
     const av = (s, k) => { const v = list(s, k); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
@@ -1232,14 +1312,14 @@
       const byKey = Object.fromEntries(CARD.map((c) => [c[0], c]));
       const has = ([id, , get]) => (id === 'gfx' ? KEYS.some(([, g]) => g(tA) || g(tB)) : id === 'bn' ? true : get(A) != null || get(B) != null);
       const DEF = ['fps', 'low1', 'gtAvg', 'ctAvg', 'pw'];
-      let sel = (state.settings.cardItems || DEF).filter((id) => byKey[id] && has(byKey[id]));
+      let sel = (state.settings.cardItems || DEF).filter((id) => id === '_' || (byKey[id] && has(byKey[id]))); // ('_' = an empty place you left on the card)
       // the words on the card: yours to change (kept while you stay on this comparison)
       const key = [A.id, B.id].join('|');
       if (state.cardText?.key !== key) {
         const short = (s) => (s.name || 'Session').split(' · ')[0];
         const same = short(A) === short(B);
         const nA = same ? A.name || 'A' : short(A), nB = same ? B.name || 'B' : short(B);
-        state.cardText = { key, a: nA, b: nB, sub: 'Whole-session averages', kicker: '' };
+        state.cardText = { key, a: nA, b: nB, sub: '', kicker: '' };
       }
       const T = state.cardText;
       // 10 colours; the 1st and the 2nd can't have the same one (kept for the next cards)
@@ -1261,14 +1341,43 @@
       // (only on this card: your saved choice comes back on a background where it shows)
       if (!fits(col.a)) col.a = shown.find(([id]) => id !== col.b)[0];
       if (!fits(col.b) || col.b === col.a) col.b = shown.find(([id]) => id !== col.a)[0];
-      const bgPick = () => `<div class="sd-cols sd-bgs">${CARD_BGS.map(([id, name, c]) => `<button class="accent-sw ${bg === id ? 'on' : ''}" data-bg="${id}" title="${name}" style="--c:${c};--t:${id === 'white' ? '#141416' : '#fff'}">${bg === id ? '✓' : ''}</button>`).join('')}</div>`;
+      const bgPick = () => `<div class="sd-bgs">${CARD_BGS.map(([id, name, c]) => `<button class="sd-bgt ${bg === id ? 'on' : ''}" data-bg="${id}" aria-pressed="${bg === id}"><i style="background:${c}"></i>${name.split(',')[0].replace(' blue', '')}</button>`).join('')}</div>`;
       const swatches = (w) => `<div class="sd-cols" data-side="${w}">${shown.map(([id, name, c]) => {
         const taken = col[w === 'a' ? 'b' : 'a'] === id;
         return `<button class="accent-sw ${col[w] === id ? 'on' : ''}" data-col="${id}" title="${taken ? `${name} — used by the ${w === 'a' ? '2nd' : '1st'}` : name}" ${taken ? 'disabled' : ''} style="--c:${c};--t:${id === 'black' ? '#fff' : '#141416'}">${col[w] === id ? '✓' : ''}</button>`;
       }).join('')}</div>`;
       const dt = (s) => new Date(s.startedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      const setLine = (t) => [t.quality?.join(' / '), t.upscaling, t.rt ? `RT ${t.rt.toLowerCase()}` : '', t.fg && t.fg !== 'Off' ? `Frame gen ${t.fg.toLowerCase()}` : '', t.res].filter(Boolean).join(' · ');
-      const leg = (s, w, name, t) => `<div class="sd-leg ${w}"><b>${esc(name)}</b><span>${dt(s)} · ${fmtDur(s.summary?.duration || 0)}</span>${setLine(t) ? `<span>${esc(setLine(t))}</span>` : ''}</div>`;
+      const setLine = (t) => [t.quality?.join(' / '), t.upscaling, t.rt ? `RT ${t.rt.toLowerCase()}` : '', t.fg && t.fg !== 'Off' ? `Frame gen ${t.fg.toLowerCase()}` : '', t.res].filter(Boolean).join(', ');
+      const mins = (s) => { const d = s.summary?.duration || 0; return d < 60 ? `${Math.round(d)} s` : `${Math.round(d / 60)} min`; };
+      const leg = (s, w, t) => `<div class="sd-leg ${w}"><span>${dt(s)}, ${mins(s)}</span>${setLine(t) ? `<span>${esc(setLine(t))}</span>` : ''}</div>`;
+      // 1 or 2 stats on each row; with 2, Average FPS can keep a row of its own (it always does with its lines under it)
+      const two = () => state.settings.cardCols === 2;
+      const ownRow = (id) => id === 'bn' || id === 'gfx' || (id === 'fps' && (state.settings.cardFpsRow !== false || !!state.settings.cardWave)) || (id !== 'fps' && (state.settings.cardWide || []).includes(id));
+      const fixedRow = (id) => id === 'bn' || id === 'gfx' || (id === 'fps' && !!state.settings.cardWave); // (always a whole row)
+      const isBig = (id) => id === 'fps' && (!two() || ownRow('fps'));
+      const fullSet = () => new Set(sel.filter(ownRow));
+      // What goes where with 2 per row: every half place is either a stat or '_' (empty), so you can drag a stat into an empty one
+      const lay = () => {
+        const q = [...sel], res = [];
+        if (!two()) return q.filter((x) => x !== '_');
+        let col = 0;
+        while (q.length) {
+          const x = q.shift();
+          if (x === '_') {
+            if (col === 0 && q[0] === '_') { q.shift(); continue; } // (a row with nothing in it)
+            if (col === 0 && (!q.length || ownRow(q[0]))) continue;
+            res.push('_'); col = 1 - col;
+          } else if (ownRow(x)) {
+            // (a whole row after a single half: the next half goes up beside it, or its place stays empty)
+            if (col === 1) { const j = q.findIndex((y) => y !== '_' && !ownRow(y)); res.push(j < 0 ? '_' : q.splice(j, 1)[0]); col = 0; }
+            res.push(x);
+          } else { res.push(x); col = 1 - col; }
+        }
+        if (col === 1) res.push('_');
+        return res;
+      };
+      const tidy = (l) => { const r = [...l]; while (r[r.length - 1] === '_') r.pop(); return r; };
+      const colAt = (l, i) => { let c = 0; for (let k = 0; k < i; k++) c = ownRow(l[k]) ? 0 : 1 - c; return c; };
       // "FPS over the session": 5-second averages of both, from their start (like Compare → Over time)
       const wave = () => {
         const bins = (s) => {
@@ -1289,107 +1398,222 @@
         const grid = [];
         for (let g = lo + step; g < hi; g += step) grid.push(`<line x1="0" x2="${W}" y1="${Y(g)}" y2="${Y(g)}" /><text x="${W - 2}" y="${Y(g) - 4}" font-size="10" text-anchor="end">${g}</text>`);
         const mm = (t) => fmtDur(Math.round(t));
-        return `<div class="sd-wave-h">FPS over the session <span>5-second averages</span></div>
+        return `<div class="sd-over"><div class="sd-wave-h">FPS over the session, 5-second averages</div>
           <svg class="sd-wave" viewBox="0 0 ${W} ${H + 18}" width="100%">${grid.join('')}${line(dA, 'a')}${line(dB, 'b')}
-          <text x="0" y="${H + 14}" font-size="10">0:00</text><text x="${(W - 30) / 2}" y="${H + 14}" font-size="10" text-anchor="middle">${mm(xMax / 2)}</text><text x="${W - 30}" y="${H + 14}" font-size="10" text-anchor="end">${mm(xMax)}</text></svg>`;
+          <text x="0" y="${H + 14}" font-size="10">0:00</text><text x="${(W - 30) / 2}" y="${H + 14}" font-size="10" text-anchor="middle">${mm(xMax / 2)}</text><text x="${W - 30}" y="${H + 14}" font-size="10" text-anchor="end">${mm(xMax)}</text></svg></div>`;
       };
-      const block = (c) => {
+      const block = (c, full) => {
         const [id, label, get, unit, better, d] = c;
-        const top = (badge) => `<div class="sd-top"><b>${label}</b>${badge || ''}</div>`;
-        if (id === 'bn') return `<div class="sd-blk" draggable="true" data-cid="bn">${top()}<div class="sd-row"><span class="sd-n a">${esc(T.a)}</span><span class="sd-v">${bnText(A)}</span></div><div class="sd-row"><span class="sd-n b">${esc(T.b)}</span><span class="sd-v">${bnText(B)}</span></div></div>`;
+        const name = label.replace(' (average)', '').replace(' (max)', ', max').replace(' ≈', '');
+        const open = `<div class="sd-blk ${full.has(id) ? 'full' : ''} ${isBig(id) ? 'big' : ''}" draggable="true" data-cid="${id}" title="Click to take it off, drag it to another place">${two() && !fixedRow(id) ? `<button class="sd-size" data-size="${id}" title="${full.has(id) ? 'Half a row' : 'The whole row'}">${full.has(id) ? 'Make half' : 'Extend'}</button>` : ''}`;
+        const top = (badge) => `<div class="sd-h"><b>${name}</b>${badge || ''}</div>`;
+        if (id === 'bn') return `${open}${top()}<div><div class="sd-t"><span class="a">${esc(T.a)}</span><span>${bnText(A)}</span></div><div class="sd-t"><span class="b">${esc(T.b)}</span><span>${bnText(B)}</span></div></div></div>`;
         if (id === 'gfx') {
           const rows = KEYS.map(([l, g]) => { const a = g(tA) || '--', b = g(tB) || '--'; return a === '--' && b === '--' ? '' : `<span class="k">${l}</span><span class="a ${a !== b ? 'chg' : ''}">${esc(a)}</span><span class="b ${a !== b ? 'chg' : ''}">${esc(b)}</span>`; }).join('');
-          return `<div class="sd-blk" draggable="true" data-cid="gfx">${top()}<div class="sd-gfx"><span></span><span class="a">${esc(T.a)}</span><span class="b">${esc(T.b)}</span>${rows}</div></div>`;
+          return `${open}${top()}<div class="sd-gfx"><span></span><span class="a">${esc(T.a)}</span><span class="b">${esc(T.b)}</span>${rows}</div></div>`;
         }
         const a = get(A), b = get(B);
-        const u = unit.trim() === '°C' ? '°C' : unit;
-        // the badge: TIE when they are within 2% (1° for temperatures), else how much better the winner is
-        let badge = '';
-        if (state.settings.cardBadges !== false && a != null && b != null && a > 0 && b > 0) {
-          const deg = u === '°C', hiW = b > a ? 'b' : 'a';
-          const tie = deg ? Math.abs(b - a) < 1 : Math.abs(b - a) / Math.min(a, b) < 0.02;
-          if (tie) badge = '<span class="sd-badge tie">TIE</span>';
-          else {
-            const win = better === 'high' ? hiW : better === 'low' ? (hiW === 'a' ? 'b' : 'a') : null;
-            const txt = deg ? `${Math.round(Math.abs(b - a))}° cooler`
-              : better === 'low' ? `${Math.round((1 - Math.min(a, b) / Math.max(a, b)) * 100)}% lower`
-              : `+${Math.round((Math.max(a, b) / Math.min(a, b) - 1) * 100)}%`;
-            const who = win || hiW;
-            badge = `<span class="sd-badge ${win || 'n'}">${txt} ${esc(who === 'a' ? T.a : T.b)}</span>`;
+        const u = unit.trim() === '°C' ? '°C' : unit, deg = u === '°C';
+        // who is better: a tie when they are within 2% (the same degree for temperatures). The better one's number is bold,
+        // and the difference has its colour ("5° cooler": counted from the numbers you see)
+        let badge = '', win = null;
+        if (a != null && b != null && a > 0 && b > 0) {
+          const gap = deg ? Math.abs(Math.round(b) - Math.round(a)) : Math.abs(b - a);
+          const tie = deg ? gap < 1 : gap / Math.min(a, b) < 0.02;
+          const hiW = b > a ? 'b' : 'a';
+          if (!tie) win = better === 'high' ? hiW : better === 'low' ? (hiW === 'a' ? 'b' : 'a') : null;
+          if (state.settings.cardBadges !== false) {
+            const up = Math.round((Math.max(a, b) / Math.min(a, b) - 1) * 100), down = Math.round((1 - Math.min(a, b) / Math.max(a, b)) * 100);
+            const txt = tie ? 'Tie' : deg ? `${gap}° cooler` : better === 'low' ? `${down}% less` : better === 'high' ? `${up}% ${id === 'fpw' ? 'better' : 'faster'}` : `${up}% apart`;
+            badge = `<span class="sd-badge ${tie ? 'tie' : win || 'n'}">${txt}</span>`;
           }
         }
         const top2 = Math.max(a || 0, b || 0) || 1;
-        const bar = (w, name, v) => `<div class="sd-row"><span class="sd-n ${w}">${esc(name)}</span><span class="sd-v">${fmt(v, d)}${v == null ? '' : `<small>${u}</small>`}</span></div>
-          <div class="sd-bar"><i class="${w}" style="width:${v == null ? 0 : Math.max(2, (v / top2) * 100)}%"></i></div>`;
-        return `<div class="sd-blk" draggable="true" data-cid="${id}">${top(badge)}${bar('a', T.a, a)}${bar('b', T.b, b)}${id === 'fps' && state.settings.cardWave ? wave() : ''}</div>`;
+        const bar = (w, v) => `<div class="sd-q ${win === w || !win ? 'w' : ''}"><u><i class="${w}" style="width:${v == null ? 0 : Math.max(2, (v / top2) * 100).toFixed(1)}%"></i></u><span>${fmt(v, d)}${v == null || id === 'fps' || id === 'low1' || id === 'low01' ? '' : `<small>${u}</small>`}</span></div>`;
+        return `${open}${top(badge)}<div>${bar('a', a)}${bar('b', b)}</div>${id === 'fps' && state.settings.cardWave ? wave() : ''}</div>`;
       };
       const cardHtml = () => `<div class="sd-card bg-${bg}" id="sdCard" style="--sd-a:${hex(col.a)};--sd-b:${hex(col.b)}">
-          ${T.kicker ? `<div class="sd-kicker">${esc(T.kicker)}</div>` : ''}<div class="sd-title"><span class="a">${esc(T.a)}</span> <span class="vs">vs</span> <span class="b">${esc(T.b)}</span></div>${T.sub ? `<div class="sd-sub">${esc(T.sub)}</div>` : ''}
-          <div class="sd-legend">${leg(A, 'a', T.a, tA)}${leg(B, 'b', T.b, tB)}</div>
-          ${sel.map((id) => block(byKey[id])).join('') || '<div class="sd-empty">Nothing on the card yet — click an item on the right to add it.</div>'}
+          ${T.kicker ? `<div class="sd-kicker">${esc(T.kicker)}</div>` : ''}<div class="sd-title"><div><span class="a">${esc(T.a)}</span> <span class="vs">vs</span></div><div class="b">${esc(T.b)}</div></div>${T.sub ? `<div class="sd-sub">${esc(T.sub)}</div>` : ''}
+          <div class="sd-legend">${leg(A, 'a', tA)}${leg(B, 'b', tB)}</div>
+          ${sel.some((x) => x !== '_') ? `<div class="sd-grid ${two() ? 'two' : ''}">${((full) => lay().map((id, i) => (id === '_' ? `<div class="sd-slot" data-slot="${i}"><span>Empty. Drag a stat here</span></div>` : block(byKey[id], full))).join(''))(fullSet())}</div>` : '<div class="sd-empty">Nothing on the card yet. Click a stat in the menu to add it.</div>'}
           <div class="sd-foot"><span>SysPulse</span><span>${A.cpu || A.specs?.cpu || ''}</span></div></div>`;
       if (!$('#sdCss')) document.head.insertAdjacentHTML('beforeend', `<style id="sdCss">${SD_CSS}</style>`);
+      const mine = () => savedCards().find((c) => c.id === state.cardId && c.ids.includes(A.id) && c.ids.includes(B.id));
+      const snap = () => ({ ids: [A.id, B.id], text: { a: T.a, b: T.b, sub: T.sub, kicker: T.kicker }, items: [...sel], wide: state.settings.cardWide || [], cols: two() ? 2 : 1, fpsRow: state.settings.cardFpsRow !== false,
+        wave: !!state.settings.cardWave, badges: state.settings.cardBadges !== false, bg, colors: { a: col.a, b: col.b }, paint: [hex(col.a), hex(col.b)], fps: [fps(A), fps(B)] });
+      // (a saved card: write it again whenever something on it changed)
+      const keepCard = () => {
+        const c = mine();
+        if (!c) return;
+        const now = { id: c.id, at: c.at, ...snap() };
+        if (JSON.stringify(now) !== JSON.stringify(c)) setSavedCards(savedCards().map((x) => (x.id === c.id ? now : x)));
+      };
+      const tab = ['stats', 'games', 'look'].includes(state.cardTab) ? state.cardTab : 'stats';
       const field = (k, l) => `<label class="sd-field"><span>${l}</span><input data-t="${k}" value="${esc(T[k] || '')}" maxlength="60"></label>`;
       $('#page').innerHTML = `
-        <button class="back" id="back">‹ Back to Compare</button>
-        <div class="page-head"><div><h1>Comparison card</h1><p>Click a block on the card to take it off, drag it onto another to swap them. Click an item on the right to add it.</p></div><div class="grow"></div>
+        <button class="back" id="back">‹ Back to ${mine() ? 'Saved cards' : 'Compare'}</button>
+        <div class="page-head"><div><h1>Comparison card</h1><p>Click a stat on the card to take it off, drag it to move it.${mine() ? ' This card is saved, every change is kept.' : ''}</p></div>${mine() ? '' : '<button class="btn sd-save" id="saveCard" title="Keeps the card in SysPulse, in Sessions, Saved cards. You can open and change it later">Save card</button>'}<div class="grow"></div>
           <div class="head-btns"><button class="btn" id="swap" title="Swap A and B">⇄ Swap</button><button class="btn primary" id="copyPng" title="Copies the card as a picture — then press Ctrl+V in Discord, Messenger, a chat or an email">Copy picture</button><button class="btn" id="savePng">Save picture</button><button class="btn" id="savePdf">Save PDF</button></div></div>
         <div class="sd-layout">
           <div class="sd-wrap" id="sdWrap">${cardHtml()}</div>
           <div class="card sd-side">
-            <h2>Text on the card</h2>
-            ${field('a', '1st name')}${swatches('a')}
-            <div class="sd-vs">vs</div>
-            ${field('b', '2nd name')}${swatches('b')}
-            ${field('kicker', 'Small label on top (empty = none)')}${field('sub', 'Under the title')}
-            <div class="sd-field"><span>Background</span></div>${bgPick()}
-            <div class="fd sd-bg-note">Name colours that wouldn't show on this background are hidden.</div>
-            <div class="sd-toggle"><div><b>Show the difference</b><span>The +6%, TIE, 3° cooler… next to each title</span></div><label class="switch"><input type="checkbox" id="sdBadges" ${state.settings.cardBadges !== false ? 'checked' : ''}><span></span></label></div>
-            <div class="sd-toggle"><div><b>Show FPS over time</b><span>The FPS of both sessions as lines under Average FPS</span></div><label class="switch"><input type="checkbox" id="sdWave" ${state.settings.cardWave ? 'checked' : ''}><span></span></label></div>
-            <div class="ov-palette-h">Add to the card</div>
-            <div class="sd-pal" id="sdPal"></div>
+            <div class="seg sd-tabs" id="sdTabs">${[['stats', 'Stats'], ['games', 'Names'], ['look', 'Look']].map(([id, l]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${l}</button>`).join('')}</div>
+            <div data-pane="stats" ${tab === 'stats' ? '' : 'hidden'}>
+              <div class="sd-sec">On the card</div>
+              <div class="sd-pal" id="sdPal"></div>
+              <div class="sd-sec">Stats per row</div>
+              <div class="sd-rows" id="sdCols">${[1, 2].map((n) => `<button data-cols="${n}" class="${(two() ? 2 : 1) === n ? 'on' : ''}" aria-pressed="${(two() ? 2 : 1) === n}"><span class="sd-mini n${n}" aria-hidden="true">${'<i></i>'.repeat(n === 1 ? 3 : 6)}</span>${n === 1 ? '1 per row' : '2 per row'}</button>`).join('')}</div>
+              <div class="sd-toggle" id="sdFpsBox"></div>
+              <div class="sd-toggle"><div><b>Show the difference</b><span>32% faster, 5° cooler, Tie</span></div><label class="switch"><input type="checkbox" id="sdBadges" ${state.settings.cardBadges !== false ? 'checked' : ''}><span></span></label></div>
+              <div class="sd-toggle"><div><b>Show FPS over time</b><span>The FPS of both sessions as lines, under Average FPS</span></div><label class="switch"><input type="checkbox" id="sdWave" ${state.settings.cardWave ? 'checked' : ''}><span></span></label></div>
+            </div>
+            <div data-pane="games" ${tab === 'games' ? '' : 'hidden'}>
+              ${field('a', '1st name, the bar on top')}${swatches('a')}
+              <div class="sd-gap"></div>
+              ${field('b', '2nd name, the bar under it')}${swatches('b')}
+              <div class="fd sd-bg-note">Colours that wouldn't show on this background are hidden.</div>
+            </div>
+            <div data-pane="look" ${tab === 'look' ? '' : 'hidden'}>
+              <div class="sd-sec">Background</div>${bgPick()}
+              ${field('kicker', 'Small text above the names (empty = none)')}${field('sub', 'Small text under the names (empty = none)')}
+            </div>
           </div>
         </div>`;
+      // every stat there is: the ones on the card are filled, a click adds or takes off
       const drawPal = () => {
-        const left = CARD.filter((c) => !sel.includes(c[0]) && has(c));
-        $('#sdPal').innerHTML = left.map(([id, l]) => `<button class="ov-chip" data-add="${id}">${l}</button>`).join('') || '<span class="fd">Everything is on the card.</span>';
+        $('#sdPal').innerHTML = CARD.filter(has).map(([id, l]) => `<button class="ov-chip ${sel.includes(id) ? 'on' : ''}" data-add="${id}" aria-pressed="${sel.includes(id)}">${l.replace(' (average)', '').replace(' (max)', ', max').replace(', whole PC ≈', ', whole PC')}</button>`).join('');
+        const must = !two() || !!state.settings.cardWave;
+        $('#sdFpsBox').innerHTML = `<div><b>Average FPS on its own row</b><span>${!two() ? 'For 2 per row' : must ? 'Always, while FPS over time is on' : 'Bigger than the others'}</span></div><label class="switch"><input type="checkbox" id="sdFpsRow" ${must || state.settings.cardFpsRow !== false ? 'checked' : ''} ${must ? 'disabled' : ''}><span></span></label>`;
+        $('#sdFpsBox').classList.toggle('off', must);
       };
       const redraw = () => { $('#sdWrap').innerHTML = cardHtml(); drawPal(); };
       const keep = () => cp.setSettings({ cardItems: sel }).then((x) => (state.settings = x));
       drawPal();
-      $('#back').onclick = () => { state.compareCard = false; render(); };
+      keepCard();
+      new MutationObserver(keepCard).observe($('#sdWrap'), { childList: true });
+      $('#back').onclick = () => { if (mine()) { state.savedCards = true; state.compare = null; } state.compareCard = false; render(); };
+      const saveNew = async () => {
+        const c = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), ...snap() };
+        state.cardId = c.id;
+        await setSavedCards([c, ...savedCards()]);
+        render();
+        toast('<b>Card saved</b>. Find it in Sessions, Saved cards.', 5000);
+      };
+      if ($('#saveCard')) $('#saveCard').onclick = saveNew;
+      if (state.newCard) { state.newCard = false; saveNew(); }
       $('#swap').onclick = () => {
         state.compareSwap = !state.compareSwap;
         state.cardText = { ...T, key: [B.id, A.id].join('|'), a: T.b, b: T.a };
         cp.setSettings({ cardColors: { a: col.b, b: col.a } }).then((x) => { state.settings = x; render(); });
       };
-      $('#sdPal').onclick = (e) => { const b = e.target.closest('[data-add]'); if (!b) return; sel.push(b.dataset.add); keep(); redraw(); };
+      $('#sdPal').onclick = (e) => { const id = e.target.closest('[data-add]')?.dataset.add; if (!id) return; if (sel.includes(id)) dropStat(id); else addStat(id); keep(); redraw(); };
+      $('#sdTabs').onclick = (e) => {
+        const id = e.target.closest('[data-tab]')?.dataset.tab;
+        if (!id) return;
+        state.cardTab = id;
+        $$('#sdTabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === id));
+        $$('.sd-side [data-pane]').forEach((x) => (x.hidden = x.dataset.pane !== id));
+      };
+      $('#sdCols').onclick = (e) => {
+        const n = Number(e.target.closest('[data-cols]')?.dataset.cols);
+        if (!n) return;
+        $$('#sdCols button').forEach((x) => { const on = Number(x.dataset.cols) === n; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+        // (2 per row: every one you had extended goes back to half. Average FPS follows its own switch)
+        const patch = { cardCols: n };
+        if (n === 2 && state.settings.cardWide?.length) { sel = sel.filter((x) => x !== '_'); patch.cardWide = []; patch.cardItems = sel; }
+        cp.setSettings(patch).then((x) => { state.settings = x; if ($('#sdWrap') === wrap) glide(); });
+      };
+      $('#sdFpsBox').onchange = (e) => cp.setSettings({ cardFpsRow: e.target.checked }).then((x) => { state.settings = x; if ($('#sdWrap') === wrap) glide('fps'); });
+      // taking one off: the rest close up, unless you have left empty places yourself (then everything stays where you put it)
+      function dropStat(id) {
+        const l = two() ? tidy(lay()) : [...sel];
+        sel = two() && l.includes('_') && !ownRow(id) ? tidy(l.map((x) => (x === id ? '_' : x))) : l.filter((x) => x !== id);
+      }
+      // a new one takes the first empty place
+      function addStat(id) {
+        const l = two() ? lay() : [...sel], at = two() && !ownRow(id) ? l.indexOf('_') : -1;
+        if (at < 0) sel = [...(two() ? tidy(l) : l), id]; else { l[at] = id; sel = tidy(l); }
+      }
+      // Draw the card again, with every stat gliding from where it was to its new place ("top" passes over the others).
+      // One that became wider or narrower changes shape: its bars stretch, its words and numbers slide to their new spot
+      const glide = (top) => {
+        const spots = () => {
+          const m = new Map();
+          const card = $('#sdCard');
+          m.set('card', { h: card.offsetHeight });
+          const add = (k, el) => { const r = el.getBoundingClientRect(); m.set(k, { el, x: r.left, r: r.right, y: r.top, w: r.width, h: r.height, f: parseFloat(getComputedStyle(el).fontSize) }); };
+          add('foot', $('#sdWrap .sd-foot'));
+          $$('#sdWrap [data-cid]').forEach((b) => {
+            const id = b.dataset.cid;
+            add(id, b);
+            b.querySelectorAll('.sd-h b, .sd-badge, .sd-q u, .sd-q span').forEach((el, i) => add(`${id}/${i}`, el));
+          });
+          return m;
+        };
+        const from = spots();
+        redraw();
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const to = spots(), opt = { duration: 340, easing: 'cubic-bezier(.22,.8,.25,1)' };
+        const resized = (id) => from.has(id) && to.has(id) && Math.abs(from.get(id).w - to.get(id).w) > 1;
+        for (const [k, b] of to) {
+          const a = from.get(k), id = k.split('/')[0];
+          if (!a) continue;
+          if (k === 'card') { if (a.h !== b.h) $('#sdCard').animate([{ height: `${a.h}px`, overflow: 'hidden' }, { height: `${b.h}px`, overflow: 'hidden' }], opt); continue; }
+          const part = k !== id;
+          if (part !== resized(id)) continue; // (a stat moves whole, unless its size changed: then its parts move)
+          const z = id === top ? 2 : 1;
+          let t, origin = '0 0';
+          if (!part) { if (a.x === b.x && a.y === b.y) continue; t = `translate(${a.x - b.x}px, ${a.y - b.y}px)`; }
+          else if (b.el.tagName === 'U') t = `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.w / b.w}, ${a.h / b.h})`;
+          else if (b.el.closest('.sd-q')) { origin = '100% 0'; t = `translate(${a.r - b.r}px, ${a.y - b.y}px) scale(${a.f / b.f})`; }
+          else t = `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.f / b.f})`;
+          b.el.animate([{ transform: t, transformOrigin: origin, zIndex: z }, { transform: 'none', transformOrigin: origin, zIndex: z }], opt);
+        }
+      };
+      // Extend / Make half
+      const resize = (id) => {
+        const wide = !ownRow(id), l = lay(), i = l.indexOf(id);
+        if (wide) { const p = colAt(l, i) === 0 ? i + 1 : i - 1; if (l[p] === '_') l.splice(p, 1); } // (it takes the empty place beside it)
+        sel = tidy(l);
+        const list = (state.settings.cardWide || []).filter((x) => x !== id);
+        cp.setSettings({ cardItems: sel, ...(id === 'fps' ? { cardFpsRow: wide } : { cardWide: wide ? [...list, id] : list }) }).then((x) => { state.settings = x; if ($('#sdWrap') === wrap) glide(id); });
+      };
       let dragCid = null;
       const wrap = $('#sdWrap');
-      wrap.ondragstart = (e) => { const b = e.target.closest('[data-cid]'); if (!b) return; dragCid = b.dataset.cid; e.dataTransfer.setData('text/plain', dragCid); e.dataTransfer.effectAllowed = 'move'; };
+      wrap.ondragstart = (e) => { const b = e.target.closest('[data-cid]'); if (!b) return; dragCid = b.dataset.cid; e.dataTransfer.setData('text/plain', dragCid); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => dragCid && wrap.classList.add('dragging')); }; // (the empty places show only while you hold one)
       wrap.ondragover = (e) => {
         if (!dragCid) return;
-        const t = e.target.closest('[data-cid]');
+        const t = e.target.closest('[data-cid], [data-slot]');
         $$('#sdWrap .over').forEach((x) => x !== t && x.classList.remove('over'));
         if (t) { e.preventDefault(); if (t.dataset.cid !== dragCid) t.classList.add('over'); }
       };
-      wrap.ondragend = () => { dragCid = null; $$('#sdWrap .over').forEach((x) => x.classList.remove('over')); };
+      wrap.ondragend = () => { dragCid = null; wrap.classList.remove('dragging'); $$('#sdWrap .over').forEach((x) => x.classList.remove('over')); };
       wrap.ondrop = (e) => {
-        const t = e.target.closest('[data-cid]');
+        const t = e.target.closest('[data-cid], [data-slot]');
         e.preventDefault();
+        wrap.classList.remove('dragging');
         if (dragCid && t && t.dataset.cid !== dragCid) {
-          const i = sel.indexOf(dragCid), j = sel.indexOf(t.dataset.cid);
-          [sel[i], sel[j]] = [sel[j], sel[i]];
+          const l = lay(), i = l.indexOf(dragCid), j = t.dataset.slot ? Number(t.dataset.slot) : l.indexOf(t.dataset.cid);
+          if (t.dataset.slot && ownRow(dragCid)) {
+            // a whole row can't fit in a half place: it goes right under that row
+            const end = j + (colAt(l, j) === 0 ? 2 : 1);
+            l.splice(end, 0, dragCid);
+            l.splice(i < end ? i : i + 1, 1);
+          } else [l[i], l[j]] = [l[j], l[i]];
+          sel = two() ? tidy(l) : l;
           keep();
-          redraw();
+          glide(dragCid);
         }
         dragCid = null;
       };
       $('#sdWrap').onclick = (e) => {
+        const size = e.target.closest('[data-size]');
+        if (size) return resize(size.dataset.size);
         const b = e.target.closest('[data-cid]');
         if (!b) return;
-        const id = b.dataset.cid, at = sel.indexOf(id);
-        sel = sel.filter((x) => x !== id);
+        const id = b.dataset.cid, before = [...sel];
+        dropStat(id);
+        const after = sel.join();
         keep();
         redraw();
         // a click by mistake: Undo puts it back in the same place for a few seconds
@@ -1397,7 +1621,7 @@
         $('#sdUndo').onclick = () => {
           $('#toast').hidden = true;
           if ($('#sdWrap') !== wrap || sel.includes(id)) return;
-          sel.splice(Math.min(at, sel.length), 0, id);
+          if (sel.join() === after) sel = before; else addStat(id);
           keep();
           redraw();
         };
@@ -1414,16 +1638,19 @@
       };
       $('#sdWave').onchange = (e) => {
         // (the lines live under Average FPS: put it on the card if it isn't)
-        if (e.target.checked && !sel.includes('fps')) { sel.unshift('fps'); keep(); drawPal(); }
-        cp.setSettings({ cardWave: e.target.checked }).then((x) => { state.settings = x; $('#sdWrap').innerHTML = cardHtml(); });
+        if (e.target.checked && !sel.includes('fps')) { sel.unshift('fps'); keep(); }
+        cp.setSettings({ cardWave: e.target.checked }).then((x) => { state.settings = x; redraw(); });
       };
       $('#sdBadges').onchange = (e) => cp.setSettings({ cardBadges: e.target.checked }).then((x) => { state.settings = x; $('#sdWrap').innerHTML = cardHtml(); });
       $('.sd-side').oninput = (e) => { const k = e.target.dataset.t; if (!k) return; T[k] = e.target.value; $('#sdWrap').innerHTML = cardHtml(); };
       const cardFile = () => {
         const el = $('#sdCard');
         const w = el.offsetWidth, h = el.offsetHeight;
+        // (the buttons and the "Empty" words are only for you, not for the picture)
+        const pic = el.cloneNode(true);
+        pic.querySelectorAll('.sd-size, .sd-slot > *').forEach((x) => x.remove());
         return { w, h, html: `<!doctype html><html><head><meta charset="utf-8"><style>${SD_CSS}
-          html, body { margin: 0; background: #0e0f11; overflow: hidden; } .sd-card { border-radius: 0; border: 0; } @page { size: ${w}px ${h}px; margin: 0; }</style></head><body>${el.outerHTML}</body></html>` };
+          html, body { margin: 0; background: #0e0f11; overflow: hidden; } .sd-card { border-radius: 0; border: 0; min-height: ${h}px; } @page { size: ${w}px ${h}px; margin: 0; }</style></head><body>${pic.outerHTML}</body></html>` };
       };
       const save = async (type) => {
         const p = await cp.exportCard({ ...cardFile(), type, name: `${T.a} vs ${T.b}` });
@@ -1477,7 +1704,7 @@
     $('#back').onclick = () => { state.compare = null; state.compareCard = false; render(); };
     $('#again').onclick = () => { state.compare = null; state.compareCard = false; state.pick = []; render(); };
     $('#swap').onclick = () => { state.compareSwap = !state.compareSwap; render(); };
-    $('#mkCard').onclick = () => { state.compareCard = true; render(); };
+    $('#mkCard').onclick = () => { state.compareCard = true; state.cardId = null; render(); };
     $('#cmpSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) { state.compareChart = b.dataset.v; render(); } };
     destroyCharts();
     const [k, , unit, sugMin] = CH.find((c) => c[0] === state.compareChart);
@@ -1623,7 +1850,7 @@
       if (state.sessionBack) { state.page = state.sessionBack; state.sessionBack = null; }
       render();
     };
-    if ($('#cmpWith')) $('#cmpWith').onclick = () => { state.sessionId = null; state.sessionBack = null; state.pick = [id]; render(); };
+    if ($('#cmpWith')) $('#cmpWith').onclick = () => { state.sessionId = null; state.sessionBack = null; state.pick = [id]; state.newCard = false; render(); };
     $('#del').onclick = async () => {
       if (!confirm('Delete this session? This cannot be undone.')) return;
       await cp.deleteSession(id);
@@ -3079,7 +3306,7 @@
     $('#bhPick').onclick = (e) => {
       if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; ch.update('none'); return; }
       const s2 = e.target.closest('[data-open-session]');
-      if (s2) { state.page = 'sessions'; state.sessionId = s2.dataset.openSession; state.compare = null; render(); }
+      if (s2) { state.page = 'sessions'; state.sessionId = s2.dataset.openSession; state.compare = null; state.savedCards = false; render(); }
     };
     $('#bhRange').onclick = (e) => {
       const b = e.target.closest('button');
@@ -3691,7 +3918,7 @@
     $$('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.page === state.page));
     // Same view drawn again (a switch, a colour, 3/5…) → stay where you were; a new page / session → start at the top
     const el = $('#page');
-    const view = [state.page, state.sessionId || '', state.compare ? 'cmp' : ''].join('|');
+    const view = [state.page, state.sessionId || '', state.savedCards ? 'saved' : state.compare ? 'cmp' : ''].join('|');
     const keep = view === lastView ? el.scrollTop : 0;
     lastView = view;
     const token = ++renderToken;
@@ -3706,7 +3933,7 @@
     const nav = e.target.closest('#nav button[data-page]');
     if (nav) {
       state.sessionBack = null;
-      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.compareCard = false; state.pick = null; }
+      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.compareCard = false; state.pick = null; state.savedCards = false; state.newCard = false; }
       state.page = nav.dataset.page;
       return render();
     }

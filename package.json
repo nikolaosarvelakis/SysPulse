@@ -1,7 +1,7 @@
 {
   "name": "syspulse",
   "productName": "SysPulse",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "PC monitor with in-game overlay, FPS, temperatures, fans and recorded sessions",
   "main": "src/main.js",
   "private": true,
