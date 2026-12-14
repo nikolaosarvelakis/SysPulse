@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('cp', {
   createShortcut: () => ipcRenderer.invoke('shortcut:create'),
   autostartGet: () => ipcRenderer.invoke('autostart:get'),
   batteryLog: () => ipcRenderer.invoke('battery:log'),
+  screenTime: (from, to) => ipcRenderer.invoke('screentime:get', from, to),
   batteryHistory: () => ipcRenderer.invoke('battery:history'),
   autostartSet: (on) => ipcRenderer.invoke('autostart:set', on),
   adminOnceGet: () => ipcRenderer.invoke('adminonce:get'),

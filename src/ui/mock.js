@@ -208,7 +208,23 @@
       }
       return h;
     },
+    // demo: 5 weeks of days, some with sleep; today up to now
+    screenTime: async (from, to) => {
+      const days = {}, H = 3600e3, d0 = new Date(); d0.setHours(0, 0, 0, 0);
+      const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const plans = [[[9.2, 10.3, 'o'], [10.3, 13.1, 'z'], [13.1, 15.6, 'o'], [17, 24, 'o']], [[0, 1.2, 'o'], [10.6, 13.5, 'o'], [13.5, 14.8, 'z'], [14.8, 17.3, 'o'], [20.2, 22.7, 'o']], [[10, 14.5, 'o'], [14.5, 15.7, 'z'], [17, 20.8, 'o']],
+        [[8.5, 12, 'o'], [12, 14, 'z'], [14, 17.3, 'o']], [[18.1, 21.1, 'o']], [[9, 13, 'o'], [13, 15.3, 'z'], [19, 21.4, 'o']], [[16, 18.2, 'o'], [18.2, 18.9, 'z'], [18.9, 21, 'o']]];
+      for (let i = 0; i < 35; i++) {
+        const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - i), k = key(d), t = d.getTime(), shift = i > 6 ? (i % 5) / 4 : 0;
+        if (k < from || k > to) continue;
+        days[k] = plans[i % 7].map(([a, b, s]) => [t + a * H, Math.min(i ? t + 24 * H : Date.now(), t + (b - (b - a > 1.5 ? shift : 0)) * H), s]).filter((x) => x[1] > x[0]);
+      }
+      return { first: key(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 34)), days };
+    },
     batteryLog: async () => [
+      { mode: 'battery', startT: t0 - 30 * 60000 - 325 * 60000, endT: t0 - 30 * 60000, from: 100, to: 22, use: { apps: [['Google Chrome', 125 * 60000, 350], ['Visual Studio Code', 80 * 60000, 180], ['Discord', 40 * 60000, 60], ['Spotify', 5 * 60000, 40], ['Windows Explorer', 22 * 60000, 20], ['Notepad', 9 * 60000, 12], ['Microsoft Edge', 9 * 60000, 18]], other: null, sysE: 300, totalE: 980, sleep: [[t0 - 225 * 60000, t0 - 190 * 60000]], sleepDrop: 2, closed: [], closedDrop: 0 } },
+      { mode: 'charging', startT: t0 - 460 * 60000, endT: t0 - 380 * 60000, from: 31, to: 100 },
+      { mode: 'battery', startT: t0 - 760 * 60000, endT: t0 - 470 * 60000, from: 96, to: 31, use: { apps: [['Cyberpunk 2077', 70 * 60000, 620], ['Google Chrome', 60 * 60000, 80]], other: [4 * 60000, 12], sysE: 240, totalE: 952, sleep: [], sleepDrop: 0, closed: [[t0 - 640 * 60000, t0 - 540 * 60000]], closedDrop: 6 } },
       { mode: 'charging', startT: t0 - 140 * 60000, endT: t0 - 95 * 60000, from: 30, to: 80 },
       { mode: 'battery', startT: t0 - 260 * 60000, endT: t0 - 140 * 60000, from: 100, to: 30 },
       { mode: 'charging', startT: t0 - 26 * 3600e3, endT: t0 - 25 * 3600e3 + 12 * 60000, from: 12, to: 100 },

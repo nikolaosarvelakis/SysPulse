@@ -215,11 +215,12 @@
   function setupBanner() {
     const st = state.status;
     if (!st) return '';
-    const missing = [];
+    const missing = [], wait = st.wait || {}; // (just opened: what is still being checked isn't "missing")
+    if (wait.base) return '';
     if (!st.admin) missing.push('FPS (needs administrator)');
-    if (!st.cpuTemp) missing.push('CPU temperature');
+    if (!st.cpuTemp && !wait.cpu) missing.push('CPU temperature');
     // (a laptop, or a board whose chip reports no fans, is not "missing" anything you can fix)
-    if (!st.boardFans && !isLaptop() && !(st.admin && st.cpuTemp)) missing.push('motherboard fans');
+    if (!st.boardFans && !wait.fans && !isLaptop() && !(st.admin && st.cpuTemp)) missing.push('motherboard fans');
     if (!missing.length) return '';
     return `<div class="banner"><div><b>Some sensors are not available yet:</b> ${missing.join(', ')}.<br>Open Setup to see how to turn them on.</div><button class="btn" data-go="setup">Open Setup</button></div>`;
   }
@@ -469,7 +470,7 @@
     const draw = () => {
       const s = last();
       const st = state.status;
-      $('#fpsNote').innerHTML = st && !st.admin
+      $('#fpsNote').innerHTML = st && !st.admin && !st.wait?.base
         ? `<div class="banner"><div><b>FPS needs administrator rights.</b> Windows only lets programs that run as administrator see the frames of other apps.</div><button class="btn" data-admin>Restart as administrator</button></div>`
         : !s?.fps ? '<div class="banner"><div><b>No game detected.</b> Start a game and click into it — the FPS of the window in front is shown. Tip: use <b>Borderless / Windowed fullscreen</b> so the overlay can show on top.</div></div>' : '';
       if (!s) return;
@@ -2975,14 +2976,14 @@
     ];
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>Drives</h1><p>Your SSDs: temperature, health, how much has been written, and speed right now.</p></div><div class="grow"></div>${hiddenBar('drives')}</div>
-      ${st && !st.admin ? '<div class="banner"><div><b>Drives need administrator rights.</b> Windows only lets programs that run as administrator read a drive\'s temperature and health.</div><button class="btn" data-admin>Restart as administrator</button></div>' : ''}
+      ${st && !st.admin && !st.wait?.base ? '<div class="banner"><div><b>Drives need administrator rights.</b> Windows only lets programs that run as administrator read a drive\'s temperature and health.</div><button class="btn" data-admin>Restart as administrator</button></div>' : ''}
       <div class="tiles one-row" id="tiles"></div>
       ${drives.length ? chartsArea('drives', [
         ['c-drv-list', '<div class="card"><h2>Your drives</h2><div class="sub">Health = how much of its rated life is left (it goes down slowly as data is written). Written = everything ever saved on it.</div><div id="drvList"></div></div>', { w: 'full', fixedHeight: true }],
         // (no drive shares its temperature, e.g. some laptops: no empty chart)
         ...(drives.some((d) => d.temp != null) ? [['c-drv-temp', card('Drive temperature', '°C — NVMe drives get hot during loading and installs; around 70–80 °C they slow down', 'cDt', tSeries), { w: 'half', h: 'm' }]] : []),
         ['c-drv-io', card('Read & write speed', 'MB/s of all drives together — loading screens show as spikes', 'cDio', ioSeries), { w: 'half', h: 'm' }],
-      ]) : `<div class="card"><div class="empty">${st && !st.admin ? 'Open SysPulse as administrator to see your drives.'
+      ]) : `<div class="card"><div class="empty">${st && !st.admin && !st.wait?.base ? 'Open SysPulse as administrator to see your drives.'
         // the window was updated but SysPulse kept running in the background with its old sensor reader
         : s0 && !('drives' in s0) ? '<b>SysPulse needs a full restart</b> to read your drives: right-click its icon next to the clock → <b>Quit</b>, then open SysPulse again.'
         : 'No SSD found yet — it shows up a few seconds after the app starts.'}</div></div>`}
@@ -3065,6 +3066,107 @@
   const dayClock = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   // with the date too: "Sat 12/12 17:22" (day/month)
   const dateClock = (t) => { const d = new Date(t), z = (n) => String(n).padStart(2, '0'); return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${z(d.getDate())}/${z(d.getMonth() + 1)} ${clock(t)}`; };
+  // ---------------------------------------------------------------- Screen time
+  // "5h 20m" (whole minutes)
+  const fmtHm = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
+  const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const dayStart = (back, from = new Date()) => new Date(from.getFullYear(), from.getMonth(), from.getDate() - back); // (midnight, also when the clocks change)
+  // Coloured stretches of time on a bar: [[from, to, 'o' on | 'z' sleep | 'x' not known]]
+  const timeStrip = (parts, from, to, now) => `<div class="st-strip">${parts.map(([x, y, k]) => `<b class="${k}" style="left:${((x - from) / (to - from)) * 100}%;width:${((y - x) / (to - from)) * 100}%" title="${k === 'z' ? 'Sleep' : k === 'x' ? 'SysPulse was closed' : 'On'}: ${clock(x)} – ${clock(y)}"></b>`).join('')}${now ? `<u style="left:${((now - from) / (to - from)) * 100}%"></u>` : ''}</div>`;
+  const timeSum = (rows) => `<div class="st-sum">${rows.map(([k, l, ms]) => `<span class="st-key"><i class="${k}"></i>${l}</span><b>${fmtHm(ms)}</b>`).join('')}<span class="tot">Total</span><b class="tot">${fmtHm(rows.reduce((s, r) => s + Math.round(r[2] / 60000) * 60000, 0))}</b></div>`;
+
+  pages.screentime = () => {
+    state.stBack = state.stBack || 0; // weeks back
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Screen time</h1><p>How long the screen is on each day. A new day starts at 00:00.</p></div></div><div id="stBody"></div>`;
+    let shown = '', ticks = 0;
+    const draw = async () => {
+      const today = dayStart(0), days = [];
+      for (let i = 6; i >= 0; i--) days.push(dayStart(state.stBack * 7 + i, today));
+      const r = await cp.screenTime(dayKey(days[0]), dayKey(days[6])).catch(() => null);
+      const body = $('#stBody');
+      if (!body || !r) return;
+      const sum = (l, k) => l.filter((x) => x[2] === k).reduce((s, x) => s + x[1] - x[0], 0);
+      const list = days.map((d) => { const key = dayKey(d), l = r.days[key] || []; return { d, key, l, on: sum(l, 'o'), z: sum(l, 'z') }; });
+      let cur = list.find((x) => x.key === state.stDay);
+      if (!cur) { cur = [...list].reverse().find((x) => x.l.length) || list[6]; if (!state.stBack) cur = list[6]; }
+      const isToday = (x) => x.key === dayKey(today);
+      const dm = (d, m = true) => d.getDate() + (m ? '/' + (d.getMonth() + 1) : '');
+      const range = days[0].getMonth() === days[6].getMonth() ? `${dm(days[0], false)}-${dm(days[6])}` : `${dm(days[0])}-${dm(days[6])}`;
+      // the scale: 4 steps that fit the longest day
+      const most = Math.max(...list.map((x) => x.on + x.z)) / 3600e3;
+      const step = [0.5, 1, 2, 3, 4, 5, 6].find((s) => s * 4 >= most) || 6.25, MAX = step * 4 * 3600e3, PX = 300;
+      const seg = (cls, ms, min) => (ms < 30000 ? '' : `<span class="${cls}" style="height:${(ms / MAX) * 100}%">${(ms / MAX) * PX >= min ? `<s>${fmtHm(ms)}</s>` : ''}</span>`);
+      const used = list.filter((x) => x.on > 60000);
+      const a = cur.d.getTime(), b = dayStart(-1, cur.d).getTime(), m = Math.round(cur.on / 60000);
+      const html = `<div class="card st-day"><div class="st-top"><div><h2>${isToday(cur) ? 'Today' : `${cur.d.toLocaleDateString('en-GB', { weekday: 'long' })} ${dm(cur.d)}`}</h2>
+          <div class="st-num">${m >= 60 ? `${Math.floor(m / 60)}<small>h</small>` : ''}${m >= 60 ? String(m % 60).padStart(2, '0') : m}<small>m</small></div></div>
+          ${timeSum([['o', 'Screen on', cur.on], ['z', 'Sleep', cur.z]])}</div>
+        ${timeStrip(cur.l, a, b, isToday(cur) ? Math.min(b, Math.floor(Date.now() / 60000) * 60000) : 0)}
+        <div class="st-hours">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<span style="left:${(h / 24) * 100}%">${String(h % 24).padStart(2, '0')}:00</span>`).join('')}</div></div>
+      <div class="card st-week"><div class="st-wh"><div><h2>${state.stBack ? range : 'Last 7 days'}</h2><div class="sub">${state.stBack ? '' : range + ' · '}Click a day to see it above.</div></div><div class="grow"></div>
+          <button class="btn" data-week="1" ${!r.first || r.first >= dayKey(days[0]) ? 'disabled' : ''}>‹ Earlier</button><button class="btn" data-week="0" ${state.stBack ? '' : 'disabled'}>Today</button><button class="btn" data-week="-1" ${state.stBack ? '' : 'disabled'}>Later ›</button></div>
+        <div class="st-chart" style="height:${PX}px">${[0, 1, 2, 3, 4].map((i) => `<hr style="bottom:${i * 25}%"><q style="bottom:${i * 25}%">${step < 1 && i % 2 ? (i * step * 60) + 'm' : +(i * step).toFixed(1) + 'h'}</q>`).join('')}
+          ${list.map((x) => `<button class="st-bar ${x === cur ? 'on' : ''}" data-day="${x.key}" aria-pressed="${x === cur}" aria-label="${x.d.toLocaleDateString('en-GB', { weekday: 'long' })} ${dm(x.d)}: screen on ${fmtHm(x.on)}, sleep ${fmtHm(x.z)}" title="Screen on ${fmtHm(x.on)} · Sleep ${fmtHm(x.z)}"><em>${x.l.length ? fmtHm(Math.round(x.on / 60000) * 60000 + Math.round(x.z / 60000) * 60000) : '–'}</em>${seg('z', x.z, 17)}${seg('a', x.on, 24)}</button>`).join('')}</div>
+        <div class="st-days">${list.map((x) => `<span class="${x === cur ? 'on' : ''}">${isToday(x) ? 'Today' : `${x.d.toLocaleDateString('en-GB', { weekday: 'short' })} ${x.d.getDate()}`}</span>`).join('')}</div>
+        <div class="st-foot"><span class="st-key"><i></i>Screen on</span><span class="st-key"><i class="z"></i>Sleep</span><span>Above each bar: total</span>${used.length ? `<span class="r">Average screen on <b>${fmtHm(used.reduce((s, x) => s + x.on, 0) / used.length)}</b> a day</span>` : ''}</div></div>
+      ${state.settings.autostart ? '' : `<div class="st-hint">${lineIc('bulb', 'tip')}<span>SysPulse counts only while it runs. To miss nothing, turn on <b>Start with Windows</b>.</span><button class="btn" id="stAuto">Open Setup</button></div>`}`;
+      if (html === shown) return; // (nothing new: leave the page as it is)
+      const f = document.activeElement, keep = body.contains(f) ? (f.dataset.day ? `[data-day="${f.dataset.day}"]` : f.dataset.week ? `[data-week="${f.dataset.week}"]` : null) : null;
+      shown = html;
+      body.innerHTML = html;
+      if (keep) $(keep, body)?.focus({ preventScroll: true });
+    };
+    $('#stBody').onclick = (e) => {
+      const d = e.target.closest('[data-day]'), g = e.target.closest('[data-week]');
+      if (d) state.stDay = d.dataset.day;
+      else if (g) { const n = Number(g.dataset.week); state.stBack = n ? Math.max(0, state.stBack + n) : 0; state.stDay = null; }
+      else if (e.target.closest('#stAuto')) return document.querySelector('#nav [data-page="setup"]').click();
+      else return;
+      draw();
+    };
+    draw();
+    onTick = () => { if (++ticks % 10 === 0) draw(); };
+  };
+
+  // ---------------------------------------------------------------- Laptop
+  const BAT_RANGES = [1 / 6, 0.5, 1, 2, 5]; // hours on the battery chart
+  // your last choice, kept between starts (the first time: 10 minutes)
+  const batRange = () => BAT_RANGES.find((h) => Math.abs(h - (state.settings?.batRange || 0)) < 0.01) || BAT_RANGES[0];
+  // whole numbers that still add up to the total
+  function splitWhole(parts, total) {
+    const all = parts.reduce((s, x) => s + x, 0);
+    if (!(all > 0)) return parts.map(() => 0);
+    const raw = parts.map((x) => (x / all) * total), out = raw.map(Math.floor);
+    let left = Math.round(total - out.reduce((s, x) => s + x, 0));
+    raw.map((x, i) => [x - out[i], i]).sort((x, y) => y[0] - x[0]).forEach(([, i]) => { if (left-- > 0) out[i]++; });
+    return out;
+  }
+  // One discharge opened: active / sleep time, and what used the battery (estimate)
+  function dischargeView(x) {
+    const u = x.use, drop = x.from - x.to, sumT = (l) => l.reduce((s, p) => s + p[1] - p[0], 0);
+    const sleepMs = sumT(u.sleep), closedMs = sumT(u.closed), active = Math.max(0, x.endT - x.startT - sleepMs - closedMs);
+    const sleepDrop = Math.min(drop, u.sleepDrop), closedDrop = Math.min(drop - sleepDrop, u.closedDrop), awake = drop - sleepDrop - closedDrop;
+    const part = (e) => (u.totalE > 0 ? (e / u.totalE) * awake : 0);
+    let rows = u.apps.map(([n, ms, e]) => ({ n, ms, v: part(e) })).filter((r) => r.ms >= 30000 || (r.v / drop) >= 0.005);
+    const other = { n: 'Other apps', ms: u.other?.[0] || 0, v: part(u.other?.[1] || 0) };
+    for (const r of rows.splice(rows.length > 6 ? 5 : 6)) { other.ms += r.ms; other.v += r.v; }
+    if (other.ms >= 30000 || other.v / drop >= 0.005) rows.push(other);
+    const sys = [{ n: 'Screen and system', k: 'sy', ms: null, v: Math.max(0, awake - rows.reduce((s, r) => s + r.v, 0)) }];
+    if (sleepMs) sys.push({ n: 'Sleep', k: 'z', ms: sleepMs, v: sleepDrop });
+    if (closedMs) sys.push({ n: 'SysPulse was closed', k: 'sy', ms: closedMs, v: closedDrop });
+    const all = [...rows, ...sys], share = splitWhole(all.map((r) => r.v), 100), bat = splitWhole(all.map((r) => r.v), drop), max = Math.max(...all.map((r) => r.v), 0.01);
+    const line = (r, i) => `<${r.k ? 'span' : 'b'} class="nm" title="${esc(r.n)}">${esc(r.n)}</${r.k ? 'span' : 'b'}><span class="n">${r.ms ? fmtHm(r.ms) : ''}</span><span class="tr"><i class="${r.k || ''}" style="width:${(r.v / max) * 100}%"></i></span><span class="n">${share[i]}%</span><b class="n">${bat[i] ? '−' + bat[i] + '%' : r.v / drop >= 0.005 ? '<1%' : '0%'}</b>`;
+    const cut = [...u.sleep.map((p) => [...p, 'z']), ...u.closed.map((p) => [...p, 'x'])].sort((p, q) => p[0] - q[0]), strip = [];
+    let t = x.startT;
+    for (const p of cut) { if (p[0] > t) strip.push([t, p[0], 'o']); strip.push(p); t = Math.max(t, p[1]); }
+    if (t < x.endT) strip.push([t, x.endT, 'o']);
+    return `<div class="bs-d"><div>${timeSum([['o', 'Active', active], ['z', 'Sleep', sleepMs], ...(closedMs ? [['x', 'SysPulse closed', closedMs]] : [])])}
+        ${timeStrip(strip, x.startT, x.endT)}<div class="st-hours"><span style="left:0">${clock(x.startT)}</span><span style="left:100%">${clock(x.endT)}</span></div></div>
+      <div class="bs-apps"><span class="hd">App</span><span class="hd n">Time</span><span class="hd">Estimate</span><span class="hd n">Share</span><span class="hd n">Battery</span>
+        ${rows.map(line).join('')}${rows.length ? '<span class="ln"></span>' : ''}${sys.map((r, i) => line(r, rows.length + i)).join('')}<span class="ln"></span>
+        <b>Total</b><b class="n">${fmtHm(x.endT - x.startT)}</b><span>${x.from}% → ${x.to}%</span><span class="n">100%</span><b class="n big">−${drop}%</b></div></div>`;
+  }
+
   pages.laptop = () => {
     const s0 = last();
     if (!s0?.battery) {
@@ -3084,9 +3186,9 @@
       <div id="batNote"></div>
       <div class="tiles one-row many" id="tiles"></div>
       ${chartsArea('laptop', [
-        ['c-bat-log', '<div class="card"><h2>Recent charging & battery use</h2><div class="sub">Each time you unplug or plug in, SysPulse notes how much the battery went down or up, and in how long (kept while SysPulse runs).</div><div id="batLog"></div></div>', { w: 'full', fixedHeight: true }],
+        ['c-bat-log', `<div class="card"><div class="bs-h"><div><h2>Recent charging & battery use</h2><div class="sub">Click a time on battery to see where the battery went. The last 20 are kept.</div></div><div class="grow"></div><span class="fd">Show</span><div class="seg" id="batShow">${[3, 5].map((n) => `<button data-n="${n}" class="${(state.settings.batShow || 3) === n ? 'on' : ''}">${n}</button>`).join('')}</div></div><div id="batLog"></div></div>`, { w: 'full', fixedHeight: true }],
         ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub">The last minutes or hours. Drag the chart to go back, up to 7 days.</div></div><div class="grow"></div>
-            <div class="seg" id="bhRange">${[1 / 6, 0.5, 1, 2, 5].map((h) => `<button data-h="${h}" class="${(state.batRange || 5) === h ? 'on' : ''}">${h < 1 ? Math.round(h * 60) + ' min' : h + ' h'}</button>`).join('')}</div>
+            <div class="seg" id="bhRange">${BAT_RANGES.map((h) => `<button data-h="${h}" class="${batRange() === h ? 'on' : ''}">${h < 1 ? Math.round(h * 60) + ' min' : h + ' h'}</button>`).join('')}</div>
             <div class="bh-nav"><button class="btn" id="bhPrev" title="Earlier">‹ Earlier</button><button class="btn" id="bhNow">Now</button><button class="btn" id="bhNext" title="Later">Later ›</button></div></div>
           ${legend(pLegend)}<div class="chart"><canvas id="cBh"></canvas></div><div id="bhPick" class="bh-pick"></div></div>`, { w: 'full', h: 'l' }],
         ['c-bat-rate', card('Charging / using', 'Watts: + = charging, − = running on the battery', 'cBr', rLegend), { w: 'full', h: 'm' }],
@@ -3097,23 +3199,51 @@
     if (chR) chR.data.datasets[0].segment = { borderColor: (ctx) => (ctx.p1.parsed.y > 0 ? BAT_C.up : ctx.p1.parsed.y < 0 ? BAT_C.down : BAT_C.flat) };
     const ups = [rUp, batteryHistoryChart()];
     ups.forEach((u) => u && u());
-    // the list of finished periods (asked again whenever a new period starts)
+    // the list of finished periods (asked again whenever a new period starts): 3 or 5 in view, scroll for the rest
     let logFor = null;
+    const fitLog = () => {
+      const box = $('.bs-list');
+      if (!box) return;
+      const open = $('.bs-d', box);
+      box.style.maxHeight = (state.settings.batShow || 3) * 47 + (open ? open.offsetHeight : 0) + 'px';
+    };
     const drawLog = async () => {
+      if (!$('#batLog') || !cp.batteryLog) return;
+      const log = await cp.batteryLog().catch(() => []);
       const box = $('#batLog');
-      if (!box || !cp.batteryLog) return;
-      const all = await cp.batteryLog().catch(() => []);
-      // the latest 3; "Show all" opens the rest (up to 30)
-      const log = state.batLogAll ? all : all.slice(0, 3);
-      const more = all.length > 3 ? `<button class="btn bl-more" id="batAll">${state.batLogAll ? 'Show less' : `Show all (${all.length})`}</button>` : '';
-      box.innerHTML = log.length ? `<table class="bat-log">${log.map((x) => {
+      if (!box) return;
+      const top = $('.bs-list', box)?.scrollTop || 0;
+      box.innerHTML = log.length ? `<div class="bs-list">${log.map((x) => {
         const p = batPace(x.mode, x.from, x.to, x.endT - x.startT);
-        const on = x.mode === 'battery';
-        return `<tr><td><span class="bl-k"><span class="bl-dot ${on ? 'bat' : 'chg'}"></span><b>${on ? 'On battery' : 'Charging'}</b></span></td>
-          <td>${dateClock(x.startT)} – ${new Date(x.startT).toDateString() === new Date(x.endT).toDateString() ? clock(x.endT) : dateClock(x.endT)}</td><td>${x.from}% → ${x.to}%</td>
-          <td><b>${p.diff > 0 ? '+' : '−'}${Math.abs(p.diff)}%</b> in ${fmtSpan(p.ms)}</td><td class="fd">${p.perHour != null ? `≈ ${Math.round(p.perHour)}% per hour` : ''}</td></tr>`;
-      }).join('')}</table>${more}` : '<div class="empty">Nothing yet — unplug or plug in your laptop, and the time it took is noted here.</div>';
-      if ($('#batAll')) $('#batAll').onclick = () => { state.batLogAll = !state.batLogAll; drawLog(); };
+        const on = x.mode === 'battery', can = on && !!x.use, open = can && state.batOpen === x.startT, tag = can ? 'button' : 'div';
+        return `<div class="bs-it ${open ? 'open' : ''}"><${tag} class="bs-row" ${can ? `data-bs="${x.startT}" aria-expanded="${open}"` : on ? 'title="Noted before SysPulse kept the apps"' : ''}>
+          <span class="bl-k"><span class="bl-dot ${on ? 'bat' : 'chg'}"></span><b>${on ? 'On battery' : 'Charging'}</b></span>
+          <span>${dateClock(x.startT)} – ${new Date(x.startT).toDateString() === new Date(x.endT).toDateString() ? clock(x.endT) : dateClock(x.endT)}</span><span>${x.from}% → ${x.to}%</span>
+          <span><b>${p.diff > 0 ? '+' : '−'}${Math.abs(p.diff)}%</b> in ${fmtHm(p.ms)}</span><span class="r">${p.perHour != null ? `≈ ${Math.round(p.perHour)}% per hour` : ''}</span>
+          ${can ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>' : '<span></span>'}</${tag}>${open ? dischargeView(x) : ''}</div>`;
+      }).join('')}</div>` : '<div class="empty">Nothing yet — unplug or plug in your laptop, and the time it took is noted here.</div>';
+      fitLog();
+      if ($('.bs-list', box)) $('.bs-list', box).scrollTop = top;
+    };
+    on(window, 'resize', fitLog);
+    if ($('#batLog')) $('#batLog').onclick = async (e) => {
+      const r = e.target.closest('[data-bs]');
+      if (!r) return;
+      const t = Number(r.dataset.bs);
+      state.batOpen = state.batOpen === t ? null : t;
+      await drawLog();
+      const it = $(`#batLog [data-bs="${t}"]`);
+      if (!it) return;
+      it.focus({ preventScroll: true });
+      if (state.batOpen) { const l = $('.bs-list'); l.scrollTop += it.getBoundingClientRect().top - l.getBoundingClientRect().top; $('.bs-d', l)?.classList.add('in'); }
+    };
+    if ($('#batShow')) $('#batShow').onclick = (e) => {
+      const n = Number(e.target.closest('button')?.dataset.n);
+      if (!n) return;
+      state.settings.batShow = n;
+      $$('#batShow button').forEach((x) => x.classList.toggle('on', Number(x.dataset.n) === n));
+      fitLog();
+      cp.setSettings({ batShow: n }).then((s) => (state.settings = s));
     };
     const draw = () => {
       const b = last()?.battery;
@@ -3212,7 +3342,7 @@
     const draw = () => {
       const pts = all();
       const now = last()?.t || Date.now();
-      const H = (state.batRange || 5) * 3600e3;
+      const H = batRange() * 3600e3;
       if (state.batEnd && state.batEnd >= now) state.batEnd = null;
       const end = state.batEnd || now;
       let start = end - H;
@@ -3273,7 +3403,7 @@
     canvas.style.touchAction = 'pan-y';
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      const { left, right } = ch.chartArea, H = (state.batRange || 5) * 3600e3;
+      const { left, right } = ch.chartArea, H = batRange() * 3600e3;
       grab = { x: e.clientX, end: state.batEnd || last()?.t || Date.now(), perPx: H / Math.max(1, right - left) };
       dragged = false;
     });
@@ -3288,7 +3418,7 @@
         ch.options.plugins.tooltip.enabled = false;
       }
       const now = last()?.t || Date.now(), pts = all();
-      const oldest = (pts.length ? pts[0][0] : now) + (state.batRange || 5) * 3600e3;
+      const oldest = (pts.length ? pts[0][0] : now) + batRange() * 3600e3;
       const end = Math.max(oldest, grab.end - dx * grab.perPx);
       state.batEnd = end >= now ? null : end;
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (canvas.isConnected) draw(); });
@@ -3311,11 +3441,13 @@
     $('#bhRange').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      state.batRange = Number(b.dataset.h);
+      const r = BAT_RANGES.find((h) => Math.abs(h - Number(b.dataset.h)) < 0.01);
+      state.settings.batRange = r;
+      cp.setSettings({ batRange: r }).then((s) => (state.settings = s));
       $$('#bhRange button').forEach((x) => x.classList.toggle('on', x === b));
       draw();
     };
-    const H = () => (state.batRange || 5) * 3600e3;
+    const H = () => batRange() * 3600e3;
     $('#bhPrev').onclick = () => { state.batEnd = (state.batEnd || last()?.t || Date.now()) - H(); draw(); };
     $('#bhNext').onclick = () => { state.batEnd = state.batEnd ? state.batEnd + H() : null; draw(); };
     $('#bhNow').onclick = () => { state.batEnd = null; draw(); };
@@ -3643,7 +3775,7 @@
       { ic: lineIc('compass', 'big'), t: 'The pages', b: `<ul>
         <li><b>Dashboard</b> — everything at a glance.</li><li><b>Temperatures · Usage · FPS</b> — live numbers and charts of the last minutes.</li><li><b>Bottleneck</b> — is the processor or the graphics card holding your games back, at 1080p, 1440p and 4K. The switch at the top: <b>Hardware balance</b> (do they hold each other back) or your screen's <b>Hz target</b>.</li>
         <li><b>Fans</b> — every fan, its speed and a drawing of your PC case.</li><li><b>Drives</b> — your SSDs: temperature, health, data written.</li>
-        <li><b>Laptop</b> — battery (greyed out on a desktop PC).</li><li><b>Sessions</b> — your recorded gaming sessions.</li><li><b>Specs</b> — what's inside your PC.</li></ul>
+        <li><b>Laptop</b> — battery, and which apps used it (greyed out on a desktop PC).</li><li><b>Sessions</b> — your recorded gaming sessions.</li><li><b>Screen time</b> — how long the screen is on each day.</li><li><b>Specs</b> — what's inside your PC.</li></ul>
         <p class="g-tip">${lineIc('bulb', 'tip')} Boxes and charts can be moved (drag them) or hidden (×). "Show hidden" brings them back.</p>` },
       { ic: lineIc('rec', 'big'), t: 'Record a gaming session', b: `<ol>
         <li>Start a game.</li><li>Press ${key(k.record)}${state.settings.recSound !== false ? ' — you hear a beep —' : ''} or <b>Start recording</b> at the top.</li>
@@ -3687,8 +3819,9 @@
   // ---------------- setup
   pages.setup = () => {
     const st = state.status || {};
-    // ok = true (✓), false (! needs fixing) or 'info' (i: not available here, and that is normal)
-    const item = (ok, title, desc, btn = '') => `<div class="check"><div class="ic ${ok === 'info' ? 'info' : ok ? 'ok' : 'no'}">${ok === 'info' ? 'i' : ok ? '✓' : '!'}</div><div><div class="t">${title}</div><div class="d">${desc}</div></div>${ok ? '' : btn}</div>`;
+    const wait = st.wait || {};
+    // ok = true (✓), false (! needs fixing), 'info' (i: not available here, and that is normal) or 'wait' (just opened: not known yet)
+    const item = (ok, title, desc, btn = '') => ok === 'wait' ? `<div class="check"><div class="ic wait"></div><div><div class="t">${title}</div><div class="d">Checking…</div></div></div>` : `<div class="check"><div class="ic ${ok === 'info' ? 'info' : ok ? 'ok' : 'no'}">${ok === 'info' ? 'i' : ok ? '✓' : '!'}</div><div><div class="t">${title}</div><div class="d">${desc}</div></div>${ok ? '' : btn}</div>`;
     const laptop = isLaptop();
     // Fans: on a laptop (or when PawnIO already works but the board has no readable fan chip) nothing is broken
     const fansState = st.boardFans ? true : laptop || (st.admin && st.cpuTemp) ? 'info' : false;
@@ -3719,7 +3852,9 @@
       : [true, 'Drives (SSD)', `${drv.length - shy.length} SSD${drv.length - shy.length > 1 ? 's' : ''}: temperature, health and data written.${shy.length ? ` ${shy.length} more only shares speed and space.` : ''}${hddNote}`]);
     // Battery (laptops)
     const bat = s.battery;
-    rows.push(bat ? [true, 'Battery', `Working — ${[bat.pct != null ? `charge ${bat.pct}%` : null, bat.health != null ? `health ${bat.health}%` : null, bat.cycles ? `${bat.cycles} charge cycles` : null].filter(Boolean).join(', ')}. See the Laptop page.`]
+    // still being checked: in the same order as above (administrator, sensors, CPU temperature, fans, FPS, drives)
+    [wait.base, wait.base, wait.cpu, wait.fans, wait.fps, wait.drives].forEach((w, i) => { if (w) rows[i][0] = 'wait'; });
+    rows.push(wait.base && !bat ? ['wait', 'Battery', ''] : bat ? [true, 'Battery', `Working — ${[bat.pct != null ? `charge ${bat.pct}%` : null, bat.health != null ? `health ${bat.health}%` : null, bat.cycles ? `${bat.cycles} charge cycles` : null].filter(Boolean).join(', ')}. See the Laptop page.`]
       : ['info', 'Battery', laptop ? 'No battery found — the Laptop page stays off.' : 'No battery — this is a desktop PC, so the Laptop page stays off.']);
     // Graphics: a second card (laptops: the one built into the processor), and the hot spot some cards no longer report
     const gpus = String(sx.gpu || '').split(',').map((x) => x.replace(/\((R|TM)\)/gi, '').replace(/\s+/g, ' ').trim()).filter((x) => x && !/basic display|virtual|remote|parsec|meta display|indirect/i.test(x));
@@ -3735,7 +3870,7 @@
 
     // summary: what kind of PC, and how many things work / aren't on this PC / need fixing
     const counted = rows.filter((r) => r[4] !== false);
-    const nOk = counted.filter((r) => r[0] === true).length, nInfo = counted.filter((r) => r[0] === 'info').length, nFix = counted.filter((r) => !r[0]).length;
+    const nOk = counted.filter((r) => r[0] === true).length, nInfo = counted.filter((r) => r[0] === 'info').length, nFix = counted.filter((r) => !r[0]).length, nWait = counted.filter((r) => r[0] === 'wait').length;
     // short maker names ("Micro-Star International Co., Ltd." → "MSI")
     const MAKERS = [[/^micro-star(\s+international)?(\s+co\.,?)?(\s+ltd\.?)?/i, 'MSI'], [/^asustek computer inc\.?/i, 'ASUS'], [/^gigabyte technology co\.,?\s*ltd\.?/i, 'Gigabyte'],
       [/^asrock\s*(inc\.?)?/i, 'ASRock'], [/^hewlett-packard|^hp inc\.?/i, 'HP'], [/^lenovo/i, 'Lenovo'], [/^dell inc\.?/i, 'Dell'], [/^acer inc\.?/i, 'Acer'], [/^razer inc\.?/i, 'Razer']];
@@ -3748,10 +3883,11 @@
     const pcName = laptop ? [maker && !model.toLowerCase().startsWith(maker.toLowerCase()) ? maker : null, model].filter((x) => x && !/to be filled|system product|default string/i.test(x)).join(' ') : shortName(sx.board);
     const summary = `<div class="banner setup-sum"><div class="ss-ic">${lineIc(laptop ? 'laptop' : 'desktop')}</div>
       <div><b>${laptop ? 'Laptop' : 'Desktop PC'}${pcName ? ' — ' + esc(pcName) : ''}</b><br>
-      ${nFix ? `<b>${nFix} thing${nFix > 1 ? 's' : ''} to fix</b> — use the button next to ${nFix > 1 ? 'them' : 'it'} below.`
+      ${nWait && !nFix ? 'Checking what works on this PC. It takes a few seconds.'
+        : nFix ? `<b>${nFix} thing${nFix > 1 ? 's' : ''} to fix</b> — use the button next to ${nFix > 1 ? 'them' : 'it'} below.`
         : laptop ? 'Most things work on every laptop. A few readings depend on the laptop maker — <b>fan speeds</b> and the <b>SSD\'s temperature & health</b> are often kept hidden. That is normal, nothing is broken.'
         : 'Everything SysPulse can read works on this PC.'}
-      <div class="ss-count"><span><b class="ok">${nOk}</b> working</span><span><b>${nInfo}</b> ${laptop ? 'not shared by this laptop' : 'not on this PC'}</span><span><b class="${nFix ? 'no' : ''}">${nFix}</b> to fix</span></div></div></div>`;
+      <div class="ss-count"><span><b class="ok">${nOk}</b> working</span><span><b>${nInfo}</b> ${laptop ? 'not shared by this laptop' : 'not on this PC'}</span>${nWait ? `<span><b>${nWait}</b> checking…</span>` : ''}<span><b class="${nFix ? 'no' : ''}">${nFix}</b> to fix</span></div></div></div>`;
     const legend = '<div class="ss-legend"><span><b class="ok">✓</b> works</span><span><b>i</b> not on this PC — normal</span><span><b class="no">!</b> needs fixing (with a button to fix it)</span></div>';
 
     $('#page').innerHTML = `
@@ -3773,7 +3909,7 @@
         <div class="upd-btns"><span id="updGoWrap">${updGoBtn()}</span><button class="btn" id="updNow">Check now</button></div>
       </div>
       <div class="card">${legend}${rows.map((r) => item(r[0], r[1], r[2], r[3] || '')).join('')}</div>
-      ${st.lhm && (!st.cpuTemp || fansState === false) ? `<div class="card pawn-guide"><h2>Turn on CPU temperature & fans — step by step</h2>
+      ${st.lhm && ((!st.cpuTemp && !wait.cpu) || (fansState === false && !wait.fans)) ? `<div class="card pawn-guide"><h2>Turn on CPU temperature & fans — step by step</h2>
         <div class="sub">About 2 minutes, only once. PawnIO is a free, signed driver that lets SysPulse (and apps like LibreHardwareMonitor and FanControl) read the motherboard chip. SysPulse only reads — it never changes anything.</div>
         <div id="pawnState" class="pawn-state"></div>
         <div class="pg-steps">
@@ -4199,7 +4335,8 @@
     if ($('#brandVer')) $('#brandVer').textContent = state.status?.version ? `v${state.status.version}` : ''; // (small, next to the name)
     const st = state.status;
     // the dot only means "something you can fix" — fans a laptop doesn't share are not that
-    $('#setupDot').hidden = !!(st.admin && st.cpuTemp);
+    const w = st.wait || {};
+    $('#setupDot').hidden = !!w.base || !!((st.admin) && (st.cpuTemp || w.cpu));
   }
 
   // ---- New version on GitHub: a "New version" button at the top, and a window with what changed in every
@@ -4380,11 +4517,19 @@
     await refreshStatus();
     drawRec();
     render();
-    // the sensors take a few seconds to report everything
-    setTimeout(async () => {
-      await refreshStatus();
-      if (state.page === 'setup') render();
-    }, 6000);
-    setInterval(refreshStatus, 15000);
+    // the sensors take a few seconds to report everything: look every second until all is known, then every 15 s.
+    // The page is drawn again only when something it shows has changed.
+    const seen = () => {
+      const s = state.status || {};
+      return state.page === 'setup' ? JSON.stringify([s.wait, s.admin, s.lhm, s.cpuTemp, s.boardFans, s.fps, s.hotkeys]) : ['dashboard', 'temps', 'fans'].includes(state.page) ? setupBanner() : '';
+    };
+    const look = async () => {
+      const page = state.page, was = seen();
+      await refreshStatus().catch(() => {});
+      const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'checkbox';
+      if (page === state.page && seen() !== was && !typing && !state.dragTile && !state.dragCard && !state.dragRow) render();
+      setTimeout(look, Object.values(state.status?.wait || {}).some(Boolean) ? 1000 : 15000);
+    };
+    setTimeout(look, 1000);
   })();
 })();

@@ -124,6 +124,22 @@ class Fps {
     this._closeOld();
   }
 
+  // Background on battery: nobody looks at the FPS, so the frame counter rests (closing its trace makes it exit)
+  pause() {
+    if (this.paused || !this.proc) return;
+    this.paused = true;
+    this.stopped = true;
+    const p = this.proc;
+    try { spawn(EXE, ['--terminate_existing_session', '--session_name', this.session], { windowsHide: true }).on('error', () => {}); } catch {}
+    setTimeout(() => { if (this.proc === p) p.kill(); }, 3000);
+  }
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    if (this.proc) { this.proc.once('exit', () => { if (!this.paused && !this.proc) this.start(true); }); return; } // (still closing)
+    this.start(true);
+  }
+
   _decode(d) {
     // PresentMon may write UTF-16 or UTF-8 depending on the version
     if (!this.decoder) {

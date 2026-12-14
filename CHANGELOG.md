@@ -2,6 +2,14 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-14 — Screen time, where the battery went (v0.2.8)
+
+- **Screen time** (new page): how long the screen is on each day, with sleep on top and the total above. See the last 7 days, or go back to earlier weeks. It starts counting from this version, and only while SysPulse runs (also in the background).
+- **Laptop — where the battery went:** click a time on battery to see active and sleep time, the time in each app and about how much battery each one used. It is an estimate. The list shows 3 or 5 at a time, scroll for the rest. The last 20 are kept.
+- **Laptop — battery chart:** it remembers the hours you picked. The first time it shows 10 minutes.
+- **Lighter in the background:** SysPulse reads less often when nobody is looking at it, above all on battery.
+- **Setup:** just after opening it says "Checking…" until the sensors answer, instead of showing a problem that isn't there.
+
 ## 2026-12-13 — New comparison card, saved cards (v0.2.7)
 
 - **Comparison card — new look:** the first game's bar on top, the second right under it, the better number in bold and the difference next to each name.

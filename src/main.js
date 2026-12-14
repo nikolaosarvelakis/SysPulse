@@ -34,6 +34,7 @@ const Bound = require('./bound');
 const { readSettings } = require('./gamesettings');
 const { FanCurves } = require('./fancurves');
 const { loadSpecs } = require('./specs');
+const { ScreenTime, newUse, addUse, packUse, writeSafe } = require('./usage');
 const FanNames = require('./ui/fannames');
 let specsPromise = null;
 
@@ -87,7 +88,7 @@ const HISTORY_MAX = 600; // 10 minutes of live history
 let splash = null;
 let mainWin = null;
 let overlay = null;
-let store, recorder, curves;
+let store, recorder, curves, screenTime;
 const sensors = new Sensors();
 const fps = new Fps();
 const history = [];
@@ -109,8 +110,25 @@ function broadcast(ch, data) {
   send(overlay, ch, data);
 }
 
+// Just opened: some readings need a few seconds. Until then they are "still checking", not "needs fixing".
+// A reading that hasn't come after 15 s really is missing.
+const bootAt = Date.now();
+let firstAt = null, fpsAt = null;
+function waiting() {
+  const now = Date.now(), s = sensors.status, lastS = history[history.length - 1];
+  const base = !firstAt && now - bootAt < 40000;
+  const soon = base || (firstAt && now - firstAt < 15000 && s.admin); // (without administrator nothing more will come)
+  return {
+    base,
+    cpu: !!soon && !s.cpuTemp,
+    fans: !!soon && !s.boardFans,
+    drives: !!soon && !lastS?.drives?.length,
+    fps: base || fps.paused || ((!fps.running || !!fps.error) && fps.error !== 'needs-admin' && now - (fpsAt || now) < 15000),
+  };
+}
 function status() {
   return {
+    wait: waiting(),
     ...sensors.status,
     fps: { running: fps.running, error: fps.error },
     hotkeys: hotkeyStatus,
@@ -191,12 +209,14 @@ function createMain(show) {
       setTimeout(() => { if (mainWin && !mainWin.isDestroyed()) mainWin.setAlwaysOnTop(false); }, 500);
     });
   }
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) mainWin.on(ev, () => pace());
   mainWin.loadFile(path.join(UI, 'index.html'));
   // Closing the window = background mode: the window is destroyed (frees its memory),
   // the sensors and the overlay keep running, and SysPulse stays in the tray next to the clock.
   mainWin.on('closed', () => {
     mainWin = null;
     if (quitting) return;
+    pace();
     if (store.settings.closeToTray === false) return quitApp();
     if (!store.settings.trayHintShown && tray) {
       tray.displayBalloon({ iconType: 'info', title: 'SysPulse is still running', content: 'Only the overlay is running now. Click the SysPulse icon next to the clock to open the app again.' });
@@ -368,6 +388,7 @@ function setOverlayVisible(v) {
   if (!overlay) return;
   if (v) overlay.showInactive();
   else overlay.hide();
+  pace();
   send(mainWin, 'settings', store.settings);
   updateTray();
 }
@@ -404,6 +425,7 @@ function toggleRecording() {
     broadcast('rec', { ...recorder.state(), saved: res });
   } else {
     recorder.start(sensors.static);
+    pace();
     recSound(true);
     broadcast('rec', recorder.state());
   }
@@ -424,10 +446,44 @@ function systemRest(sample) {
   return w;
 }
 
+// ---------- Pace: one reading a second while you look at SysPulse, play or record; slower when nobody looks,
+// so SysPulse itself doesn't use up the battery. Screen time and battery use are still counted.
+let lastGame = 0;
+function pace(sample = history[history.length - 1]) {
+  if (!sample) return;
+  if (sample.fps) lastGame = sample.t;
+  const seen = (w) => w && !w.isDestroyed() && w.isVisible() && !w.isMinimized();
+  const recording = !!recorder.active;
+  const looking = seen(mainWin) || seen(panel) || seen(splash);
+  const off = sample.screen === 0;
+  const onBattery = !!sample.battery && !sample.battery.ac;
+  const ov = seen(overlay) && !off;
+  const playing = Date.now() - lastGame < 60000;
+  let ms = 1000;
+  if (recording || (looking && !off)) ms = 1000;
+  else if (off) ms = 10000;
+  else if (playing) ms = 1000;
+  else if (onBattery) ms = ov ? 3000 : 10000;
+  else ms = ov ? 1000 : 5000;
+  sensors.setInterval(ms);
+  if (fpsStarted) { if (ms === 10000) fps.pause(); else { if (fps.paused) fpsAt = Date.now(); fps.resume(); } }
+}
+function watchPower() {
+  try {
+    const { powerMonitor } = require('electron');
+    powerMonitor.on('suspend', () => { screenTime.suspend(Date.now()); saveBatNow(); });
+    powerMonitor.on('resume', () => { screenTime.resume(Date.now()); sensors.readNow(); });
+    // charger in / out (WM_POWERBROADCAST, PBT_APMPOWERSTATUSCHANGE): read right away, don't wait for the next turn
+    for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => sensors.readNow());
+  } catch {}
+}
+
 // ---------- sensor loop
 function onSample(sample) {
+  if (!firstAt) firstAt = Date.now();
   if (!fpsStarted) {
     fpsStarted = true;
+    fpsAt = Date.now();
     fps.start(sensors.status.admin);
   }
   const f = fps.tick(sample.fg, ownPids());
@@ -444,7 +500,9 @@ function onSample(sample) {
     sample.power.system = Math.round(sample.power.total + rest);
     sample.power.wall = Math.round(sample.power.system / 0.9); // a good power supply is ~90% efficient
   }
-  if (sample.battery) trackBattery(sample);
+  const st = screenTime.tick(sample.t, sample.screen);
+  if (sample.battery) trackBattery(sample, st);
+  pace(sample);
   recorder.add(sample); // (after the pump + whole-PC power are worked out, so sessions keep them too)
   curves.add(sample);
   const lite = { ...sample, fps: f ? { ...f, frames: undefined } : null, rec: recorder.state() };
@@ -539,8 +597,43 @@ function fixOldSessions() {
 
 // ---------- Laptop battery: "lost 25% in 40 min", "charged 30% → 80% in 45 min"
 // A period starts when you plug in / unplug (or when SysPulse starts) and ends at the next change.
-// Finished periods (1 min or longer) are kept in battery.json, the last 30.
+// Finished periods (1 min or longer) are kept in battery.json: the last 20 on battery and the charges between them.
+// On battery it also keeps where the battery went (apps, sleep). The running one is written to battery-now.json every
+// 2 minutes, so it isn't lost when the laptop or SysPulse stops.
+const BAT_LOG = 20;
 let batSeg = null;
+let batNowSaved = 0, batNowRead = false, batPrev = null;
+const batNowFile = () => path.join(store.dir, 'battery-now.json');
+function saveBatNow(t = Date.now()) {
+  if (!store || batSeg?.mode !== 'battery') return;
+  batNowSaved = t;
+  writeSafe(batNowFile(), batSeg);
+}
+function logPeriod(seg, endT, to) {
+  const done = { mode: seg.mode, startT: seg.startT, endT, from: seg.startPct, to, fromAppStart: seg.fromAppStart };
+  if (seg.use) done.use = packUse(seg.use);
+  if (done.endT - done.startT < 60000 || done.from === done.to) return;
+  const log = batteryLog();
+  log.push(done);
+  while (log.filter((x) => x.mode === 'battery').length > BAT_LOG || log.length > BAT_LOG * 2 + 1) log.shift();
+  writeSafe(path.join(store.dir, 'battery.json'), log);
+}
+// SysPulse starts: was there a discharge it didn't see the end of?
+function restoreBat(sample) {
+  if (batNowRead) return;
+  batNowRead = true;
+  let old = null;
+  try { old = JSON.parse(require('fs').readFileSync(batNowFile(), 'utf8')); } catch {}
+  if (!old || old.mode !== 'battery' || !old.use || !old.lastT) return;
+  const b = sample.battery;
+  if (!b.ac && b.pct <= old.lastPct && sample.t > old.lastT && sample.t - old.lastT < 12 * 3600e3) {
+    // still on battery: the same discharge goes on (the time SysPulse was closed is kept apart)
+    if (sample.t - old.lastT > 60000) old.use.closed.push([old.lastT, sample.t]);
+    old.use.closedDrop += old.lastPct - b.pct;
+    batSeg = old;
+  } else logPeriod(old, old.lastT, old.lastPct);
+  try { require('fs').writeFileSync(batNowFile(), 'null'); } catch {}
+}
 let batLog = null;
 function batteryLog() {
   if (!batLog) {
@@ -548,23 +641,34 @@ function batteryLog() {
   }
   return batLog;
 }
-function trackBattery(sample) {
+function trackBattery(sample, st) {
   const b = sample.battery;
-  if (b.pct == null) return;
+  if (b.pct == null || st.asleep) return; // (a short wake-up while it sleeps: wait until it really wakes up)
+  restoreBat(sample);
+  const slept = st.slept; // [from, to] = it just woke up
   // on battery / plugged in & charging / plugged in & not charging (full, or held lower by the laptop's battery care)
   const mode = !b.ac ? 'battery' : b.charging ? 'charging' : 'full';
-  if (!batSeg) batSeg = { mode, startT: sample.t, startPct: b.pct, fromAppStart: true };
+  if (!batSeg) batSeg = { mode, startT: sample.t, startPct: b.pct, fromAppStart: true, ...(mode === 'battery' ? { use: newUse() } : {}) };
   else if (mode !== batSeg.mode && !(batSeg.mode === 'charging' && mode === 'full')) {
-    const done = { mode: batSeg.mode, startT: batSeg.startT, endT: sample.t, from: batSeg.startPct, to: batSeg.lastPct ?? b.pct, fromAppStart: batSeg.fromAppStart };
-    if (done.endT - done.startT >= 60000 && done.from !== done.to) {
-      const log = batteryLog();
-      log.push(done);
-      while (log.length > 30) log.shift();
-      try { require('fs').writeFileSync(path.join(store.dir, 'battery.json'), JSON.stringify(log)); } catch {}
-    }
-    batSeg = { mode, startT: sample.t, startPct: b.pct, fromAppStart: false };
+    // plugged in / unplugged while it slept: nobody knows when exactly, so the old period ends where the sleep began
+    const was = batSeg.mode, at = slept ? slept[0] : sample.t, pct = batSeg.lastPct ?? b.pct;
+    logPeriod(batSeg, at, pct);
+    if (was === 'battery') try { require('fs').writeFileSync(batNowFile(), 'null'); } catch {}
+    batSeg = { mode, startT: mode === 'battery' ? sample.t : at, startPct: mode === 'battery' ? b.pct : slept ? pct : b.pct, fromAppStart: false, ...(mode === 'battery' ? { use: newUse() } : {}) };
+    batPrev = null;
   } else if (mode === 'full' && batSeg.mode === 'charging') batSeg.fullAt = batSeg.fullAt || sample.t; // charged to full
+  if (batSeg.mode === 'battery' && batSeg.use) {
+    const u = batSeg.use;
+    if (slept && batPrev) { u.sleep.push(slept); u.sleepDrop += Math.max(0, batPrev.pct - b.pct); }
+    else addUse(u, {
+      dt: batPrev && sample.screen !== 0 ? Math.min(90, (sample.t - batPrev.t) / 1000) : 0, front: sensors.use?.front, apps: sensors.use?.apps,
+      cpuW: sample.cpu.power, gpuW: sample.gpu.power, cpuLoad: sample.cpu.load, gpuLoad: sample.gpu.load, rate: b.rate, pcW: sample.power?.system,
+    });
+  }
+  batPrev = { t: sample.t, pct: b.pct };
   batSeg.lastPct = b.pct;
+  batSeg.lastT = sample.t;
+  if (sample.t - batNowSaved > 120000) saveBatNow(sample.t);
   addBatteryPoint(sample.t, b.pct, mode);
   // the period that is running now goes with every sample (the Laptop page shows it live)
   b.since = { mode: batSeg.mode, t: batSeg.startT, pct: batSeg.startPct, fromAppStart: batSeg.fromAppStart, fullAt: batSeg.fullAt || null };
@@ -598,7 +702,7 @@ function addBatteryPoint(t, pct, mode) {
 // Every 5 s, write what the app reads to diag.json (helps to find problems)
 let lastDiag = 0;
 function writeDiag(lite) {
-  if (lite.t - lastDiag < 5000) return;
+  if (lite.t - lastDiag < (sensors.interval > 1000 ? 60000 : 5000)) return; // (in the background: once a minute)
   lastDiag = lite.t;
   try {
     require('fs').writeFileSync(path.join(store.dir, 'diag.json'), JSON.stringify({ status: status(), fps: fps.debug(), sample: lite, raw: sensors.raw || null }, null, 1));
@@ -817,7 +921,8 @@ function setupIpc() {
   });
   // ---- Start with Windows (Setup switch, OFF unless you turn it on — SysPulse never turns it on by itself)
   ipcMain.handle('battery:history', () => (store ? batteryHistory() : []));
-  ipcMain.handle('battery:log', () => (store ? batteryLog().slice().reverse() : [])); // newest first (all kept: up to 30)
+  ipcMain.handle('screentime:get', (_e, from, to) => (screenTime ? screenTime.get(String(from), String(to)) : { first: null, days: {} }));
+  ipcMain.handle('battery:log', () => (store ? batteryLog().slice().reverse() : [])); // newest first
   ipcMain.handle('autostart:get', () => autostartGet());
   ipcMain.handle('autostart:set', async (_e, on) => {
     const r = on ? await autostartCreate() : await autostartDelete();
@@ -991,6 +1096,7 @@ app.whenReady().then(async () => {
   store = new Store(app.getPath('userData'));
   recorder = new Recorder(store);
   curves = new FanCurves(store.dir);
+  screenTime = new ScreenTime(store.dir);
   setupIpc();
   watchOpenSignal();
   if (updateHere()) updateDone = require('./updates').afterStart(resDir());
@@ -1013,6 +1119,7 @@ app.whenReady().then(async () => {
   if (!startHidden) createMain(!useSplash);
   createOverlay();
   watchScreens();
+  watchPower();
   if (useSplash) {
     createSplash();
     const t0 = Date.now();
@@ -1093,6 +1200,8 @@ app.on('second-instance', (_e, argv) => { if (!argv.includes('--background')) op
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => {
   quitting = true;
+  if (screenTime) screenTime.save();
+  saveBatNow();
   // (the last minutes of battery history too)
   if (batHist && store) try { require('fs').writeFileSync(path.join(store.dir, 'battery-history.json'), JSON.stringify(batHist)); } catch {}
 });

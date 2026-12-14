@@ -20,6 +20,177 @@ public static class CpFg {
 }
 '@
 
+# Light watcher: is the screen on (Windows tells us, nothing is polled), the app in front,
+# what each app uses on battery, and the pace SysPulse asks for (slower in the background). If it can't start, everything else still works.
+try {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+public static class CpMon {
+  // ---- pace: "i 5000" on our input = one reading every 5 s, "now" = read right away
+  static volatile int interval = 1000;
+  static readonly AutoResetEvent wake = new AutoResetEvent(false);
+  public static void Start(int ms) {
+    interval = ms;
+    var t = new Thread(() => {
+      try {
+        var r = new StreamReader(Console.OpenStandardInput());
+        string l;
+        while ((l = r.ReadLine()) != null) {
+          l = l.Trim();
+          int v;
+          if (l.StartsWith("i ") && int.TryParse(l.Substring(2), out v) && v >= 250 && v <= 60000) {
+            bool faster = v < interval; interval = v;
+            if (faster) wake.Set();
+          } else if (l == "now") wake.Set();
+        }
+      } catch {}
+    });
+    t.IsBackground = true; t.Start();
+    try {
+      cb = OnPower;
+      var p = new SubParams { Callback = Marshal.GetFunctionPointerForDelegate(cb), Context = IntPtr.Zero };
+      var g = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47"); // GUID_CONSOLE_DISPLAY_STATE
+      IntPtr h; PowerSettingRegisterNotification(ref g, 2, ref p, out h);
+    } catch {}
+  }
+  public static void Wait() { wake.WaitOne(interval); }
+
+  // ---- screen: 0 off, 1 on, 2 dimmed, -1 not known
+  public static volatile int Screen = -1;
+  delegate int PowerCb(IntPtr ctx, int type, IntPtr setting);
+  static PowerCb cb;
+  [StructLayout(LayoutKind.Sequential)] struct SubParams { public IntPtr Callback; public IntPtr Context; }
+  [DllImport("powrprof.dll")] static extern uint PowerSettingRegisterNotification(ref Guid g, uint flags, ref SubParams p, out IntPtr h);
+  static int OnPower(IntPtr ctx, int type, IntPtr s) {
+    try { if (type == 0x8013 && s != IntPtr.Zero) { Screen = Marshal.ReadInt32(s, 20); wake.Set(); } } catch {}
+    return 0;
+  }
+
+  // ---- names: "Google Chrome" instead of chrome.exe
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, int pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, uint f, StringBuilder s, ref int n);
+  static readonly string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows).ToLowerInvariant() + "\\";
+  static readonly Dictionary<string, string> names = new Dictionary<string, string>();
+  static readonly int me = Process.GetCurrentProcess().Id;
+  static string PathOf(int pid) {
+    IntPtr h = OpenProcess(0x1000, false, pid);
+    if (h == IntPtr.Zero) return null;
+    try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString() : null; }
+    finally { CloseHandle(h); }
+  }
+  static string NameOf(string path) {
+    string n;
+    if (names.TryGetValue(path, out n)) return n;
+    try { n = FileVersionInfo.GetVersionInfo(path).FileDescription; } catch {}
+    n = n == null ? "" : n.Trim();
+    if (n.Length < 2 || n.Length > 40 || n.IndexOf("BootstrapPackagedGame") >= 0) n = Path.GetFileNameWithoutExtension(path);
+    if (n == "PresentMon") n = "SysPulse";
+    names[path] = n;
+    return n;
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+  delegate bool EnumCb(IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, EnumCb cb, IntPtr l);
+  // Store apps sit inside a frame window that belongs to Windows: look inside it for the real one
+  public static string Front() {
+    IntPtr w = GetForegroundWindow(); uint pid;
+    GetWindowThreadProcessId(w, out pid);
+    if (pid == 0) return null;
+    string p = PathOf((int)pid);
+    if (p == null) return null;
+    if (p.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) {
+      uint real = 0;
+      EnumChildWindows(w, (c, l) => { uint q; GetWindowThreadProcessId(c, out q); if (q != pid && q != 0) { real = q; return false; } return true; }, IntPtr.Zero);
+      if (real != 0) p = PathOf((int)real) ?? p;
+    }
+    return NameOf(p);
+  }
+
+  // ---- what each app used since the last time: one Windows call for the processor, one for the graphics
+  [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int c, IntPtr b, int n, out int r);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhOpenQuery(string s, IntPtr u, out IntPtr q);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounter(IntPtr q, string p, IntPtr u, out IntPtr c);
+  [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(IntPtr q);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhGetFormattedCounterArray(IntPtr c, uint f, ref int n, ref int k, IntPtr b);
+  [DllImport("pdh.dll")] static extern uint PdhCloseQuery(IntPtr q);
+  static IntPtr gq = IntPtr.Zero, gc = IntPtr.Zero;
+  static Dictionary<long, long> last; static DateTime lastAt;
+  public class App { public string n; public double c; public double g; public bool s; }
+  public static double Seconds;
+  static Dictionary<int, double> Gpu() {
+    var d = new Dictionary<int, double>();
+    try {
+      bool first = gq == IntPtr.Zero;
+      if (first) { if (PdhOpenQuery(null, IntPtr.Zero, out gq) != 0) return d; PdhAddEnglishCounter(gq, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out gc); }
+      if (PdhCollectQueryData(gq) != 0 || first) return d;
+      int n = 0, k = 0;
+      PdhGetFormattedCounterArray(gc, 0x200, ref n, ref k, IntPtr.Zero);
+      if (n == 0) return d;
+      IntPtr b = Marshal.AllocHGlobal(n);
+      try {
+        if (PdhGetFormattedCounterArray(gc, 0x200, ref n, ref k, b) != 0) return d;
+        for (int i = 0; i < k; i++) {
+          IntPtr it = IntPtr.Add(b, i * 24);
+          if (Marshal.ReadInt32(it, 8) > 1) continue; // (no valid value)
+          double v = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(it, 16));
+          if (!(v > 0.05)) continue;
+          string s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(it)); int pid;
+          var f = s.Split('_');
+          if (f.Length < 2 || !int.TryParse(f[1], out pid)) continue;
+          double o; d.TryGetValue(pid, out o); d[pid] = Math.Min(100, o + v);
+        }
+      } finally { Marshal.FreeHGlobal(b); }
+    } catch {}
+    return d;
+  }
+  public static void Reset() { last = null; if (gq != IntPtr.Zero) { try { PdhCloseQuery(gq); } catch {} gq = IntPtr.Zero; } }
+  // null the first time (nothing to compare with yet)
+  public static App[] Apps() {
+    if (IntPtr.Size != 8) return null;
+    int size = 1 << 20, need; IntPtr b = Marshal.AllocHGlobal(size);
+    try {
+      while (NtQuerySystemInformation(5, b, size, out need) == unchecked((int)0xC0000004)) { Marshal.FreeHGlobal(b); size = Math.Max(size * 2, need + 65536); b = Marshal.AllocHGlobal(size); }
+      var now = new Dictionary<long, long>(); var used = new List<KeyValuePair<int, long>>(); var sess = new Dictionary<int, int>();
+      DateTime at = DateTime.UtcNow; IntPtr p = b;
+      while (true) {
+        int pid = (int)Marshal.ReadInt64(p, 80); long cpu = Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48), key = Marshal.ReadInt64(p, 32) ^ ((long)pid << 40);
+        if (pid != 0) {
+          now[key] = cpu; sess[pid] = Marshal.ReadInt32(p, 100);
+          long o; if (last != null) { if (!last.TryGetValue(key, out o)) o = 0; used.Add(new KeyValuePair<int, long>(pid, cpu - o)); }
+        }
+        int nx = Marshal.ReadInt32(p); if (nx == 0) break; p = IntPtr.Add(p, nx);
+      }
+      bool first = last == null; Seconds = (at - lastAt).TotalSeconds; last = now; lastAt = at;
+      var gpu = Gpu();
+      if (first || Seconds < 1) return null;
+      var by = new Dictionary<string, App>(); double all = Seconds * 1e7 * Environment.ProcessorCount;
+      foreach (var u in used) {
+        double c = Math.Max(0, 100.0 * u.Value / all), g; gpu.TryGetValue(u.Key, out g);
+        if (c < 0.02 && g < 0.1) continue;
+        string path = PathOf(u.Key), n = path == null ? "System" : u.Key == me ? "SysPulse" : NameOf(path);
+        bool sys = path == null || (sess[u.Key] == 0 && n != "SysPulse") || (path.ToLowerInvariant().StartsWith(win) && u.Key != me);
+        App a; if (!by.TryGetValue(n, out a)) by[n] = a = new App { n = n, s = sys };
+        a.c += c; a.g = Math.Min(100, a.g + g); a.s = a.s && sys;
+      }
+      var l = new List<App>(by.Values);
+      l.Sort((x, y) => (y.c + y.g).CompareTo(x.c + x.g));
+      if (l.Count > 30) l.RemoveRange(30, l.Count - 30);
+      foreach (var a in l) { a.c = Math.Round(a.c, 2); a.g = Math.Round(a.g, 2); }
+      return l.ToArray();
+    } finally { Marshal.FreeHGlobal(b); }
+  }
+}
+'@
+} catch {}
+
 $ok = $true
 $err = $null
 try {
@@ -138,6 +309,10 @@ if ($hasBattery) {
 [Console]::Out.WriteLine((@{ static = $static } | ConvertTo-Json -Compress -Depth 3))
 [Console]::Out.Flush()
 
+$mon = $false
+if (-not $Once) { try { [CpMon]::Start($IntervalMs); $mon = $true } catch {} }
+$appsAt = [DateTime]::MinValue
+$onBat = $false
 while ($true) {
   $list = New-Object System.Collections.Generic.List[object]
   if ($ok) {
@@ -145,16 +320,28 @@ while ($true) {
   }
   $fg = 0
   try { $fg = [CpFg]::Pid() } catch {}
-  $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; sensors = $list }
+  $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; scr = $(if ($mon) { [CpMon]::Screen } else { -1 }); sensors = $list }
   # plugged in or on battery, charge %, time left (Windows, every second — almost free)
   if ($hasBattery) {
     try {
       $ps = [System.Windows.Forms.SystemInformation]::PowerStatus
       $out.pw = [ordered]@{ ac = ([string]$ps.PowerLineStatus -eq 'Online'); pct = [math]::Round($ps.BatteryLifePercent * 100); sec = [int]$ps.BatteryLifeRemaining; state = [string]$ps.BatteryChargeStatus }
+      # on battery: the app in front, and every 30 s what each app used (plugged in: nothing of this runs)
+      if ($mon -and -not $out.pw.ac) {
+        $out.fgn = [CpMon]::Front()
+        if (-not $onBat) { $onBat = $true; $appsAt = [DateTime]::MinValue }
+        if (([DateTime]::UtcNow - $appsAt).TotalSeconds -ge 30) {
+          $appsAt = [DateTime]::UtcNow
+          $u = [CpMon]::Apps()
+          if ($null -ne $u) {
+            $out.apps = [ordered]@{ dt = [math]::Round([CpMon]::Seconds, 1); list = @($u | ForEach-Object { [ordered]@{ n = $_.n; c = $_.c; g = $_.g; s = $_.s } }) }
+          }
+        }
+      } elseif ($onBat) { $onBat = $false; [CpMon]::Reset() }
     } catch {}
   }
   [Console]::Out.WriteLine(($out | ConvertTo-Json -Compress -Depth 4))
   [Console]::Out.Flush()
   if ($Once) { break }
-  Start-Sleep -Milliseconds $IntervalMs
+  if ($mon) { [CpMon]::Wait() } else { Start-Sleep -Milliseconds $IntervalMs }
 }

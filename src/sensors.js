@@ -27,14 +27,27 @@ class Sensors extends EventEmitter {
     this.buf = '';
     this.lastCpuTimes = null;
     this.stopped = false;
+    this.interval = 1000;
+  }
+
+  // How often the helper reads: 1000 ms normally, slower in the background (see pace() in main.js)
+  setInterval(ms) {
+    if (ms === this.interval) return;
+    this.interval = ms;
+    this._tell('i ' + ms);
+  }
+  readNow() { this._tell('now'); }
+  _tell(line) {
+    try { if (this.proc?.stdin?.writable) this.proc.stdin.write(line + '\n'); } catch {}
   }
 
   start() {
     this.stopped = false;
     const script = path.join(ROOT, 'helpers', 'sensors.ps1');
-    this.proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], {
+    this.proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-IntervalMs', String(this.interval)], {
       windowsHide: true,
     });
+    this.proc.stdin.on('error', () => {}); // (the helper just closed)
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (d) => this._onData(d));
     this.proc.stderr.on('data', (d) => {
@@ -242,10 +255,13 @@ class Sensors extends EventEmitter {
         name: st.name || null,
       };
     }
+    // on battery only: the app in front and what each app used (for "where the battery went"; not sent to the windows)
+    this.use = { front: j.fgn || null, apps: j.apps || null };
 
     return {
       t: Date.now(),
       fg: j.fg || 0,
+      screen: j.scr ?? -1, // 0 off, 1 on, 2 dimmed, -1 not known
       cpu: { name: this.static.cpu || cpuS[0]?.hn || null, temp: cpuTemp, load: cpuLoad, power: cpuPower != null ? Math.round(cpuPower * 10) / 10 : null, clock: cpuClock },
       gpu,
       ram,
