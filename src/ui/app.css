@@ -998,9 +998,10 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .st-sum { margin-left: auto; display: grid; grid-template-columns: auto auto; gap: 7px 26px; font-size: 14px; color: var(--ink-2); }
 .st-sum b { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
 .st-sum .tot { border-top: 1px solid var(--border); padding-top: 7px; }
-.st-strip { position: relative; height: 34px; border-radius: 8px; background: rgba(var(--w), 0.05); margin-top: 22px; overflow: hidden; }
-.st-strip b { position: absolute; top: 0; bottom: 0; min-width: 1px; }
-.st-strip u { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+.st-strip { position: relative; height: 34px; border-radius: 8px; background: rgba(var(--w), 0.05); margin-top: 22px; }
+.st-in { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.st-strip b { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.st-strip u { position: absolute; top: -5px; bottom: -5px; width: 2px; border-radius: 1px; background: var(--ink); } /* now: taller than the bar, so it reads as a marker */
 .st-hours { position: relative; height: 18px; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-hours span { position: absolute; transform: translateX(-50%); }
 .st-hours span:first-child { transform: none; }

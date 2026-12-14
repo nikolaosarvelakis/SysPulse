@@ -3072,7 +3072,20 @@
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const dayStart = (back, from = new Date()) => new Date(from.getFullYear(), from.getMonth(), from.getDate() - back); // (midnight, also when the clocks change)
   // Coloured stretches of time on a bar: [[from, to, 'o' on | 'z' sleep | 'x' not known]]
-  const timeStrip = (parts, from, to, now) => `<div class="st-strip">${parts.map(([x, y, k]) => `<b class="${k}" style="left:${((x - from) / (to - from)) * 100}%;width:${((y - x) / (to - from)) * 100}%" title="${k === 'z' ? 'Sleep' : k === 'x' ? 'SysPulse was closed' : 'On'}: ${clock(x)} – ${clock(y)}"></b>`).join('')}${now ? `<u style="left:${((now - from) / (to - from)) * 100}%"></u>` : ''}</div>`;
+  // A gap thinner than about 2 pixels (SysPulse closed for a moment) is drawn closed: a half-pixel slit flickers when the
+  // window changes size. The times counted stay exact.
+  const timeStrip = (parts, from, to, now) => {
+    const gap = (to - from) / 450, end = now || to, l = [];
+    for (const [x, y, k] of parts) {
+      const p = l[l.length - 1], a = Math.max(from, x), b = Math.min(end, y);
+      if (b <= a) continue;
+      if (p && a - p[1] < gap) { if (p[2] === k) { p[1] = Math.max(p[1], b); continue; } p[1] = a; }
+      l.push([a, b, k]);
+    }
+    if (now && l.length && now - l[l.length - 1][1] < gap) l[l.length - 1][1] = now;
+    const pos = (t) => ((t - from) / (to - from)) * 100;
+    return `<div class="st-strip"><div class="st-in">${l.map(([x, y, k]) => `<b class="${k}" style="left:${pos(x)}%;width:${pos(y) - pos(x)}%" title="${k === 'z' ? 'Sleep' : k === 'x' ? 'SysPulse was closed' : 'On'}: ${clock(x)} – ${clock(y)}"></b>`).join('')}</div>${now ? `<u style="left:${pos(now)}%" title="Now"></u>` : ''}</div>`;
+  };
   const timeSum = (rows) => `<div class="st-sum">${rows.map(([k, l, ms]) => `<span class="st-key"><i class="${k}"></i>${l}</span><b>${fmtHm(ms)}</b>`).join('')}<span class="tot">Total</span><b class="tot">${fmtHm(rows.reduce((s, r) => s + Math.round(r[2] / 60000) * 60000, 0))}</b></div>`;
 
   pages.screentime = () => {

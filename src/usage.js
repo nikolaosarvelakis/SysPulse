@@ -6,6 +6,7 @@ const path = require('path');
 const SLEEP_GAP = 90000; // no sample for 90 s while SysPulse keeps running = the PC was asleep
 const SAVE_EVERY = 120000; // written to disk every 2 minutes (a crash loses at most that)
 const KEEP_DAYS = 730;
+const REOPEN = 5 * 60000; // closed and opened again within 5 minutes = counted as if it had never closed
 
 // Written next to the old file first, then swapped: a crash while writing never leaves half a file
 function writeSafe(file, data) {
@@ -25,7 +26,13 @@ class ScreenTime {
   constructor(dir) {
     this.file = path.join(dir, 'screentime.json');
     this.days = {};
-    try { this.days = JSON.parse(fs.readFileSync(this.file, 'utf8')).days || {}; } catch {}
+    this.left = null; // how the last run ended: {t, on}
+    try {
+      const f = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      this.days = f.days || {};
+      const day = this.days[Object.keys(this.days).sort().pop()] || [], l = day[day.length - 1];
+      this.left = f.last || (l ? { t: l[1], on: l[2] === 'o' } : null); // (files from 0.2.8 don't have "last")
+    } catch {}
     this.prev = null; // {t, on}
     this.sleepFrom = null;
     this.slept = null; // a sleep that just ended, handed over by the next tick()
@@ -51,6 +58,10 @@ class ScreenTime {
       this.resume(t);
     }
     const on = screen !== 0, p = this.prev;
+    if (!p && this.left) {
+      if (on && this.left.on && t > this.left.t && t - this.left.t <= REOPEN) this._add('o', this.left.t, t);
+      this.left = null;
+    }
     if (p && t > p.t) {
       if (t - p.t > SLEEP_GAP) { this._add('z', p.t, t); this.slept = [p.t, t]; }
       else if (p.on) this._add('o', p.t, t);
@@ -85,7 +96,7 @@ class ScreenTime {
     this.saved = t;
     const keys = Object.keys(this.days).sort();
     while (keys.length > KEEP_DAYS) delete this.days[keys.shift()];
-    writeSafe(this.file, { v: 1, days: this.days });
+    writeSafe(this.file, { v: 1, last: this.prev ? { t: this.prev.t, on: this.prev.on && this.sleepFrom == null } : this.left, days: this.days });
   }
 
   // the days asked for + the first day there is anything for
@@ -149,4 +160,4 @@ function packUse(use) {
   };
 }
 
-module.exports = { ScreenTime, newUse, addUse, packUse, writeSafe, dayKey };
+module.exports = { ScreenTime, newUse, addUse, packUse, writeSafe, dayKey, REOPEN };

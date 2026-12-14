@@ -34,7 +34,7 @@ const Bound = require('./bound');
 const { readSettings } = require('./gamesettings');
 const { FanCurves } = require('./fancurves');
 const { loadSpecs } = require('./specs');
-const { ScreenTime, newUse, addUse, packUse, writeSafe } = require('./usage');
+const { ScreenTime, newUse, addUse, packUse, writeSafe, REOPEN } = require('./usage');
 const FanNames = require('./ui/fannames');
 let specsPromise = null;
 
@@ -627,9 +627,11 @@ function restoreBat(sample) {
   if (!old || old.mode !== 'battery' || !old.use || !old.lastT) return;
   const b = sample.battery;
   if (!b.ac && b.pct <= old.lastPct && sample.t > old.lastT && sample.t - old.lastT < 12 * 3600e3) {
-    // still on battery: the same discharge goes on (the time SysPulse was closed is kept apart)
-    if (sample.t - old.lastT > 60000) old.use.closed.push([old.lastT, sample.t]);
-    old.use.closedDrop += old.lastPct - b.pct;
+    // still on battery: the same discharge goes on. Closed for more than 5 minutes: that time is kept apart
+    if (sample.t - old.lastT > REOPEN) {
+      old.use.closed.push([old.lastT, sample.t]);
+      old.use.closedDrop += old.lastPct - b.pct;
+    }
     batSeg = old;
   } else logPeriod(old, old.lastT, old.lastPct);
   try { require('fs').writeFileSync(batNowFile(), 'null'); } catch {}
