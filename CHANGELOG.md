@@ -2,6 +2,20 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-16 — Clearer Bottleneck advice, Undo, °F, smaller sessions (v0.2.9)
+
+- **Bottleneck — clearer page:** the answer comes first, then the resolutions, then your games. "How this is worked out" is folded away. Click a game row to open its session.
+- **Bottleneck — better upgrade advice:** a faster graphics card now shows its real gain, worked out from how busy the processor was in each frame. If SysPulse can't tell yet, it says so. New **Both parts together** boxes: a processor + graphics card, or a new platform + graphics card, shown only when they give clearly more than one part alone.
+- **Sessions — Undo:** deleting a session shows **Undo** for a few seconds instead of asking first.
+- **Smaller sessions:** sessions recorded before v0.2.0 are compressed once, about 6x smaller. Nothing is lost.
+- **Fans — fan curve:** the curve learned from the BIOS no longer dips at high temperatures (the BIOS changes speed only every few seconds, so short hot moments came out too low).
+- **Setup — Temperature:** show temperatures in °C or °F.
+- **Setup — Hide descriptions:** hides the help texts for people who know the app already. Units stay.
+- **Screen time:** weeks run Monday to Sunday, and **Pick a date** jumps to any earlier day.
+- **Updates:** each version shows its size, and the button says how much it downloads.
+- **Small windows:** the menu turns into icons by itself when the window is small, and fits better on short screens.
+- Shorter help texts on Fans, Sessions and Bottleneck.
+
 ## 2026-12-14 — Screen time, where the battery went (v0.2.8)
 
 - **Screen time** (new page): how long the screen is on each day, with sleep on top and the total above. See the last 7 days, or go back to earlier weeks. It starts counting from this version, and only while SysPulse runs (also in the background). Closed and opened again within 5 minutes? It counts as if it never closed.

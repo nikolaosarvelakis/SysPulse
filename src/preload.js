@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('cp', {
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   getSession: (id) => ipcRenderer.invoke('sessions:get', id),
   deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
+  restoreSession: (id) => ipcRenderer.invoke('sessions:restore', id),
   renameSession: (id, name) => ipcRenderer.invoke('sessions:rename', id, name),
   openSessionsFolder: () => ipcRenderer.invoke('sessions:folder'),
   displays: () => ipcRenderer.invoke('displays:list'),

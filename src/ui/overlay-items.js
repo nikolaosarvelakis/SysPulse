@@ -14,6 +14,9 @@
   const boundHist = [];
 
   // get(sample) -> { v: value, u: unit, cls }
+  // °C or °F (Setup → App): the readings come in °C
+  const tf = (c, st) => (c == null || st?.tempUnit !== 'F' ? c : (c * 9) / 5 + 32);
+  const tu = (st) => (st?.tempUnit === 'F' ? '°F' : '°C');
   const ITEMS = [
     { id: 'fps', name: 'FPS', k: 'FPS', get: (s) => ({ v: s.fps ? s.fps.fps : '--', big: true }) },
     { id: 'low1', name: '1% low', k: '1% LOW', get: (s) => ({ v: s.fps?.low1 ?? '--' }) },
@@ -44,13 +47,13 @@
       const lim = boundHist.filter((x) => x.b === 'limit');
       return { v: lim.filter((x) => x.sync).length > lim.length / 2 ? 'SYNC' : 'CAP', u: pct };
     } },
-    { id: 'cpuTemp', name: 'CPU temp', k: 'CPU', get: (s, st) => ({ v: r0(s.cpu.temp), u: '°C', cls: heat(s.cpu.temp, st, 'cpu') }) },
+    { id: 'cpuTemp', name: 'CPU temp', k: 'CPU', get: (s, st) => ({ v: r0(tf(s.cpu.temp, st)), u: tu(st), cls: heat(s.cpu.temp, st, 'cpu') }) },
     { id: 'cpuLoad', name: 'CPU usage', k: 'CPU', get: (s) => ({ v: r0(s.cpu.load), u: '%' }) },
-    { id: 'gpuTemp', name: 'GPU temp', k: 'GPU', get: (s, st) => ({ v: r0(s.gpu.temp), u: '°C', cls: heat(s.gpu.temp, st, 'gpu') }) },
+    { id: 'gpuTemp', name: 'GPU temp', k: 'GPU', get: (s, st) => ({ v: r0(tf(s.gpu.temp, st)), u: tu(st), cls: heat(s.gpu.temp, st, 'gpu') }) },
     { id: 'gpuLoad', name: 'GPU usage', k: 'GPU', get: (s) => ({ v: r0(s.gpu.load), u: '%' }) },
     // (RTX 50 cards no longer report a hot spot: then it isn't offered, and hidden if it was already placed)
     { id: 'gpuHot', name: 'GPU hot spot', k: 'HOT SPOT', has: (s) => s.gpu.hotspot != null,
-      get: (s, st) => (s.gpu.hotspot == null ? null : { v: r0(s.gpu.hotspot), u: '°C', cls: heat(s.gpu.hotspot, st, 'gpu') }) },
+      get: (s, st) => (s.gpu.hotspot == null ? null : { v: r0(tf(s.gpu.hotspot, st)), u: tu(st), cls: heat(s.gpu.hotspot, st, 'gpu') }) },
     { id: 'cpuPower', name: 'CPU power', k: 'CPU', get: (s) => ({ v: r0(s.cpu.power), u: 'W' }) },
     { id: 'gpuPower', name: 'GPU power', k: 'GPU', get: (s) => ({ v: r0(s.gpu.power), u: 'W' }) },
     // whole PC (≈: CPU + GPU measured + the rest estimated)
@@ -62,11 +65,11 @@
     // hottest SSD (when the drives can be read) and the laptop battery (laptops only)
     { id: 'driveTemp', name: 'SSD temp (hottest)', k: 'SSD', has: (s) => (s.drives || []).some((d) => d.temp != null),
       // colour from the drive's own warning temperature (red there, orange 15° before), else 70 / 60 °C
-      get: (s) => {
+      get: (s, st) => {
         const d = (s.drives || []).filter((x) => x.temp != null).sort((a, b) => b.temp - a.temp)[0];
         if (!d) return null;
         const hot = d.warnTemp > 40 ? d.warnTemp : 70, warm = d.warnTemp > 40 ? d.warnTemp - 15 : 60;
-        return { v: r0(d.temp), u: '°C', cls: d.temp >= hot ? 'hot' : d.temp >= warm ? 'warn' : '' };
+        return { v: r0(tf(d.temp, st)), u: tu(st), cls: d.temp >= hot ? 'hot' : d.temp >= warm ? 'warn' : '' };
       } },
     { id: 'battery', name: 'Battery (laptop)', k: 'BAT', has: (s) => !!s.battery,
       get: (s) => (!s.battery ? null : { v: s.battery.pct ?? '--', u: s.battery.ac ? '% ⚡' : '%', cls: !s.battery.ac && s.battery.pct != null && s.battery.pct < 20 ? 'hot' : !s.battery.ac ? 'warn' : '' }) },
@@ -86,7 +89,7 @@
     cpuLoad: 'How busy the processor is, 0–100%.',
     gpuTemp: 'How hot the graphics card is. Turns orange, then red, at the limits you set in Setup.',
     gpuLoad: 'How busy the graphics card is, 0–100%. Near 100% in a game is normal and good.',
-    gpuHot: 'The hottest point on the graphics card chip, usually 10–20 °C above GPU temp.',
+    gpuHot: 'The hottest point on the graphics card chip, usually 10–20 °C (18–36 °F) above GPU temp.',
     cpuPower: 'How much electricity the processor uses right now, in watts.',
     gpuPower: 'How much electricity the graphics card uses right now, in watts.',
     totalPower: 'Roughly how much electricity the whole PC uses: processor and graphics card measured, the rest estimated.',

@@ -29,15 +29,26 @@ class FanCurves {
   }
 
   // key -> [{ temp, pct, n }]
+  // Motherboard fans: a BIOS curve never goes down as it gets hotter. But the BIOS changes the speed only every
+  // few seconds, so at short hot moments the fan hasn't caught up yet and the average there comes out lower.
+  // So each point is at least as high as the one before it (only points seen for 20+ seconds raise that floor).
+  // Graphics card fans are left as they are: their "0 RPM mode" really does start and stop at different temperatures.
   points() {
     const out = {};
     for (const key in this.data) {
+      let floor = 0;
+      const gpu = key.startsWith('/gpu');
       out[key] = Object.keys(this.data[key])
         .map(Number)
         .sort((a, b) => a - b)
         .map((t) => {
           const [sum, n] = this.data[key][t];
-          return { temp: t, pct: Math.round(sum / n), n };
+          let pct = Math.round(sum / n);
+          if (!gpu) {
+            pct = Math.max(pct, floor);
+            if (n >= 20) floor = pct;
+          }
+          return { temp: t, pct, n };
         });
     }
     return out;

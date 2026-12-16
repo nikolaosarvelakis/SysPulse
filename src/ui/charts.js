@@ -45,6 +45,16 @@
    */
   function make(canvas, opts) {
     const isScatter = opts.type === 'scatter';
+    const T = window.cpTemp, degY = !!T && T.f() && /^\s?°/.test(opts.unit || ''), degX = !!T && T.f() && /°/.test(opts.xUnit || '');
+    const cv = (v) => (v == null ? v : T.v(v));
+    if (degY) opts = { ...opts, min: cv(opts.min), max: cv(opts.max), suggestedMin: cv(opts.suggestedMin), suggestedMax: cv(opts.suggestedMax) };
+    if (degX) opts = { ...opts, xMin: cv(opts.xMin), xMax: cv(opts.xMax) };
+    // °F: every new list of points is changed once, just before it is drawn
+    const toF = { id: 'toF', beforeUpdate: (ch) => ch.data.datasets.forEach((ds) => {
+      if (ds.data === ds.$f) return;
+      ds.data = ds.data.map((p) => ({ ...p, x: degX ? cv(p.x) : p.x, y: degY ? cv(p.y) : p.y }));
+      ds.$f = ds.data;
+    }) };
     const datasets = opts.series.map((s) => ({
       label: s.label,
       data: [],
@@ -69,7 +79,7 @@
     const chart = new Chart(canvas, {
       type: isScatter ? 'scatter' : 'line',
       data: { datasets },
-      plugins: [crosshair, ...(opts.plugins || [])],
+      plugins: [crosshair, ...(degX || degY ? [toF] : []), ...(opts.plugins || [])],
       options: {
         responsive: true,
         maintainAspectRatio: false,

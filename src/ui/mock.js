@@ -21,6 +21,8 @@
         notes: "## What's new\n- First version: live readings, FPS, overlay and sessions.\n\n---\nDownload SysPulse-portable.zip below." },
     ],
   };
+  // (each version's size, like the real releases: the quick update and the full zip)
+  [...MOCK_UPDATE.releases, ...MOCK_UPDATE.history].forEach((r, i) => Object.assign(r, { upd: 577000 - i * 9000, zip: 107800000 }));
   let k = 0;
   const fans = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ key: '/lpc/nct6797d/0/fan/' + i, name: 'Fan #' + (i + 1), base: [0, 2000, 700, 680, 0, 0, 0][i] }));
   function sample(t, i) {
@@ -177,6 +179,7 @@
     sessionShot: async () => demoShotUrl(),
     deleteSessionShot: async (_id, n) => { demoShots.splice(demoShots.indexOf(n), 1); return [...demoShots]; },
     deleteSession: async () => true,
+    restoreSession: async () => true,
     renameSession: async (_id, n) => { session.name = n; return true; },
     openSessionsFolder: async () => {},
     getSettings: async () => ({ ...settings, appColor: localStorage.getItem('coolpulse:app') || 'standard' }),

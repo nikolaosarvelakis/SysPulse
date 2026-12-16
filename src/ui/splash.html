@@ -81,7 +81,7 @@
     if (gpu) $('nGpu').textContent = shortGpu(gpu);
   };
   // the names from the last start are there from the first moment; the first sensor sample corrects them if a part changed
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(location.search), F = q.get('f') === '1';
   names(q.get('cpu'), q.get('gpu'));
   if (window.cp && cp.onSample) cp.onSample((s) => s && names(s.cpu?.name, s.gpu?.name));
   const steps = [[0, 'Starting the sensors…'], [2300, 'Reading your processor and graphics card…'], [3600, 'Starting the FPS counter…'], [5000, 'Ready']];
@@ -99,8 +99,8 @@
     // the numbers count up to the real reading
     // the temperatures are just part of the animation (not this PC's): processor 70 → 40 °C, graphics card 75 → 45 °C
     const fall = (at, from, to) => Math.round(from + (to - from) * (1 - Math.pow(1 - Math.min(1, Math.max(0, (el - at) / 2200)), 3)));
-    if (el > 2500) $('vCpu').innerHTML = `${fall(2500, 70, 40)}<small>°C</small>`;
-    if (el > 2750) $('vGpu').innerHTML = `${fall(2750, 75, 45)}<small>°C</small>`;
+    if (el > 2500) $('vCpu').innerHTML = F ? `${fall(2500, 158, 104)}<small>°F</small>` : `${fall(2500, 70, 40)}<small>°C</small>`;
+    if (el > 2750) $('vGpu').innerHTML = F ? `${fall(2750, 167, 113)}<small>°F</small>` : `${fall(2750, 75, 45)}<small>°C</small>`;
     while (si + 1 < steps.length && el >= steps[si + 1][0]) $('status').textContent = steps[++si][1];
     $('bar').style.width = (Math.min(1, el / DURATION) * 100).toFixed(1) + '%';
     requestAnimationFrame(frame);

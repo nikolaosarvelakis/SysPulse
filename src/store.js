@@ -91,8 +91,8 @@ class Store {
     return this.settings;
   }
 
-  // ---- Session files. New sessions are saved compressed (<id>.json.gz, about 8x smaller, nothing lost).
-  //      Older ones (<id>.json) are read as they are and stay that way when saved again.
+  // ---- Session files are saved compressed (<id>.json.gz, about 8x smaller, nothing lost).
+  //      Older ones (<id>.json) are still read, and compactOld() turns them into .json.gz once.
   _sessionFile(id) {
     const gz = path.join(this.sessionsDir, id + '.json.gz');
     if (fs.existsSync(gz)) return gz;
@@ -119,12 +119,36 @@ class Store {
 
   saveSession(session) {
     const js = path.join(this.sessionsDir, session.id + '.json');
-    const plain = fs.existsSync(js) && !fs.existsSync(js + '.gz'); // an older, uncompressed session: keep it as it is
-    const file = plain ? js : js + '.gz';
+    const file = js + '.gz';
     const data = Buffer.from(JSON.stringify(session));
     const tmp = file + '.tmp';
-    fs.writeFileSync(tmp, plain ? data : zlib.gzipSync(data, { level: 6 }));
+    fs.writeFileSync(tmp, zlib.gzipSync(data, { level: 6 }));
     fs.renameSync(tmp, file);
+    try { if (fs.existsSync(js)) fs.unlinkSync(js); } catch {} // (an older, uncompressed copy: the .gz has it all now)
+  }
+
+  // Older sessions saved uncompressed (<id>.json): compress each one once. The .json goes only after the .json.gz
+  // has been read back and matches it byte for byte. Returns how many were compressed.
+  compactOld() {
+    let n = 0;
+    for (const f of fs.readdirSync(this.sessionsDir)) {
+      const m = /^([\w-]+)\.json$/.exec(f);
+      if (!m) continue;
+      const js = path.join(this.sessionsDir, f), gz = js + '.gz';
+      try {
+        if (fs.existsSync(gz)) continue; // (the .gz is the one that is read: leave both as they are)
+        const raw = fs.readFileSync(js);
+        JSON.parse(raw.toString('utf8')); // (a broken file stays as it is)
+        fs.writeFileSync(gz + '.tmp', zlib.gzipSync(raw, { level: 6 }));
+        if (!zlib.gunzipSync(fs.readFileSync(gz + '.tmp')).equals(raw)) { fs.unlinkSync(gz + '.tmp'); continue; }
+        fs.renameSync(gz + '.tmp', gz);
+        fs.unlinkSync(js);
+        n++;
+      } catch {
+        try { fs.unlinkSync(gz + '.tmp'); } catch {}
+      }
+    }
+    return n;
   }
 
   listSessions() {
@@ -163,6 +187,35 @@ class Store {
       Object.assign(s, { gameName: gameInfo(s).game, autoTags: gameInfo(s).autoTags });
     }
     return s;
+  }
+
+  // ---- Delete with Undo: a deleted session first goes to sessions\.trash (its file and its screenshots).
+  //      Undo puts it back; the trash is emptied the next time SysPulse starts.
+  _trashDir() { return path.join(this.sessionsDir, '.trash'); }
+  trashSession(id) {
+    if (!/^[\w-]+$/.test(id)) return false;
+    const t = this._trashDir();
+    fs.mkdirSync(t, { recursive: true });
+    let gone = false;
+    for (const f of [id + '.json', id + '.json.gz', id]) {
+      const from = path.join(this.sessionsDir, f);
+      if (!fs.existsSync(from)) continue;
+      try { fs.rmSync(path.join(t, f), { recursive: true, force: true }); fs.renameSync(from, path.join(t, f)); gone = true; } catch {}
+    }
+    return gone;
+  }
+  restoreSession(id) {
+    if (!/^[\w-]+$/.test(id)) return false;
+    let back = false;
+    for (const f of [id + '.json', id + '.json.gz', id]) {
+      const from = path.join(this._trashDir(), f), to = path.join(this.sessionsDir, f);
+      if (!fs.existsSync(from) || fs.existsSync(to)) continue;
+      try { fs.renameSync(from, to); back = true; } catch {}
+    }
+    return back;
+  }
+  emptyTrash() {
+    try { fs.rmSync(this._trashDir(), { recursive: true, force: true }); } catch {}
   }
 
   deleteSession(id) {

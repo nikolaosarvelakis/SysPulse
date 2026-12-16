@@ -162,7 +162,7 @@ function createSplash() {
   // The sensors need a few seconds to give the names of the processor and graphics card: show the ones from the last
   // start right away (the very first time: the ones Windows knows). The first reading corrects them if a part changed.
   const parts = store.settings.lastParts || {};
-  splash.loadFile(path.join(UI, 'splash.html'), { query: { cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
+  splash.loadFile(path.join(UI, 'splash.html'), { query: { f: store.settings.tempUnit === 'F' ? '1' : '', cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
   const remember = (s) => {
     if (!s?.cpu?.name || !s?.gpu?.name) return;
     sensors.off('sample', remember);
@@ -742,7 +742,8 @@ function setupIpc() {
   });
   ipcMain.handle('sessions:list', () => store.listSessions());
   ipcMain.handle('sessions:get', (_e, id) => store.getSession(id));
-  ipcMain.handle('sessions:delete', (_e, id) => store.deleteSession(id));
+  ipcMain.handle('sessions:delete', (_e, id) => store.trashSession(id)); // (Undo: sessions:restore, until SysPulse restarts)
+  ipcMain.handle('sessions:restore', (_e, id) => store.restoreSession(id));
   ipcMain.handle('sessions:rename', (_e, id, name) => store.renameSession(id, name));
   ipcMain.handle('sessions:folder', () => shell.openPath(store.sessionsDir));
   // the screens you can put the overlay on (numbered like Windows' display settings: left to right)
@@ -1096,6 +1097,9 @@ async function elevateAtStart() {
 app.whenReady().then(async () => {
   if (await elevateAtStart()) return;
   store = new Store(app.getPath('userData'));
+  store.emptyTrash(); // (sessions deleted last time: Undo was only until now)
+  // older sessions saved uncompressed: compress them once, a little after the start (about 8x smaller)
+  setTimeout(() => { try { store.compactOld(); } catch {} }, 8000);
   recorder = new Recorder(store);
   curves = new FanCurves(store.dir);
   screenTime = new ScreenTime(store.dir);

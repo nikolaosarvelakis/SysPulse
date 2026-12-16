@@ -68,7 +68,10 @@ async function check(current, here) {
   }
   const pub = r.data.filter((x) => !x.draft && !x.prerelease).sort((a, b) => (newer(a.tag_name, b.tag_name) ? -1 : 1));
   const rel = pub.filter((x) => newer(x.tag_name, current));
-  const one = (x) => ({ version: x.tag_name.replace(/^v/i, ''), name: x.name || x.tag_name, date: x.published_at, notes: String(x.body || '').slice(0, 5000), url: x.html_url });
+  // (+ how big each version is: the quick update for this SysPulse, and the full zip)
+  const sizeOf = (x, re) => (x.assets || []).find((a) => re.test(a.name))?.size || null;
+  const one = (x) => ({ version: x.tag_name.replace(/^v/i, ''), name: x.name || x.tag_name, date: x.published_at, notes: String(x.body || '').slice(0, 5000), url: x.html_url,
+    upd: sizeOf(x, new RegExp(`^SysPulse-update-e${here?.electronMajor || 0}\\.zip$`)), zip: sizeOf(x, /^SysPulse-portable\.zip$/) });
   return {
     ok: true,
     current,

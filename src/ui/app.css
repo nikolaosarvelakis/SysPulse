@@ -76,6 +76,11 @@ svg { flex: none; }
 /* more menu entries now: on a short window the menu scrolls instead of being cut off */
 .sidebar { overflow-y: auto; scrollbar-width: none; }
 .sidebar::-webkit-scrollbar { display: none; }
+/* more menu below the fold: the last items fade out, so you can tell it scrolls */
+.sidebar.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); }
+/* short window: lower menu rows (every theme), so Overlay and Setup stay in view */
+@media (max-height: 760px) { html:not([data-layout="top"]) .sidebar button { height: 40px; } .sidebar { padding-top: 8px; padding-bottom: 8px; } .nav-sep { margin: 6px 6px; } }
+@media (max-height: 680px) { html:not([data-layout="top"]) .sidebar button { height: 36px; } }
 .sidebar button { flex: none; }
 /* "Laptop" on a desktop PC: greyed out (no battery) — it can still be opened */
 .sidebar button.nav-off:not(.active) { opacity: 0.4; }
@@ -125,9 +130,13 @@ svg { flex: none; }
 .bn-k { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); }
 .bn-n { font-weight: 700; font-size: 15px; color: var(--ink); margin: 2px 0; }
 .bn-rows { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
-.bn-row { display: grid; grid-template-columns: 110px minmax(160px, 1fr) minmax(250px, 1.1fr) 140px; gap: 14px; align-items: center; width: 100%; text-align: left;
+.bn-row { display: grid; grid-template-columns: 110px minmax(160px, 1fr) minmax(250px, 1.1fr) 140px 16px; gap: 14px; align-items: center; width: 100%; text-align: left;
   padding: 15px 12px; border-radius: 12px; border: 1px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; }
 .bn-row:hover { background: rgba(var(--w), 0.03); }
+/* a row opens what to upgrade at that resolution: a drawn arrow says it is clickable (also with Hide descriptions on) */
+.bn-go { width: 16px; height: 16px; fill: none; stroke: var(--ink-3, var(--muted)); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease-out, stroke .15s; }
+.bn-row:hover .bn-go, .bn-row.on .bn-go { stroke: var(--ink); }
+.bn-row:hover .bn-go { transform: translateX(2px); }
 .bn-row.on { background: rgba(var(--accent-rgb), 0.08); border-color: rgba(var(--accent-rgb), 0.3); }
 .bn-rl { font-weight: 700; color: var(--ink); display: flex; flex-direction: column; gap: 2px; }
 .bn-you { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: var(--accent); text-transform: uppercase; }
@@ -149,7 +158,7 @@ svg { flex: none; }
 .bn-src.partly-measured { background: rgba(95, 211, 95, 0.08); color: var(--good-t3); }
 tr.bn-est td { opacity: 0.85; }
 /* under the bars: the same columns as .bn-row, so the words sit exactly below the bar */
-.bn-legend { display: grid; grid-template-columns: 110px minmax(160px, 1fr) minmax(250px, 1.1fr) 140px; gap: 14px; padding: 0 13px; margin-top: 6px; font-size: 11px; }
+.bn-legend { display: grid; grid-template-columns: 110px minmax(160px, 1fr) minmax(250px, 1.1fr) 140px 16px; gap: 14px; padding: 0 13px; margin-top: 6px; font-size: 11px; }
 .bn-legend > div { grid-column: 2; display: grid; grid-template-columns: 1fr auto 1fr; white-space: nowrap; }
 .bn-legend span:last-child { text-align: right; }
 .bn-tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
@@ -159,7 +168,7 @@ tr.bn-est td { opacity: 0.85; }
 .bn-tp { font-size: 20px; font-weight: 800; color: var(--ink); }
 .bn-tg b { color: var(--good-t); }
 .bn-warn { color: var(--mid-t2); }
-@media (max-width: 1100px) { .bn-row { grid-template-columns: 80px 1fr 1fr; } .bn-src { display: none; } .bn-legend { display: none; } }
+@media (max-width: 1100px) { .bn-row { grid-template-columns: 80px 1fr 1fr 16px; } .bn-src { display: none; } .bn-legend { display: none; } }
 /* "Bottleneck by game" window */
 .modal.wide { width: min(940px, 100%); }
 .bg-table { margin-top: 12px; }
@@ -1018,7 +1027,10 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .st-chart q { quotes: none; position: absolute; left: -34px; transform: translateY(50%); font-size: 12px; color: var(--muted); }
 .st-bar { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; min-width: 0; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .st-bar::before { content: ''; position: absolute; inset: -26px 0 0; border-radius: 10px 10px 0 0; }
-.st-bar:hover::before { background: rgba(var(--w), 0.03); }
+.st-bar:not(:disabled):hover::before { background: rgba(var(--w), 0.03); }
+.st-bar:disabled { cursor: default; } /* days still to come this week: no dash, a quieter name */
+.st-bar:disabled em { visibility: hidden; }
+.st-days .soon { opacity: 0.5; }
 .st-bar.on::before { background: rgba(var(--w), 0.06); }
 .st-bar > * { position: relative; flex: none; }
 .st-bar em { font-style: normal; font-size: 13px; line-height: 18px; font-weight: 650; color: var(--ink-2); margin-bottom: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1036,6 +1048,35 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .st-foot { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; color: var(--ink-2); }
 .st-foot .r { margin-left: auto; }
 .st-foot b, .st-hint b { color: var(--ink); }
+/* Pick a date: a month, a bar per day, the 7 days shown in orange */
+.st-wh { position: relative; }
+.st-cal-btn { display: inline-flex; align-items: center; gap: 7px; }
+.st-cal-btn svg { width: 15px; height: 15px; flex: none; }
+.st-cal-btn.open { background: rgba(var(--w), 0.1); color: var(--ink); }
+.cal { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 332px; padding: 16px 16px 14px; border-radius: 14px; background: var(--surface-2, var(--surface)); border: 1px solid var(--border); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42); }
+.cal-h { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.cal-h b { flex: 1; font-size: 15px; color: var(--ink); }
+.cal-h button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--ink-2); font: inherit; font-size: 15px; cursor: pointer; }
+.cal-h button:hover:not(:disabled) { background: rgba(var(--w), 0.07); color: var(--ink); }
+.cal-h button:disabled { opacity: 0.3; cursor: default; }
+.cal-g { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; }
+.cal-g i { font-style: normal; text-align: center; font-size: 11.5px; color: var(--muted); padding-bottom: 6px; }
+.cal-d { position: relative; height: 44px; border: 0; border-radius: 9px; background: none; padding: 6px 0 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; font-variant-numeric: tabular-nums; }
+.cal-d:hover:not(:disabled) span { background: rgba(var(--w), 0.1); }
+.cal-d.in, .cal-d.pv { border-radius: 0; }
+.cal-d.in { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.cal-d.pv { background: rgba(var(--w), 0.07); }
+.cal-d.s, .cal-d.ps { border-top-left-radius: 9px; border-bottom-left-radius: 9px; }
+.cal-d.e, .cal-d.pe { border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
+.cal-d span { display: inline-grid; place-items: center; width: 26px; height: 20px; border-radius: 6px; }
+.cal-d.sel span, .cal-d.sel:hover span { background: var(--accent); color: var(--on-accent, #fff); }
+.cal-d.today:not(.sel) span { box-shadow: inset 0 -2px var(--ink); border-radius: 6px 6px 2px 2px; }
+.cal-d:disabled { color: var(--muted); opacity: 0.4; cursor: default; }
+.cal-d u { position: absolute; left: 22%; right: 22%; bottom: 7px; height: 4px; border-radius: 2px; background: rgba(var(--w), 0.08); overflow: hidden; }
+.cal-d u::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--f); background: var(--accent); border-radius: 2px; }
+.cal-f { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--border); font-size: 12px; color: var(--ink-2); }
+.cal-f u { width: 22px; height: 4px; border-radius: 2px; background: var(--accent); flex: none; }
+.st-wh .cal-f .btn { margin-left: auto; padding: 4px 10px; font-size: 12px; }
 .st-hint { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); padding: 0 4px; }
 .st-hint .btn { padding: 5px 12px; font-size: 12.5px; }
 
@@ -1076,3 +1117,23 @@ button.bs-row:hover { background: rgba(var(--w), 0.04); }
 .bs-apps .tr i.sy:not(.z) { background: rgba(var(--w), 0.42); }
 .bs-apps .ln { grid-column: 1 / -1; height: 1px; background: var(--border); margin: 6px 0; }
 @media (max-width: 1160px) { .bs-d { grid-template-columns: 1fr; } .bs-row { grid-template-columns: 112px minmax(150px, 210px) 104px minmax(120px, 1fr) 16px; } .bs-row .r { display: none; } }
+
+/* Setup → Hide descriptions: help texts go away (the Setup page keeps its own) */
+body.no-hints .hint, body.no-hints .page-head h1 + p:not(.keep) { display: none !important; }
+
+/* Bottleneck: "How this is worked out" opens on a click */
+.bn-how { margin: 6px 4px 0; font-size: 12.5px; color: var(--muted); }
+.bn-how summary { cursor: pointer; width: max-content; font-weight: 600; color: var(--ink-2); list-style: none; display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+.bn-how summary::-webkit-details-marker { display: none; }
+.bn-how summary::before { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg); transition: transform .15s ease-out; }
+.bn-how[open] summary::before { transform: rotate(45deg); }
+.bn-how summary:hover { color: var(--ink); }
+.bn-how > div { max-width: 75ch; line-height: 1.5; padding: 2px 0 4px 12px; }
+.bn-ctl { display: flex; align-items: center; gap: 14px; flex: none; }
+.bn-ctls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
+/* Bottleneck advice: "Both parts together" (processor + card, or a new platform + card) */
+.bn-both { margin-top: 18px; }
+.bn-both h3 { margin: 0; font-size: 14px; color: var(--ink); }
+.bn-both .bn-tn { line-height: 1.35; }
+/* update window: each version's size, after its date */
+.upd-size::before { content: '·'; margin: 0 6px; }
