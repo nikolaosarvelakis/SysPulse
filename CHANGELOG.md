@@ -2,6 +2,12 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-17 — Battery colors, chart and list together (v0.2.11)
+
+- **Overlay — Battery:** under 20 % on battery only the fill turns red; the outline keeps its color.
+- **Overlay — colors:** the battery can't be red or orange any more, so the low-battery warning always stands out.
+- **Laptop:** click a period on the Battery charge chart and the same period is marked in Recent charging & battery use.
+
 ## 2026-12-17 — Battery on the overlay (v0.2.10)
 
 - **Overlay — Battery (laptops):** a small battery with the charge next to it, and a lightning bolt while the laptop is plugged in. On the Cards style the battery is bigger, with the charge under it. It turns red under 20 % on battery.
