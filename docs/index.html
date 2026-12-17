@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SysPulse — a free PC monitor for gaming</title>
+<link rel="icon" type="image/svg+xml" href="site/icon.svg">
+<link rel="apple-touch-icon" href="site/icon-256.png">
 <link rel="canonical" href="https://syspulse.pages.dev/">
 <script>if (/github\.io$/.test(location.hostname)) location.replace("https://syspulse.pages.dev/" + location.hash);</script>
 <meta name="description" content="SysPulse: a free Windows PC monitor for gaming. Live temperatures and FPS, an in-game overlay, and sessions you can compare.">
@@ -56,7 +58,7 @@
   .num small { font-size: 18px; font-weight: 500; color: var(--soft); margin-left: 6px; font-stretch: 100%; }
   .num.a { color: var(--a); } .num.b { color: var(--b); }
   .num i { display: block; font-style: normal; font-size: 13px; font-weight: 500; color: var(--soft); font-stretch: 100%; margin-bottom: 6px; }
-  .delta { font-weight: 750; font-size: 22px; padding: 8px 14px; border-radius: 12px; background: var(--raise2); }
+  .delta { white-space: nowrap; font-weight: 750; font-size: 22px; padding: 8px 14px; border-radius: 12px; background: var(--raise2); }
   .delta.up { color: var(--up); } .delta.down { color: var(--down); }
   .delta.pop { animation: pop .5s cubic-bezier(.3,1.6,.5,1); }
   @keyframes pop { 0% { transform: scale(.7); opacity: 0; } 100% { transform: none; opacity: 1; } }
@@ -82,7 +84,7 @@
   .top.moved { background: var(--top); backdrop-filter: blur(12px); box-shadow: 0 1px 0 var(--line); }
   .top nav { max-width: 1440px; margin: 0 auto; padding: 0 40px; height: 72px; display: flex; align-items: center; justify-content: space-between; }
   .logo { font-weight: 800; font-stretch: 110%; font-size: 21px; text-decoration: none; color: var(--text); display: flex; gap: 10px; align-items: center; }
-  .logo i { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(90deg, #8f6bf0 50%, #c9970f 50%); }
+  .logo img { width: 26px; height: 26px; display: block; }
   .top ul { display: flex; gap: 30px; list-style: none; padding: 0; font-size: 15px; }
   .top ul a { color: var(--soft); text-decoration: none; transition: color .2s; }
   .top ul a:hover, .top ul a.on { color: var(--text); }
@@ -136,7 +138,8 @@
   .log header { display: flex; justify-content: space-between; align-items: center; padding: 22px 26px 14px; border-bottom: 1px solid var(--line); }
   .log h2 { font-size: 30px; font-weight: 820; font-stretch: 80%; }
   .log header p { color: var(--soft); font-size: 14px; }
-  .log .x { width: 36px; height: 36px; border-radius: 50%; background: var(--raise2); font-size: 20px; line-height: 1; }
+  .log .x { width: 36px; height: 36px; border-radius: 50%; background: var(--raise2); display: grid; place-items: center; flex: none; }
+  .log .x:hover { background: var(--line); }
   .log .list { overflow: auto; padding: 8px 26px 30px; }
   .ver-row { border-bottom: 1px solid var(--line); }
   .ver-row > button { width: 100%; text-align: left; display: grid; grid-template-columns: 70px 1fr auto; gap: 12px; align-items: baseline; padding: 16px 0; }
@@ -250,8 +253,13 @@
     .th .cap span { flex-basis: 100%; padding-left: 22px; font-size: 13px; }
     /* changelog: the whole screen */
     .log { width: 100%; }
+    .log header { padding: 18px 18px 12px; gap: 14px; align-items: flex-start; }
+    .delta { font-size: 17px; padding: 7px 11px; }
+    .result { grid-template-columns: 1fr; gap: 12px; } .result .delta { justify-self: start; }
     .end { padding-top: 60px; }
   }
+  /* small phones: no version badge, so Download stays next to the name */
+  @media (max-width: 430px) { .top .ver { display: none; } .top .btn { padding: 8px 12px; } }
   /* touch screens: no hover lift that stays stuck after a tap */
   @media (hover: none) { .th:hover .pic { transform: none; } .th:not(.on):hover .pic { box-shadow: none; } }
 </style>
@@ -259,7 +267,7 @@
 <body>
 <header class="top" id="top">
   <nav>
-    <a class="logo" href="#"><i></i>SysPulse<span class="ver" title="The latest version">v0.2.10</span></a>
+    <a class="logo" href="#"><img src="site/icon.svg" alt="" width="26" height="26">SysPulse<span class="ver" title="The latest version">v0.2.10</span></a>
     <ul><li><a href="#compare" data-to="compare">Compare</a></li><li><a href="#more" data-to="more">What it shows</a></li><li><a href="#changes" data-log>Changelog</a></li><li><a href="https://github.com/nikolaosarvelakis/SysPulse" target="_blank" rel="noopener">GitHub</a></li></ul>
     <a class="btn" href="https://github.com/nikolaosarvelakis/SysPulse/releases/latest/download/SysPulse-portable.zip">Download 0.2.10</a>
   </nav>
@@ -410,7 +418,7 @@
 
 <div class="log-bg" id="logBg"></div>
 <aside class="log" id="log" role="dialog" aria-modal="true" aria-labelledby="logH" aria-hidden="true">
-  <header><div><h2 id="logH">What changed</h2><p>Every version, newest first. Click one to see what it brought.</p></div><button class="x" id="logX" aria-label="Close">×</button></header>
+  <header><div><h2 id="logH">What changed</h2><p>Every version, newest first. Click one to see what it brought.</p></div><button class="x" id="logX" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg></button></header>
   <div class="list" id="logList"></div>
 </aside>
 
@@ -470,7 +478,7 @@ function show(pop) {
   $('pA').setAttribute('d', line(a, m, 0)); $('pB').setAttribute('d', line(b, m, 0.4));
   const pct = Math.round(((b - a) / a) * 100), good = (pct > 0) === (m.better === 'up');
   const d = $('delta');
-  d.textContent = (pct > 0 ? '+' : '') + pct + '%' + (m.unit === '°C' ? `  (${b - a > 0 ? '+' : ''}${b - a} °C)` : '');
+  d.textContent = (pct > 0 ? '+' : '') + pct + '%' + (m.unit === '°C' ? `\u00a0 (${b - a > 0 ? '+' : ''}${b - a}\u00a0°C)` : '');
   d.className = 'delta ' + (pct === 0 ? '' : good ? 'up' : 'down');
   if (pop) { void d.offsetWidth; d.classList.add('pop'); }
   $('legend').innerHTML = `<span style="--c:${S[0].c}">${S[0].name}</span><span style="--c:${S[1].c}">${S[1].name}</span>`;
@@ -484,6 +492,7 @@ function tabs() {
   $('tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     cur = Number(b.dataset.i);
+    const t = $('tabs'); if (t.scrollWidth > t.clientWidth + 1) t.scrollTo({ left: b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
     $('tabs').querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', x === b));
     place(); show(true);
   };
