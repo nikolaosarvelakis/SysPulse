@@ -2201,9 +2201,11 @@
     const style = () => state.settings.overlay.style || 'boxes';
     // "With color": one row per part, 8 colours to pick from
     const PARTS = [['fps', 'FPS'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['ram', 'RAM'], ['bat', 'Battery']];
-    const partColors = () => ({ ...window.OverlayItems.DEF_COLORS, ...(cur().colors || {}) });
+    const partColors = () => { const p = { ...window.OverlayItems.DEF_COLORS, ...(cur().colors || {}) }; if (window.OverlayItems.BAT_OFF.includes(p.bat)) p.bat = window.OverlayItems.DEF_COLORS.bat; return p; };
     const colorRows = () => PARTS.map(([g, l]) => `<div class="ov-color-row"><span class="ov-color-k" style="color:${window.OverlayItems.COLORS.find((c) => c[0] === partColors()[g])[2]}">${l}</span>
-      <div class="accent-pick">${window.OverlayItems.COLORS.map(([id, name, c]) => `<button class="accent-sw ${partColors()[g] === id ? 'on' : ''}" data-part="${g}" data-col="${id}" title="${name}" style="--c:${c};--t:#141416">${partColors()[g] === id ? '✓' : ''}</button>`).join('')}</div></div>`).join('');
+      <div class="accent-pick">${window.OverlayItems.COLORS.map(([id, name, c]) => g === 'bat' && window.OverlayItems.BAT_OFF.includes(id)
+        ? `<button class="accent-sw" disabled title="${name} — kept for the low battery warning" style="--c:${c};--t:#141416"></button>`
+        : `<button class="accent-sw ${partColors()[g] === id ? 'on' : ''}" data-part="${g}" data-col="${id}" title="${name}" style="--c:${c};--t:#141416">${partColors()[g] === id ? '✓' : ''}</button>`).join('')}</div></div>`).join('');
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>In-game overlay</h1><p${PANEL ? ' class="keep"' : ''}>${PANEL ? `Quick settings — press <span class="kbd">${esc(hk().panel || 'Esc')}</span> or Esc to close` : 'Small boxes on top of your game, like the NVIDIA overlay. Mouse clicks go through them to the game.'}</p></div>
         <div class="grow"></div><label class="switch" title="Show overlay (${esc(hk().overlay)})"><input type="checkbox" id="ovVis" ${o.visible ? 'checked' : ''}><span></span></label><span style="font-weight:600">Show overlay</span>
@@ -3315,6 +3317,21 @@
         <b>Total</b><b class="n">${fmtHm(x.endT - x.startT)}</b><span>${x.from}% → ${x.to}%</span><span class="n">100%</span><b class="n big">−${drop}%</b></div></div>`;
   }
 
+  let batMarkT = null; // the row matching the period picked on the chart below
+  // find the row of the same kind that overlaps the picked time most; mark it and scroll the list (not the page) to it
+  const markBatLog = (a, b, mode) => {
+    batMarkT = null;
+    let best = 0;
+    for (const it of $$('#batLog .bs-it')) {
+      if (it.dataset.mode !== mode) continue;
+      const o = Math.min(b, Number(it.dataset.to)) - Math.max(a, Number(it.dataset.from));
+      if (o > best) { best = o; batMarkT = Number(it.dataset.from); }
+    }
+    $$('#batLog .bs-it').forEach((it) => it.classList.toggle('mark', Number(it.dataset.from) === batMarkT));
+    const it = $('#batLog .bs-it.mark'), l = $('#batLog .bs-list');
+    if (it && l) l.scrollTo({ top: l.scrollTop + it.getBoundingClientRect().top - l.getBoundingClientRect().top, behavior: 'smooth' });
+    return batMarkT != null;
+  };
   pages.laptop = () => {
     const s0 = last();
     if (!s0?.battery) {
@@ -3364,7 +3381,7 @@
       box.innerHTML = log.length ? `<div class="bs-list">${log.map((x) => {
         const p = batPace(x.mode, x.from, x.to, x.endT - x.startT);
         const on = x.mode === 'battery', can = on && !!x.use, open = can && state.batOpen === x.startT, tag = can ? 'button' : 'div';
-        return `<div class="bs-it ${open ? 'open' : ''}"><${tag} class="bs-row" ${can ? `data-bs="${x.startT}" aria-expanded="${open}"` : on ? 'title="Noted before SysPulse kept the apps"' : ''}>
+        return `<div class="bs-it ${open ? 'open' : ''}${batMarkT === x.startT ? ' mark' : ''}" data-from="${x.startT}" data-to="${x.endT}" data-mode="${x.mode}"><${tag} class="bs-row" ${can ? `data-bs="${x.startT}" aria-expanded="${open}"` : on ? 'title="Noted before SysPulse kept the apps"' : ''}>
           <span class="bl-k"><span class="bl-dot ${on ? 'bat' : 'chg'}"></span><b>${on ? 'On battery' : 'Charging'}</b></span>
           <span>${dateClock(x.startT)} – ${new Date(x.startT).toDateString() === new Date(x.endT).toDateString() ? clock(x.endT) : dateClock(x.endT)}</span><span>${x.from}% → ${x.to}%</span>
           <span><b>${p.diff > 0 ? '+' : '−'}${Math.abs(p.diff)}%</b> in ${fmtHm(p.ms)}</span><span class="r">${p.perHour != null ? `≈ ${Math.round(p.perHour)}% per hour` : ''}</span>
@@ -3538,6 +3555,8 @@
           <button class="bh-x" id="bhX" title="Close">×</button></div>
         <div class="bh-played">${played.length ? `<span class="fd">Played then:</span> ${played.map((x2) => `<button class="tag bh-sess" data-open-session="${esc(x2.id)}">${esc(x2.game || x2.name || 'Session')} · ${clock(x2.startedAt)} · ${fmtLeft(x2.summary?.duration || 60)} ›</button>`).join('')}`
           : '<span class="fd">No session was recorded in this time.</span>'}</div>`;
+      const inLog = markBatLog(pickRun.a, pickRun.b, s === 'b' ? 'battery' : 'charging');
+      $('#bhPick .bh-played').insertAdjacentHTML('beforeend', `<span class="fd bh-up">${inLog ? '↑ Marked in Recent charging & battery use' : b === pts.length - 1 ? 'Still going: it shows in Recent charging & battery use when it ends' : 'Not in Recent charging & battery use (it keeps the last 20)'}</span>`);
       ch.update('none');
     };
     ch.options.onClick = (evt) => {
@@ -3582,7 +3601,7 @@
     canvas.addEventListener('pointerleave', () => { if (!dragged) letGo(); });
     $('#bhPick').innerHTML = `<span class="fd">${lineIc('bulb', 'tip')} Click a green or red part to see that period — when, how much, and which sessions you played.</span>`;
     $('#bhPick').onclick = (e) => {
-      if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; ch.update('none'); return; }
+      if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; batMarkT = null; $$('#batLog .bs-it.mark').forEach((it) => it.classList.remove('mark')); ch.update('none'); return; }
       const s2 = e.target.closest('[data-open-session]');
       if (s2) { state.page = 'sessions'; state.sessionId = s2.dataset.openSession; state.compare = null; state.savedCards = false; render(); }
     };

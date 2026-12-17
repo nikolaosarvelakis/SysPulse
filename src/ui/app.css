@@ -894,6 +894,7 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .sd-cols { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sd-cols .accent-sw { width: 24px; height: 24px; font-size: 11px; }
 .sd-cols .accent-sw:disabled { opacity: .18; cursor: not-allowed; transform: none; }
+.ov-colors .accent-sw:disabled { opacity: .18; cursor: not-allowed; transform: none; }
 .sd-gap { height: 12px; } .sd-side [data-pane="games"] { padding-top: 8px; }
 .sd-tabs { display: flex; } .sd-tabs button { flex: 1; }
 .sd-sec { margin: 18px 0 9px; font-size: 13px; font-weight: 700; }
@@ -1097,6 +1098,11 @@ button.bs-row:hover { background: rgba(var(--w), 0.04); }
 .bs-it.open { background: rgba(var(--w), 0.035); border-radius: 12px; border-top-color: transparent; }
 .bs-it.open + .bs-it { border-top-color: transparent; }
 .bs-it.open .bs-row svg { transform: rotate(180deg); stroke: var(--ink); }
+/* the row matching the period picked on the Battery charge chart */
+.bs-it.mark { background: rgba(var(--w), 0.06); border-radius: 12px; border-top-color: transparent; box-shadow: inset 3px 0 0 var(--accent); animation: bsMark 0.9s ease-out; }
+.bs-it.mark + .bs-it { border-top-color: transparent; }
+@keyframes bsMark { 0% { background: rgba(var(--w), 0.16); } }
+.bh-up { margin-left: auto; }
 .bs-d { padding: 4px 22px 18px; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px 34px; }
 .bs-d.in { animation: bsIn 0.2s ease-out; }
 @keyframes bsIn { from { opacity: 0; clip-path: inset(0 0 60% 0); } to { opacity: 1; clip-path: inset(0); } }

@@ -258,18 +258,23 @@
   // or all white ("No color"). The other items (power, SSD, battery) stay white, REC stays red.
   const COLORS = [['yellow', 'Yellow', '#ffd23f'], ['orange', 'Orange', '#ffb43a'], ['red', 'Red', '#ff6b6b'], ['pink', 'Pink', '#ff7ad9'],
     ['purple', 'Purple', '#d896ff'], ['blue', 'Blue', '#62b8ff'], ['green', 'Green', '#7ddc78'], ['white', 'White', '#f0f0ea']];
+  // red and orange are kept for the low-battery warning, so the battery itself can't use them
+  const BAT_OFF = ['red', 'orange'];
   const DEF_COLORS = { fps: 'orange', gpu: 'green', cpu: 'blue', ram: 'purple', bat: 'white' };
   const PLAIN = '#ececE7'; // "No color": the same white as the labels of the boxes always had
   const hexOf = (id) => (COLORS.find((c) => c[0] === id) || [])[2];
   // puts --c-fps / --c-gpu / --c-cpu / --c-ram on the overlay element (+ --ov-accent: the app's colour, for the panel's stripe)
   function applyColors(el, o, st) {
     const on = o.color !== false;
-    for (const g in DEF_COLORS) el.style.setProperty('--c-' + g, on ? hexOf((o.colors || {})[g]) || hexOf(DEF_COLORS[g]) : PLAIN);
+    for (const g in DEF_COLORS) {
+      const id = g === 'bat' && BAT_OFF.includes((o.colors || {})[g]) ? DEF_COLORS.bat : (o.colors || {})[g];
+      el.style.setProperty('--c-' + g, on ? hexOf(id) || hexOf(DEF_COLORS[g]) : PLAIN);
+    }
     const acc = (window.CP_ACCENTS || []).find((a) => a[0] === (st?.accent || 'ember'));
     if (acc) el.style.setProperty('--ov-accent', acc[2]);
   }
   const partClass = (id) => (PART[id] ? 'p-' + PART[id][0] : ''); // for the boxes: the label gets its part's colour
 
   window.OverlayItems = { ITEMS, byId, COLS: 4, ROWS: 4, STYLES: ['boxes', 'line', 'panel', 'cards'], renderLine, renderPanel, renderCards, PER_STYLE, ovConf, partOrder, partOf, shortGpu, shortCpu,
-    COLORS, DEF_COLORS, applyColors, partClass, orderKey };
+    COLORS, DEF_COLORS, BAT_OFF, applyColors, partClass, orderKey };
 })();

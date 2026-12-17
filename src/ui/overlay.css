@@ -109,6 +109,6 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .bat-sp { flex: 0 0 0.75em; display: flex; justify-content: flex-end; align-items: center; align-self: center; height: 1em; }
 /* the bolt as tall as the digits and level with them */
 .bat-bolt { display: block; width: 0.46em; height: 0.74em; fill: var(--c-bat, #f0f0ea); transform: translateY(-0.04em); }
-.bat-w.low { --c-bat: #ff6b6b; }
+.bat-w.low .bat-f { background: #ff6b6b; } /* (under 20 % on battery: only the fill is red, the outline keeps its colour) */
 /* no label for the battery: the battery is its own label */
 .ov-k:empty, .ln-k:empty, .pn-k:empty, .cd-k:empty { display: none; }
