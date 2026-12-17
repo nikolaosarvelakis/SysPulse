@@ -6,7 +6,7 @@ processor or your graphics card is holding your games back.
 
 **[⬇ Download the latest version](../../releases/latest)** — unzip it and open `SysPulse.exe`. No installer needed.
 
-**[Website](https://nikolaosarvelakis.github.io/SysPulse/)** — a short tour of what SysPulse does.
+**[Website](https://syspulse.pages.dev)** — a short tour of what SysPulse does.
 
 ## What it offers
 
