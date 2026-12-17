@@ -223,6 +223,37 @@
   @media (max-width: 900px) { .feat, .feat:nth-of-type(even) { grid-template-columns: 1fr; gap: 28px; } .feat:nth-of-type(even) .txt { order: 0; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
   @media (max-width: 900px) { .demo { grid-template-columns: 1fr; } .tickets { grid-template-columns: 1fr auto 1fr; align-items: center; } .swap { grid-column: 1 / -1; } .num { font-size: 44px; } }
+  /* ---- phones (up to 640 px wide): nothing here changes the PC look ---- */
+  @media (max-width: 640px) {
+    html, body { overflow-x: clip; } /* (clip, not hidden: hidden would stop the menu from staying on top) */
+    .wrap { padding: 26px 18px 60px; }
+    /* top: logo + Download on one row, the menu on a second row you can swipe */
+    .top nav { flex-wrap: wrap; height: auto; padding: 10px 16px 0; row-gap: 8px; }
+    .logo { font-size: 20px; }
+    .top .btn { padding: 8px 14px; font-size: 14px; white-space: nowrap; }
+    .top ul { display: flex; order: 3; width: 100%; gap: 22px; overflow-x: auto; padding: 2px 0 10px; font-size: 14px; scrollbar-width: none; }
+    .top ul::-webkit-scrollbar { display: none; }
+    /* compare demo: the two sessions under each other */
+    .tickets { grid-template-columns: 1fr; }
+    .tickets .vs { text-align: center; }
+    .panel { min-width: 0; padding: 18px 16px; }
+    .tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tabs button { white-space: nowrap; flex: none; }
+    .num { font-size: 38px; }
+    .why { flex-wrap: wrap; }
+    /* the little boxes on the pictures: smaller, so the picture still shows */
+    .photo .chip, .photo .ov { transform-origin: top right; scale: .72; }
+    /* themes: 2 per row, the color name under the name */
+    .th-row { gap: 12px; }
+    .th .cap { flex-wrap: wrap; white-space: normal; font-size: 16px; gap: 2px 8px; }
+    .th .cap span { flex-basis: 100%; padding-left: 22px; font-size: 13px; }
+    /* changelog: the whole screen */
+    .log { width: 100%; }
+    .end { padding-top: 60px; }
+  }
+  /* touch screens: no hover lift that stays stuck after a tap */
+  @media (hover: none) { .th:hover .pic { transform: none; } .th:not(.on):hover .pic { box-shadow: none; } }
 </style>
 </head>
 <body>
