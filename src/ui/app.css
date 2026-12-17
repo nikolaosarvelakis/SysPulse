@@ -1137,3 +1137,6 @@ body.no-hints .hint, body.no-hints .page-head h1 + p:not(.keep) { display: none 
 .bn-both .bn-tn { line-height: 1.35; }
 /* update window: each version's size, after its date */
 .upd-size::before { content: '·'; margin: 0 6px; }
+/* overlay page: an item this PC can't show (e.g. Battery on a desktop) */
+.ov-chip.off { opacity: .45; cursor: help; border-style: dashed; }
+.ov-chip.off:hover { border-color: var(--border); opacity: .6; }

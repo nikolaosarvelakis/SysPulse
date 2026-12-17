@@ -13,6 +13,15 @@
   // the last 30 seconds of "what limits the FPS", for LIMIT
   const boundHist = [];
 
+  // the battery meter: the number sits inside; where the fill is under it, it turns dark so it can always be read
+  // (plugged in: a lightning bolt beside it, in the battery colour; on battery it goes away)
+  function batMeter(pct, low, plugged) {
+    const p = pct == null ? 0 : Math.max(0, Math.min(100, Math.round(pct)));
+    const n = pct == null ? '--' : p;
+    const bolt = plugged ? '<svg class="bat-bolt" viewBox="0 0 10 16" aria-label="charging"><path d="M6.2 0 0 9.2h3.9L2.9 16 10 6.4H5.9z"/></svg>' : '';
+    return `<span class="bat-w${low ? ' low' : ''}"><span class="bat-m" style="--p:${p}"><span class="bat-in"><span class="bat-f"></span></span></span><span class="bat-out">${n}<small>%</small></span><span class="bat-sp">${bolt}</span></span>`;
+  }
+
   // get(sample) -> { v: value, u: unit, cls }
   // °C or °F (Setup → App): the readings come in °C
   const tf = (c, st) => (c == null || st?.tempUnit !== 'F' ? c : (c * 9) / 5 + 32);
@@ -71,8 +80,9 @@
         const hot = d.warnTemp > 40 ? d.warnTemp : 70, warm = d.warnTemp > 40 ? d.warnTemp - 15 : 60;
         return { v: r0(tf(d.temp, st)), u: tu(st), cls: d.temp >= hot ? 'hot' : d.temp >= warm ? 'warn' : '' };
       } },
-    { id: 'battery', name: 'Battery (laptop)', k: 'BAT', has: (s) => !!s.battery,
-      get: (s) => (!s.battery ? null : { v: s.battery.pct ?? '--', u: s.battery.ac ? '% ⚡' : '%', cls: !s.battery.ac && s.battery.pct != null && s.battery.pct < 20 ? 'hot' : !s.battery.ac ? 'warn' : '' }) },
+    // a small battery with the charge inside (its colour: Colours → Battery, white by default; red under 20 % on battery)
+    { id: 'battery', name: 'Battery (laptop)', k: '', laptop: true, has: (s) => !!s.battery,
+      get: (s) => (!s.battery ? null : { v: batMeter(s.battery.pct, !s.battery.ac && s.battery.pct != null && s.battery.pct < 20, s.battery.ac) }) },
     // Shows only while a session is being recorded: how long it has been running
     { id: 'rec', name: 'Session time', k: 'REC', get: (s) => (s.rec && s.rec.active ? { v: dur(Date.now() - s.rec.startedAt), cls: 'rec' } : null) },
   ];
@@ -98,7 +108,7 @@
     ram: "How much of your PC's memory (RAM) is in use, in GB.",
     vram: "How much of the graphics card's own memory is in use, in GB. When it is full, games can stutter.",
     driveTemp: 'The temperature of your hottest SSD.',
-    battery: 'Battery charge. ⚡ = plugged in.',
+    battery: 'Battery charge, inside a small battery. ⚡ = plugged in. Laptops only.',
     rec: 'How long the current recording has been running. Shows only while you record a session.',
   };
   ITEMS.forEach((i) => (i.tip = TIPS[i.id] || ''));
@@ -116,7 +126,7 @@
     ram: ['ram', '', 'RAM'],
   };
   const LABEL = { fps: 'FPS', gpu: 'GPU', cpu: 'CPU', ram: 'RAM' };
-  const part = (id) => PART[id] || [id, '', byId[id]?.k || id]; // the rest (power, SSD, battery, REC): a part of its own
+  const part = (id) => PART[id] || [id, '', byId[id]?.k ?? id]; // the rest (power, SSD, battery, REC): a part of its own
 
   // Short names for the top of the panel: "NVIDIA GeForce RTX 5070" → "RTX 5070", "AMD Ryzen 7 5800X3D 8-Core Processor" → "Ryzen 7 5800X3D"
   function shortGpu(n) {
@@ -248,7 +258,7 @@
   // or all white ("No color"). The other items (power, SSD, battery) stay white, REC stays red.
   const COLORS = [['yellow', 'Yellow', '#ffd23f'], ['orange', 'Orange', '#ffb43a'], ['red', 'Red', '#ff6b6b'], ['pink', 'Pink', '#ff7ad9'],
     ['purple', 'Purple', '#d896ff'], ['blue', 'Blue', '#62b8ff'], ['green', 'Green', '#7ddc78'], ['white', 'White', '#f0f0ea']];
-  const DEF_COLORS = { fps: 'orange', gpu: 'green', cpu: 'blue', ram: 'purple' };
+  const DEF_COLORS = { fps: 'orange', gpu: 'green', cpu: 'blue', ram: 'purple', bat: 'white' };
   const PLAIN = '#ececE7'; // "No color": the same white as the labels of the boxes always had
   const hexOf = (id) => (COLORS.find((c) => c[0] === id) || [])[2];
   // puts --c-fps / --c-gpu / --c-cpu / --c-ram on the overlay element (+ --ov-accent: the app's colour, for the panel's stripe)

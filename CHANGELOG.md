@@ -2,6 +2,12 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-17 — Battery on the overlay (v0.2.10)
+
+- **Overlay — Battery (laptops):** a small battery with the charge next to it, and a lightning bolt while the laptop is plugged in. On the Cards style the battery is bigger, with the charge under it. It turns red under 20 % on battery.
+- **Overlay — colors:** the battery has its own color in Colors (white by default).
+- On a desktop PC the Battery item is greyed out; clicking it says it works only on laptops.
+
 ## 2026-12-16 — Clearer Bottleneck advice, Undo, °F, smaller sessions (v0.2.9)
 
 - **Bottleneck — clearer page:** the answer comes first, then the resolutions, then your games. "How this is worked out" is folded away. Click a game row to open its session.

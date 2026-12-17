@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SysPulse — compare two sessions (demo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<style>
+  :root { --page: #232428; --raise: #2e2f34; --raise2: #36373d; --line: #3b3c42; --text: #ecebe6; --soft: #a9a8a3;
+    --a: #ecebe6; --b: #4fc1b1; --go: #ff5a1f; --up: #6fcf8e; --down: #ff8a6b; --go-ink: #1a0d06; --top: rgba(0,0,0,.88); }
+  :root[data-site=white] { --page: #eef0f3; --raise: #ffffff; --raise2: #e4e7eb; --line: #d3d7dd; --text: #17181b; --soft: #5b5f67; --a: #17181b; --b: #1f9e8d;
+    --go: #4cb8f0; --go-ink: #051420; --top: rgba(238,240,243,.88); }
+  :root[data-site=reverse] { --page: #000; --raise: #1d1e22; --raise2: #27282d; --line: #2d2e34; --go: #2fbf6a; --go-ink: #04140a; --top: rgba(46,47,52,.9); }
+  :root[data-site=black] { --page: #000; --raise: #0f0f11; --raise2: #19191c; --line: #26262a; --go: #9566ff; --go-ink: #fff; --top: rgba(0,0,0,.86); }
+  body, .top.moved, .log, .photo, .th .pic { transition: background-color .5s, color .5s, border-color .5s; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--page); color: var(--text); font: 400 17px/1.5 Archivo, system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+  :focus-visible { outline: 2px solid var(--go); outline-offset: 3px; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 60px 40px 80px; }
+  h1 { font-size: clamp(40px, 5.4vw, 74px); line-height: .95; font-weight: 850; font-stretch: 74%; max-width: 14ch; }
+  .lede { margin-top: 18px; color: var(--soft); max-width: 56ch; font-size: 18px; }
+
+  .demo { margin-top: 44px; display: grid; grid-template-columns: 300px 1fr; gap: 28px; }
+
+  /* the two sessions */
+  .tickets { display: grid; gap: 14px; align-content: start; }
+  .ticket { text-align: left; background: var(--raise); border-radius: 16px; padding: 18px 20px; border-left: 5px solid var(--c); }
+  .ticket .g { font-weight: 750; font-stretch: 105%; font-size: 18px; }
+  .ticket .w { color: var(--soft); font-size: 14px; }
+  .ticket ul { list-style: none; padding: 0; margin-top: 10px; font-size: 14px; display: grid; gap: 3px; }
+  .ticket li { display: flex; justify-content: space-between; color: var(--soft); }
+  .ticket li b { color: var(--text); font-weight: 600; transition: color .3s, background .3s; border-radius: 4px; padding: 0 4px; }
+  .ticket li.diff b { background: color-mix(in srgb, var(--go) 16%, transparent); color: color-mix(in srgb, var(--go) 60%, var(--text)); }
+  .vs { justify-self: center; font-weight: 800; font-stretch: 70%; color: var(--soft); font-size: 15px; }
+  .swap { margin-top: 2px; justify-self: start; font-size: 14px; color: var(--soft); padding: 8px 14px; border-radius: 999px; background: var(--raise); }
+  .swap:hover { color: var(--text); }
+  .swap svg { vertical-align: -3px; margin-right: 6px; transition: transform .45s cubic-bezier(.3,1.4,.5,1); }
+  .swap.spun svg { transform: rotate(180deg); }
+
+  /* the result */
+  .panel { background: var(--raise); border-radius: 20px; padding: 24px 28px 26px; }
+  .tabs { display: flex; gap: 4px; background: var(--page); padding: 4px; border-radius: 999px; width: max-content; position: relative; }
+  .tabs button { position: relative; z-index: 1; padding: 8px 16px; border-radius: 999px; font-size: 15px; color: var(--soft); transition: color .25s; }
+  .tabs button[aria-selected=true] { color: var(--page); font-weight: 600; }
+  .pill { position: absolute; top: 4px; bottom: 4px; border-radius: 999px; background: var(--text); transition: left .35s cubic-bezier(.3,1.2,.5,1), width .35s cubic-bezier(.3,1.2,.5,1); }
+
+  .result { margin-top: 26px; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; }
+  .nums { display: flex; gap: 40px; align-items: baseline; }
+  .num { font-weight: 850; font-stretch: 80%; font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .num small { font-size: 18px; font-weight: 500; color: var(--soft); margin-left: 6px; font-stretch: 100%; }
+  .num.a { color: var(--a); } .num.b { color: var(--b); }
+  .num i { display: block; font-style: normal; font-size: 13px; font-weight: 500; color: var(--soft); font-stretch: 100%; margin-bottom: 6px; }
+  .delta { font-weight: 750; font-size: 22px; padding: 8px 14px; border-radius: 12px; background: var(--raise2); }
+  .delta.up { color: var(--up); } .delta.down { color: var(--down); }
+  .delta.pop { animation: pop .5s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes pop { 0% { transform: scale(.7); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+  .bars { margin-top: 22px; display: grid; gap: 10px; }
+  .bars div { height: 12px; border-radius: 6px; background: var(--raise2); overflow: hidden; }
+  .bars i { display: block; height: 100%; border-radius: 6px; transition: width .7s cubic-bezier(.2,.9,.2,1); }
+
+  .chart { margin-top: 24px; }
+  .chart svg { width: 100%; height: 190px; display: block; }
+  .chart path { fill: none; stroke-width: 2.5; stroke-linejoin: round; transition: d .7s cubic-bezier(.2,.9,.2,1); }
+  .chart .axis { stroke: var(--line); stroke-width: 1; }
+  .chart text { fill: var(--soft); font-size: 12px; }
+  .legend { display: flex; gap: 18px; font-size: 14px; color: var(--soft); margin-top: 6px; }
+  .legend span::before { content: ''; display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--c); vertical-align: 4px; margin-right: 7px; }
+
+  .why { margin-top: 18px; display: flex; gap: 10px; align-items: center; font-size: 15px; color: var(--soft); }
+  .why b { color: color-mix(in srgb, var(--go) 60%, var(--text)); font-weight: 600; }
+
+  /* scrolling: a thin progress line, a hint under the demo, and the features below */
+  /* menu on top: stays while you scroll, gets a backing once the page moves */
+  .top { position: sticky; top: 0; z-index: 5; transition: background .3s, box-shadow .3s; }
+  .top.moved { background: var(--top); backdrop-filter: blur(12px); box-shadow: 0 1px 0 var(--line); }
+  .top nav { max-width: 1440px; margin: 0 auto; padding: 0 40px; height: 72px; display: flex; align-items: center; justify-content: space-between; }
+  .logo { font-weight: 800; font-stretch: 110%; font-size: 21px; text-decoration: none; color: var(--text); display: flex; gap: 10px; align-items: center; }
+  .logo i { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(90deg, #8f6bf0 50%, #c9970f 50%); }
+  .top ul { display: flex; gap: 30px; list-style: none; padding: 0; font-size: 15px; }
+  .top ul a { color: var(--soft); text-decoration: none; transition: color .2s; }
+  .top ul a:hover, .top ul a.on { color: var(--text); }
+  .top .btn { margin: 0; padding: 9px 18px; font-size: 15px; }
+  .ver { font-size: 12px; font-weight: 600; font-stretch: 100%; color: var(--soft); background: var(--raise); border: 1px solid var(--line);
+    padding: 2px 8px; border-radius: 999px; margin-left: 2px; }
+  .rel { margin-top: 22px !important; font-size: 14px; }
+  .rel a { color: var(--text); }
+
+  /* overlay: a small live overlay floats over the picture once it has opened */
+  .photo .ov { position: absolute; right: 4%; top: 9%; z-index: 2; background: rgba(10,10,12,.72); backdrop-filter: blur(6px); border-radius: 10px;
+    padding: 10px 14px; font-size: 13px; line-height: 1.5; display: grid; grid-template-columns: auto auto; gap: 0 14px;
+    opacity: 0; transform: translateY(-8px) scale(.96); transition: opacity .5s 1s, transform .5s 1s cubic-bezier(.3,1.4,.5,1); }
+  .feat.in .photo .ov { opacity: 1; transform: none; }
+  .ov span { color: var(--soft); } .ov b { font-variant-numeric: tabular-nums; text-align: right; font-weight: 700; }
+  .ov b.f { color: var(--b); font-size: 20px; line-height: 1.1; }
+  .ov b.tick { animation: tick .35s; }
+  @keyframes tick { 40% { color: #fff; } }
+
+  /* a floating box on a picture: generic place + per-feature content */
+  .photo .chip { position: absolute; z-index: 2; background: rgba(10,10,12,.76); backdrop-filter: blur(6px); border-radius: 12px; padding: 12px 16px; font-size: 13px;
+    opacity: 0; transform: translateY(-8px) scale(.96); transition: opacity .5s 1s, transform .5s 1s cubic-bezier(.3,1.4,.5,1); }
+  .feat.in .photo .chip { opacity: 1; transform: none; }
+  .chip .lbl { color: var(--soft); }
+  /* temperatures: two thermometer bars that rise when the picture opens */
+  .chip.temp { right: 4%; top: 12%; display: grid; grid-template-columns: auto 120px auto; gap: 8px 12px; align-items: center; }
+  .chip.temp .t { height: 8px; border-radius: 4px; background: #3a3b41; overflow: hidden; }
+  .chip.temp .t i { display: block; height: 100%; width: 0; border-radius: 4px; transition: width 1.4s 1.3s cubic-bezier(.2,.9,.2,1); }
+  .feat.in .chip.temp .t i { width: var(--w); }
+  .chip.temp b { font-variant-numeric: tabular-nums; }
+  /* laptop: the battery drains a little and the minutes count down */
+  .chip.bat { left: 26%; top: 12%; display: flex; gap: 14px; align-items: center; }
+  .bat .cell { position: relative; width: 70px; height: 30px; border: 2px solid var(--text); border-radius: 6px; padding: 3px; }
+  .bat .cell::after { content: ''; position: absolute; right: -6px; top: 8px; width: 4px; height: 10px; border-radius: 0 2px 2px 0; background: var(--text); }
+  .bat .cell i { display: block; height: 100%; border-radius: 2px; background: var(--up); transition: width .8s; }
+  .bat b { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  /* specs: the parts appear one after the other, like being read */
+  .chip.spec { right: 5%; bottom: 10%; display: grid; gap: 5px; min-width: 250px; }
+  .chip.spec div { display: flex; justify-content: space-between; gap: 18px; opacity: 0; transform: translateX(10px); transition: opacity .4s, transform .4s; }
+  .feat.in .chip.spec div { opacity: 1; transform: none; }
+  .feat.in .chip.spec div:nth-child(1) { transition-delay: 1.3s; } .feat.in .chip.spec div:nth-child(2) { transition-delay: 1.55s; }
+  .feat.in .chip.spec div:nth-child(3) { transition-delay: 1.8s; } .feat.in .chip.spec div:nth-child(4) { transition-delay: 2.05s; }
+  .chip.spec b { font-weight: 650; }
+  .log-bg { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 20; opacity: 0; pointer-events: none; transition: opacity .35s; }
+  .log { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); z-index: 21; background: var(--raise);
+    transform: translateX(100%); transition: transform .45s cubic-bezier(.2,.9,.2,1); display: flex; flex-direction: column; }
+  body.log-open .log { transform: none; box-shadow: -30px 0 80px -20px rgba(0,0,0,.6); }
+  body.log-open .log-bg { opacity: 1; pointer-events: auto; }
+  body.log-open { overflow: hidden; }
+  html { scrollbar-gutter: stable; } /* (the page keeps the scrollbar space, so it does not jump when the changelog opens) */
+  .log header { display: flex; justify-content: space-between; align-items: center; padding: 22px 26px 14px; border-bottom: 1px solid var(--line); }
+  .log h2 { font-size: 30px; font-weight: 820; font-stretch: 80%; }
+  .log header p { color: var(--soft); font-size: 14px; }
+  .log .x { width: 36px; height: 36px; border-radius: 50%; background: var(--raise2); font-size: 20px; line-height: 1; }
+  .log .list { overflow: auto; padding: 8px 26px 30px; }
+  .ver-row { border-bottom: 1px solid var(--line); }
+  .ver-row > button { width: 100%; text-align: left; display: grid; grid-template-columns: 70px 1fr auto; gap: 12px; align-items: baseline; padding: 16px 0; }
+  .ver-row .vn { font-weight: 800; font-stretch: 90%; font-size: 18px; }
+  .ver-row .vt { font-weight: 600; }
+  .ver-row .vd { color: var(--soft); font-size: 13px; white-space: nowrap; }
+  .ver-row .tag { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 700; color: #1a0d06; background: var(--b); padding: 1px 7px; border-radius: 999px; vertical-align: 2px; }
+  .ver-row .body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .4s cubic-bezier(.2,.9,.2,1); }
+  .ver-row.open .body { grid-template-rows: 1fr; }
+  .ver-row .body > div { overflow: hidden; }
+  .ver-row ul { margin: 0 0 18px 82px; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 15px; color: var(--soft); }
+  .ver-row li b { color: var(--text); font-weight: 600; }
+  .ver-row li::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 2px; background: var(--b); margin: 0 10px 2px -16px; }
+  .ver-row > button .chev { transition: transform .3s; color: var(--soft); }
+  .ver-row.open > button .chev { transform: rotate(90deg); }
+  @media (max-width: 600px) { .ver-row > button { grid-template-columns: 56px 1fr; } .ver-row .vd { grid-column: 2; } .ver-row ul { margin-left: 0; } }
+  .small-feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 48px; padding: 56px 0 70px; border-top: 1px solid var(--line); }
+  .small-feats h3 { font-size: 22px; font-weight: 780; font-stretch: 90%; }
+  .small-feats p { margin-top: 8px; color: var(--soft); font-size: 15px; }
+  @media (max-width: 900px) { .small-feats { grid-template-columns: 1fr; gap: 28px; } }
+  .progress { position: absolute; left: 0; bottom: -1px; height: 2px; width: 100%; background: var(--b); transform-origin: left; transform: scaleX(0); }
+  .wrap { padding-top: 34px; }
+  @media (max-width: 900px) { .top ul { display: none; } .top nav { padding: 0 22px; } }
+  .hint { margin: 46px auto 0; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--soft); font-size: 14px; width: max-content; text-decoration: none; }
+  .hint svg { animation: nudge 1.8s ease-in-out infinite; }
+  @keyframes nudge { 50% { transform: translateY(6px); } }
+
+  .more { padding: 40px 0 40px; }
+  .more > h2 { font-size: clamp(34px, 4.2vw, 56px); line-height: .98; font-weight: 820; font-stretch: 78%; max-width: 16ch; margin-bottom: 10px; }
+  .feat { display: grid; grid-template-columns: 330px 1fr; gap: 56px; align-items: center; padding: 70px 0; border-top: 1px solid var(--line); }
+  .feat:nth-of-type(even) { grid-template-columns: 1fr 330px; }
+  .feat:nth-of-type(even) .txt { order: 2; }
+  .feat h3 { font-size: 30px; line-height: 1.05; font-weight: 800; font-stretch: 85%; }
+  .feat p { margin-top: 12px; color: var(--soft); max-width: 40ch; }
+  .feat ul { margin-top: 16px; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 15px; }
+  .feat li::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--k, var(--b)); margin-right: 10px; }
+
+  /* the picture "develops": it wipes in from one side and settles, then drifts a little while you scroll */
+  .photo { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 90px -40px #000;
+    clip-path: inset(0 100% 0 0 round 16px); transition: clip-path 1s cubic-bezier(.7,0,.2,1); will-change: transform; }
+  .feat:nth-of-type(even) .photo { clip-path: inset(0 0 0 100% round 16px); }
+  .photo img { display: block; width: 100%; transform: scale(1.12); transition: transform 1.6s cubic-bezier(.2,.8,.2,1); }
+  .photo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.14) 50%, transparent 70%);
+    transform: translateX(-100%); }
+  .feat.in .photo { clip-path: inset(0 0 0 0 round 16px); }
+  .feat.in .photo img { transform: scale(1); }
+  .feat.in .photo::after { animation: shine 1.2s .7s ease-out both; }
+  @keyframes shine { to { transform: translateX(100%); } }
+  .txt { opacity: 0; transform: translateY(18px); transition: opacity .7s .25s, transform .7s .25s cubic-bezier(.2,.8,.2,1); }
+  .feat.in .txt { opacity: 1; transform: none; }
+
+  .themes { padding: 70px 0 80px; border-top: 1px solid var(--line); }
+  .themes h2 { font-size: clamp(30px, 3.4vw, 46px); font-weight: 850; font-stretch: 76%; line-height: 1.02; }
+  .themes > p { color: var(--soft); margin-top: 10px; max-width: 60ch; }
+  .th-row { display: flex; gap: 16px; margin-top: 34px; align-items: flex-start; }
+  .th { flex: 1 1 0; min-width: 0; margin: 0; cursor: pointer; transition: flex-grow .55s cubic-bezier(.2,.7,.2,1), opacity .6s, transform .6s; }
+  .th.on { flex-grow: 1.9; }
+  .th.on .pic { box-shadow: 0 0 0 3px var(--acc); }
+  .th:focus-visible { outline: none; } .th:focus-visible .pic { box-shadow: 0 0 0 3px var(--text); }
+  .themes .th-hint { color: var(--soft); font-size: 14px; margin-top: 6px; }
+  .th { --acc: #ff5a1f; }
+  .th .pic { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 0 0 0 var(--acc); transition: box-shadow .3s, transform .3s; }
+  .th .pic img { display: block; width: 100%; aspect-ratio: 1100 / 717; object-fit: cover; object-position: left top; }
+  .th:hover .pic { box-shadow: 0 0 0 3px var(--acc); transform: translateY(-4px); }
+  .th .cap { white-space: nowrap; display: flex; align-items: center; gap: 10px; margin-top: 14px; font-weight: 700; font-size: 18px; }
+  .th .cap i { width: 14px; height: 14px; border-radius: 50%; background: var(--acc); flex: none; }
+  .th .cap span { color: var(--soft); font-weight: 400; font-size: 15px; }
+  /* the chosen photo grows smoothly (flex-grow), and its picture settles in with a small zoom */
+  .themes .th { opacity: 0; transform: translateY(24px); transition: flex-grow .8s cubic-bezier(.22,.8,.2,1) 0s, opacity .6s, transform .6s; }
+  /* the row keeps the height of the big photo, so nothing under it moves (set in the script) */
+  .th-row { height: var(--row-h, auto); }
+  .themes.in .th { opacity: 1; transform: none; }
+  .themes.in .th:nth-child(2) { transition-delay: 0s, .12s, .12s; } .themes.in .th:nth-child(3) { transition-delay: 0s, .24s, .24s; } .themes.in .th:nth-child(4) { transition-delay: 0s, .36s, .36s; }
+  @media (max-width: 900px) { .th-row { flex-wrap: wrap; height: auto; } .th, .th.on { flex: 1 1 45%; } }
+  @media (prefers-reduced-motion: reduce) { .themes .th { opacity: 1; transform: none; } }
+
+  .end { text-align: center; padding: 90px 0 30px; border-top: 1px solid var(--line); }
+  .end h2 { font-size: clamp(34px, 4.2vw, 56px); font-weight: 850; font-stretch: 76%; line-height: 1; }
+  .end p { color: var(--soft); margin-top: 12px; }
+  .btn { display: inline-block; margin-top: 26px; background: var(--go); color: var(--go-ink); font-weight: 700; padding: 15px 28px; border-radius: 999px; text-decoration: none; }
+  .btn:hover { filter: brightness(1.12); }
+
+  @media (prefers-reduced-motion: reduce) { .photo, .feat .photo { clip-path: none; } .photo img { transform: none; } .txt { opacity: 1; transform: none; } }
+  @media (max-width: 900px) { .feat, .feat:nth-of-type(even) { grid-template-columns: 1fr; gap: 28px; } .feat:nth-of-type(even) .txt { order: 0; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  @media (max-width: 900px) { .demo { grid-template-columns: 1fr; } .tickets { grid-template-columns: 1fr auto 1fr; align-items: center; } .swap { grid-column: 1 / -1; } .num { font-size: 44px; } }
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <nav>
+    <a class="logo" href="#"><i></i>SysPulse<span class="ver" title="The latest version">v0.2.10</span></a>
+    <ul><li><a href="#compare" data-to="compare">Compare</a></li><li><a href="#more" data-to="more">What it shows</a></li><li><a href="#changes" data-log>Changelog</a></li><li><a href="https://github.com/nikolaosarvelakis/SysPulse" target="_blank" rel="noopener">GitHub</a></li></ul>
+    <a class="btn" href="https://github.com/nikolaosarvelakis/SysPulse/releases/latest/download/SysPulse-portable.zip">Download 0.2.10</a>
+  </nav>
+  <div class="progress" id="progress"></div>
+</header>
+<main class="wrap" id="compare">
+  <h1>Change one setting. See what it really did.</h1>
+  <p class="lede">Record a session, change a setting, record again. SysPulse puts the two side by side: FPS, stutters, temperatures and power, and the settings that changed.</p>
+
+  <div class="demo">
+    <div class="tickets" id="tickets"></div>
+
+    <section class="panel" aria-live="polite">
+      <div class="tabs" role="tablist" id="tabs"><span class="pill" id="pill"></span></div>
+      <div class="result">
+        <div class="nums">
+          <div class="num a" id="nA"></div>
+          <div class="num b" id="nB"></div>
+        </div>
+        <div class="delta" id="delta"></div>
+      </div>
+      <div class="bars"><div><i id="bA" style="background:var(--a)"></i></div><div><i id="bB" style="background:var(--b)"></i></div></div>
+      <div class="chart">
+        <svg viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden="true">
+          <line class="axis" x1="0" y1="189" x2="800" y2="189"/>
+          <path id="pA" style="stroke:var(--a)"/><path id="pB" style="stroke:var(--b)"/>
+        </svg>
+        <div class="legend" id="legend"></div>
+      </div>
+      <p class="why" id="why"></p>
+    </section>
+  </div>
+
+  <a class="hint" href="#more">There's more
+    <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 6 4 4 4-4"/></svg></a>
+
+  <section class="more" id="more">
+    <h2>Everything else it watches while you play.</h2>
+
+    <article class="feat" style="--k:var(--b)">
+      <div class="txt">
+        <h3>Your result as a card</h3>
+        <p>Make a picture of the comparison to send to friends. Pick the stats, the order and the look.</p>
+        <ul><li>Copy it, or save it as a picture or PDF</li><li>Keep your cards and change them later</li></ul>
+      </div>
+      <div class="photo"><img src="site/09b-comparison-card.png" alt="A comparison card made from two sessions"></div>
+    </article>
+
+    <article class="feat" style="--k:var(--go)">
+      <div class="txt">
+        <h3>An overlay on your game</h3>
+        <p>FPS, 1% low, temperatures and latency on top of the game you play. Pick the style, the screen and the corner.</p>
+        <ul><li>Four styles: Boxes, Line, Panel, Cards</li><li>Move it a little with the arrows</li><li>Start recording with one key, without leaving the game</li></ul>
+      </div>
+      <div class="photo"><img src="site/11-overlay.png" alt="The Overlay page: pick a style, a screen and a corner">
+        <div class="ov" aria-hidden="true"><span>FPS</span><b class="f" id="ovF">128</b><span>1% low</span><b id="ovL">92</b><span>CPU</span><b id="ovC">61°</b><span>GPU</span><b id="ovG">66°</b></div></div>
+    </article>
+
+    <article class="feat" style="--k:#8f6bf0">
+      <div class="txt">
+        <h3>Temperatures, live</h3>
+        <p>Processor, graphics card, drives and the board, every second. See how hot each part runs and how close it gets to its limit.</p>
+        <ul><li>Hottest point of the graphics card too</li><li>Charts of the last minute</li></ul>
+      </div>
+      <div class="photo"><img src="site/02-temperatures.png" alt="The Temperatures page with a chart per part"><div class="chip temp" aria-hidden="true"><span class="lbl">CPU</span><span class="t"><i style="--w:68%;background:#8f6bf0"></i></span><b>61°</b><span class="lbl">GPU</span><span class="t"><i style="--w:74%;background:#c9970f"></i></span><b>66°</b></div></div>
+    </article>
+
+    <article class="feat" style="--k:#c9970f">
+      <div class="txt">
+        <h3>Processor or graphics card?</h3>
+        <p>From your own games, at 1080p, 1440p and 4K. And which upgrade would add FPS, if any.</p>
+        <ul><li>Measured against your screen's Hz</li><li>Shows when your PC is already balanced</li></ul>
+      </div>
+      <div class="photo"><img src="site/05-bottleneck.png" alt="The Bottleneck page with a bar per resolution"></div>
+    </article>
+
+    <article class="feat" style="--k:#8f6bf0">
+      <div class="txt">
+        <h3>Every fan, in its place</h3>
+        <p>Place your fans on a drawing of your case and see how fast each one spins. SysPulse learns your BIOS fan curve by itself.</p>
+        <ul><li>Fan speed at each temperature</li><li>It only reads, it never changes your fans</li></ul>
+      </div>
+      <div class="photo"><img src="site/06-fans.png" alt="The Fans page with the case drawing and the fan curve"></div>
+    </article>
+
+    <article class="feat" style="--k:var(--b)">
+      <div class="txt">
+        <h3>How long the screen was on</h3>
+        <p>Every day, week by week, with sleep apart. Jump to any date with the calendar.</p>
+        <ul><li>Counts in the background too</li><li>On laptops: where the battery went</li></ul>
+      </div>
+      <div class="photo"><img src="site/09d-screen-time.png" alt="The Screen time page with a bar per day"></div>
+    </article>
+
+    <article class="feat" style="--k:var(--up)">
+      <div class="txt">
+        <h3>Made for laptops too</h3>
+        <p>Battery charge and health, time left, and which app used the battery. On laptops with two graphics cards it shows both.</p>
+        <ul><li>Battery chart you can drag back in time</li><li>Charging and battery use, day by day</li></ul>
+      </div>
+      <div class="photo"><img src="site/13-laptop.png" alt="The Laptop page with the battery chart"><div class="chip bat" aria-hidden="true"><div class="cell"><i id="batI" style="width:82%"></i></div><div><b id="batP">82%</b><div class="lbl" id="batT">3 h 10 min left</div></div></div></div>
+    </article>
+
+    <article class="feat" style="--k:#c9970f">
+      <div class="txt">
+        <h3>Your PC, part by part</h3>
+        <p>Processor, graphics card, memory, board and drives, read from Windows. Handy when a friend asks what you have.</p>
+        <ul><li>Exact names and sizes</li><li>Copy it all with one click</li></ul>
+      </div>
+      <div class="photo"><img src="site/10-specs.png" alt="The Specs page listing every part of the PC"><div class="chip spec" aria-hidden="true"><div><span class="lbl">Processor</span><b>Ryzen 7 5800XT</b></div><div><span class="lbl">Graphics</span><b>RTX 5070</b></div><div><span class="lbl">Memory</span><b>16 GB DDR4</b></div><div><span class="lbl">Board</span><b>X570 Gaming Pro</b></div></div></div>
+    </article>
+
+    <article class="feat" style="--k:var(--b)">
+      <div class="txt">
+        <h3>It updates itself</h3>
+        <p>SysPulse tells you when a new version is out and what it brings. One click downloads only what changed, about half a megabyte.</p>
+        <ul><li>Your settings and sessions stay</li><li>Read what changed in every version</li></ul>
+      </div>
+      <div class="photo"><img src="site/12-setup.png" alt="Setup: what works on this PC, and the update button"></div>
+    </article>
+
+    <div class="small-feats">
+      <div><h3>Setup that explains</h3><p>Shows what works on your PC and how to turn on what doesn't.</p></div>
+      <div><h3>Four app colors</h3><p>Standard, White, Reverse and Black, plus °C or °F and help texts you can hide.</p></div>
+      <div><h3>Only reads</h3><p>It never changes fan speeds, clocks or BIOS settings.</p></div>
+    </div>
+  </section>
+
+  <section class="themes" id="themes">
+    <h2>Pick your look.</h2>
+    <p>Four app colors, and an accent color of your own for buttons, switches and links. Both are in Setup.</p>
+    <p class="th-hint">Click one to see this page in it.</p>
+    <div class="th-row">
+      <figure class="th on" data-site="standard" role="button" tabindex="0" aria-pressed="true" style="--acc:#ff5a1f"><div class="pic"><img src="site/theme-standard.png" alt="SysPulse in Standard with the orange-red accent"></div><figcaption class="cap"><i></i>Standard <span>orange-red</span></figcaption></figure>
+      <figure class="th" data-site="white" role="button" tabindex="0" aria-pressed="false" style="--acc:#4cb8f0"><div class="pic"><img src="site/theme-white.png" alt="SysPulse in White with the light-blue accent"></div><figcaption class="cap"><i></i>White <span>light blue</span></figcaption></figure>
+      <figure class="th" data-site="reverse" role="button" tabindex="0" aria-pressed="false" style="--acc:#2fbf6a"><div class="pic"><img src="site/theme-reverse.png" alt="SysPulse in Reverse with the green accent"></div><figcaption class="cap"><i></i>Reverse <span>green</span></figcaption></figure>
+      <figure class="th" data-site="black" role="button" tabindex="0" aria-pressed="false" style="--acc:#9566ff"><div class="pic"><img src="site/theme-black.png" alt="SysPulse in Black with the purple accent"></div><figcaption class="cap"><i></i>Black <span>purple</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="end" id="download">
+    <h2>Free, for Windows 10 and 11.</h2>
+    <p>Unzip it and open SysPulse.exe. No installer.</p>
+    <a class="btn" href="https://github.com/nikolaosarvelakis/SysPulse/releases/latest/download/SysPulse-portable.zip">Download SysPulse 0.2.10</a>
+    <p class="rel">Version 0.2.10, out 17 December 2026: the battery on the overlay, for laptops. <a href="#changes" data-log>What changed</a></p>
+  </section>
+</main>
+
+<div class="log-bg" id="logBg"></div>
+<aside class="log" id="log" role="dialog" aria-modal="true" aria-labelledby="logH" aria-hidden="true">
+  <header><div><h2 id="logH">What changed</h2><p>Every version, newest first. Click one to see what it brought.</p></div><button class="x" id="logX" aria-label="Close">×</button></header>
+  <div class="list" id="logList"></div>
+</aside>
+
+<script>
+// demo data: two Cyberpunk 2077 sessions, only the upscaling setting changed
+let S = [
+  { name: 'Tuesday', when: '30 min', c: 'var(--a)', set: { Quality: 'High', DLSS: 'Quality', 'Ray tracing': 'Off', Resolution: '1440p' },
+    v: { fps: 96, low: 71, temp: 71, watt: 342 } },
+  { name: 'Wednesday', when: '32 min', c: 'var(--b)', set: { Quality: 'High', DLSS: 'Performance', 'Ray tracing': 'Off', Resolution: '1440p' },
+    v: { fps: 128, low: 92, temp: 66, watt: 318 } },
+];
+const M = [
+  { k: 'fps', label: 'Average FPS', unit: 'FPS', better: 'up', max: 160 },
+  { k: 'low', label: '1% low', unit: 'FPS', better: 'up', max: 160 },
+  { k: 'temp', label: 'GPU temperature', unit: '°C', better: 'down', max: 90 },
+  { k: 'watt', label: 'Power', unit: 'W', better: 'down', max: 420 },
+];
+let cur = 0;
+const $ = (id) => document.getElementById(id);
+
+function tickets() {
+  const keys = Object.keys(S[0].set);
+  const t = (s) => `<div class="ticket" style="--c:${s.c}"><div class="g">Cyberpunk 2077</div><div class="w">${s.name}, ${s.when}</div>
+    <ul>${keys.map((k) => `<li class="${S[0].set[k] !== S[1].set[k] ? 'diff' : ''}">${k}<b>${s.set[k]}</b></li>`).join('')}</ul></div>`;
+  $('tickets').innerHTML = t(S[0]) + '<span class="vs">vs</span>' + t(S[1]) +
+    `<button class="swap" id="swap"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 5.5h9.5L10 3M13 10.5H3.5L6 13"/></svg>Swap the two</button>`;
+  $('swap').onclick = () => { S = [S[1], S[0]]; S[0].c = 'var(--a)'; S[1].c = 'var(--b)'; tickets(); $('swap').classList.add('spun'); show(true); };
+}
+
+// a smooth-ish frame line for a session around its value (same shape for both, so the change is what you see)
+function line(val, m, seed) {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) {
+    const wob = Math.sin(i / 3 + seed) * 0.05 + Math.sin(i / 1.3) * 0.025;
+    const y = 180 - Math.min(1, (val * (1 + wob)) / m.max) * 160;
+    pts.push(`${i * 20},${y.toFixed(1)}`);
+  }
+  return 'M' + pts.join(' L');
+}
+
+// count a number up/down to its new value
+function count(el, to, unit, label) {
+  const from = Number(el.dataset.v || 0), t0 = performance.now(), dur = 600;
+  el.dataset.v = to;
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+    el.innerHTML = `<i>${label}</i>${Math.round(from + (to - from) * e)}<small>${unit}</small>`;
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function show(pop) {
+  const m = M[cur], a = S[0].v[m.k], b = S[1].v[m.k];
+  count($('nA'), a, m.unit, S[0].name); count($('nB'), b, m.unit, S[1].name);
+  $('bA').style.width = (a / m.max) * 100 + '%'; $('bB').style.width = (b / m.max) * 100 + '%';
+  $('pA').setAttribute('d', line(a, m, 0)); $('pB').setAttribute('d', line(b, m, 0.4));
+  const pct = Math.round(((b - a) / a) * 100), good = (pct > 0) === (m.better === 'up');
+  const d = $('delta');
+  d.textContent = (pct > 0 ? '+' : '') + pct + '%' + (m.unit === '°C' ? `  (${b - a > 0 ? '+' : ''}${b - a} °C)` : '');
+  d.className = 'delta ' + (pct === 0 ? '' : good ? 'up' : 'down');
+  if (pop) { void d.offsetWidth; d.classList.add('pop'); }
+  $('legend').innerHTML = `<span style="--c:${S[0].c}">${S[0].name}</span><span style="--c:${S[1].c}">${S[1].name}</span>`;
+  const changed = Object.keys(S[0].set).filter((k) => S[0].set[k] !== S[1].set[k]).map((k) => `<b>${k}: ${S[0].set[k]} → ${S[1].set[k]}</b>`).join(', ');
+  $('why').innerHTML = `The only setting that changed: ${changed}`;
+}
+
+function tabs() {
+  $('tabs').insertAdjacentHTML('beforeend', M.map((m, i) => `<button role="tab" aria-selected="${i === cur}" data-i="${i}">${m.label}</button>`).join(''));
+  const place = () => { const b = $('tabs').querySelector('[aria-selected=true]'); $('pill').style.left = b.offsetLeft + 'px'; $('pill').style.width = b.offsetWidth + 'px'; };
+  $('tabs').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    cur = Number(b.dataset.i);
+    $('tabs').querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', x === b));
+    place(); show(true);
+  };
+  document.fonts.ready.then(place); place();
+}
+tickets(); tabs(); show(false);
+
+// ---- What changed (from CHANGELOG.md)
+const LOG = [{"date":"2026-12-17","title":"Battery on the overlay","v":"0.2.10","items":["<b>Overlay — Battery (laptops):</b> a small battery with the charge next to it, and a lightning bolt while the laptop is plugged in. On the Cards style the battery is bigger, with the charge under it. It turns red under 20 % on battery.","<b>Overlay — colors:</b> the battery has its own color in Colors (white by default).","On a desktop PC the Battery item is greyed out; clicking it says it works only on laptops."]},{"date":"2026-12-16","title":"Clearer Bottleneck advice, Undo, °F, smaller sessions","v":"0.2.9","items":["<b>Bottleneck — clearer page:</b> the answer comes first, then the resolutions, then your games. \"How this is worked out\" is folded away. Click a game row to open its session.","<b>Bottleneck — better upgrade advice:</b> a faster graphics card now shows its real gain, worked out from how busy the processor was in each frame. If SysPulse can't tell yet, it says so. New <b>Both parts together</b> boxes: a processor + graphics card, or a new platform + graphics card, shown only when they give clearly more than one part alone.","<b>Sessions — Undo:</b> deleting a session shows <b>Undo</b> for a few seconds instead of asking first.","<b>Smaller sessions:</b> sessions recorded before v0.2.0 are compressed once, about 6x smaller. Nothing is lost.","<b>Fans — fan curve:</b> the curve learned from the BIOS no longer dips at high temperatures (the BIOS changes speed only every few seconds, so short hot moments came out too low).","<b>Setup — Temperature:</b> show temperatures in °C or °F.","<b>Setup — Hide descriptions:</b> hides the help texts for people who know the app already. Units stay.","<b>Screen time:</b> weeks run Monday to Sunday, and <b>Pick a date</b> jumps to any earlier day.","<b>Updates:</b> each version shows its size, and the button says how much it downloads.","<b>Small windows:</b> the menu turns into icons by itself when the window is small, and fits better on short screens.","Shorter help texts on Fans, Sessions and Bottleneck."]},{"date":"2026-12-14","title":"Screen time, where the battery went","v":"0.2.8","items":["<b>Screen time</b> (new page): how long the screen is on each day, with sleep on top and the total above. See the last 7 days, or go back to earlier weeks. It starts counting from this version, and only while SysPulse runs (also in the background). Closed and opened again within 5 minutes? It counts as if it never closed.","<b>Laptop — where the battery went:</b> click a time on battery to see active and sleep time, the time in each app and about how much battery each one used. It is an estimate. The list shows 3 or 5 at a time, scroll for the rest. The last 20 are kept.","<b>Laptop — battery chart:</b> it remembers the hours you picked. The first time it shows 10 minutes.","<b>Lighter in the background:</b> SysPulse reads less often when nobody is looking at it, above all on battery.","<b>Setup:</b> just after opening it says \"Checking…\" until the sensors answer, instead of showing a problem that isn't there."]},{"date":"2026-12-13","title":"New comparison card, saved cards","v":"0.2.7","items":["<b>Comparison card — new look:</b> the first game's bar on top, the second right under it, the better number in bold and the difference next to each name.","<b>Comparison card — your layout:</b> 1 or 2 stats per row, Average FPS on a row of its own, drag a stat to another place or into an empty one, and <b>Extend</b> or <b>Make half</b> any of them. The menu has three tabs: Stats, Names and Look.","<b>Saved cards</b> (Sessions → Saved cards): press <b>Save card</b> to keep a card in SysPulse. Open it later to change it, every change is kept. <b>New card</b> starts another one.","<b>Fans — Place fans:</b> it now slides in from the right, next to the drawing, instead of opening under it.","<b>Fix:</b> the \"cooler\" difference on the card is counted from the degrees you see (64° and 59° = 5° cooler)."]},{"date":"2026-12-13","title":"Black app color, drag the battery chart","v":"0.2.6","items":["<b>App color — Black:</b> a new, completely black look (Setup → App → App color). The boxes are only a thin line, and the open page is light grey in the menu.","<b>Laptop — Battery charge:</b> hold the chart and drag it: to the right to go back in time, to the left to come forward again.","<b>Laptop:</b> the small move and size buttons no longer cover <b>Now</b> and <b>Later</b>."]},{"date":"2026-12-12","title":"Laptop: battery and graphics card","v":"0.2.5","items":["<b>Laptop — Battery charge:</b> look at the last <b>10 min, 30 min, 1 h, 2 h or 5 h</b>. \"Earlier\" still goes back up to 7 days.","<b>Laptop — Recent charging &amp; battery use:</b> the date shows next to the day, for example <i>Sat 12/12 16:24</i>.","<b>Laptops with two graphics cards:</b> SysPulse now reads the dedicated card, not the graphics built into the processor, so its temperature and usage are the right ones.","<b>Bottleneck:</b> it knows more laptop graphics cards (RTX 5050, RTX 2050, MX and more), and says when the graphics are built into the processor."]},{"date":"2026-12-12","title":"App color, new look, move things around","v":"0.2.4","items":["<b>App color</b> (Setup → App): <b>Standard</b>, <b>White</b> or <b>Reverse</b>, for the whole app. They are built in, nothing to download.","<b>New Standard look:</b> a clearer grey background with the black menu, and the page you're on runs into the page itself.","<b>Accent colour:</b> two new ones, <b>Grey</b> and <b>Black</b>. Every accent now stays easy to see on every App color.","<b>Move things around:</b> drag a box or a chart (by its ⠿) and the two glide to each other's place, while the rest stay still. The boxes also lean a little towards the mouse.","<b>Fans:</b> next to the case drawing there's a list with the speed of each fan group, the pump and the graphics card. Drag a row to change the order.","<b>Left menu:</b> it closes towards its icons, which stay where they are.","<b>Comparison card:</b> a new background, the grey of the app.","<b>Laptop:</b> the battery chart is filled in, green while charging and red on battery."]},{"date":"2026-12-12","title":"Choose the corner on the screen, new bars","v":"0.2.3","items":["<b>Overlay page:</b> the settings sit on the right of the screen picture, and you choose the corner by <b>clicking it on the screen</b>. The overlay settings inside the game (Ctrl+Alt+P) look the same.","<b>Bottleneck:</b> a new bar that fills from the middle — left when the processor limits, right when the graphics card does — with a short answer next to it (for example \"Graphics card · 3 of 3 games\").","<b>Sessions:</b> the average FPS is bigger and has a bar, so you see at a glance which session ran faster. <b>By game</b> has the same look, and its bars compare sessions of the same game.","<b>Colours:</b> on the Bottleneck charts the processor and the graphics card now have the same colours as everywhere else.","<b>Opening animation:</b> your processor's and graphics card's names show right away, not at the last second.","<b>New installs:</b> the shortcut for recording is <b>Ctrl+Alt+T</b>. If you already have SysPulse, yours stays as it is."]},{"date":"2026-12-11","title":"Update now from Setup, what changed in each version","v":"0.2.2","items":["<b>Update now</b> right in Setup → Updates when a new version is out — no need to open What's new first.","<b>What changed in each version</b> (Setup → Updates): every version, newest first, also after you've updated. Yours is marked; older ones behind \"Show older versions\".","The update window shows only what the new version brings; other new versions you skipped are behind <b>Show more</b>.","After an update, the \"SysPulse is updated\" message has a <b>See what changed</b> button.","Your version shows next to the SysPulse name, top left.","<b>In-game overlay settings:</b> no more jump when you change the style, and <b>Keyboard shortcuts</b> open / close with an arrow.","<b>How to use SysPulse:</b> the Bottleneck page is in \"The pages\".","Opening animation: <b>CPU</b> and <b>GPU</b>."]},{"date":"2026-12-11","title":"Bottleneck modes, move the overlay, new opening","v":"0.2.1","items":["<b>Bottleneck:</b> a switch at the top — <b>Hardware balance</b> (do the processor and the graphics card hold each other back, without your screen's Hz) or <b>N Hz target</b> (what stops you from reaching your screen's Hz, as before).","<b>Bottleneck:</b> the balance is fairer when the processor was never the limit — it now counts at least the FPS the processor already gave in that game, instead of a lower general figure.","<b>Bottleneck:</b> clicking a game opens its session right at the Bottleneck chart, and <b>‹ Bottleneck</b> takes you back.","<b>Overlay:</b> move it a little from its corner with the <b>arrows</b> (10 px a click, Shift = 50 px, hold to keep going), up to the screen's edge and at most a quarter of the screen from the corner. <b>Back to the corner</b> resets it.","<b>Overlay page:</b> tidier — the explanation of each step shows when you point at its title, the corner step sits next to the others when there's room, and the screen names stay on one row.","<b>Temperatures:</b> RAM temperature, on memory that has a sensor.","<b>New opening animation:</b> the SysPulse logo draws itself, then your processor and graphics card."]},{"date":"2026-12-10","title":"Comparison card, overlay styles","v":"0.2.0","items":["<b>Comparison card</b> (Sessions → Compare → Make a comparison card): two sessions as bars, like a GPU comparison video.","<b>Overlay styles:</b> Boxes, Line, Panel and Cards. Each style keeps its own items, corner, size and colours, and the parts (FPS, GPU, CPU, RAM) can have their own colours.","<b>Overlay page:</b> clearer steps (style, screen, corner, items), the screen step only when you have 2 or more screens, a live preview of how it looks in the game, <b>Undo</b> when you take an item off, an explanation on each item when you point at it, and the fullscreen tip can be closed for good.","<b>Bottleneck on the overlay:</b> LIMIT is now the average of the last 30 seconds, so it no longer jumps every second.","<b>Sessions:</b> temperatures show the <b>average</b> first (and rated), the max under it.","Laptop chosen by hand while Windows says it's a desktop: a note with a button back to what Windows says."]},{"date":"2026-12-07","title":"No more blue menu","v":"0.1.5","items":["Clicking quickly in the left menu (e.g. the button that hides the names) or the top bar no longer selects their names in blue."]},{"date":"2026-12-07","title":"Administrator rights only once, taskbar fixes","v":"0.1.4","items":["<b>Ask for administrator rights only once</b> (Setup, off unless you turn it on): SysPulse then opens with administrator rights without Windows asking every time — from the taskbar, the desktop icon or SysPulse.exe.","<b>Pinned to the taskbar:</b> it now shows the SysPulse icon instead of Electron's, and clicking it while SysPulse runs in the background opens the window.","<b>Overlay:</b> a clear note at the top that it doesn't show in Exclusive fullscreen (use Borderless / Windowed fullscreen)."]},{"date":"2026-12-07","title":"Update with one click","v":"0.1.3","items":["<b>Update now:</b> SysPulse can now update itself. In the \"New version\" window, press <b>Update now</b>: it downloads only what changed (about 0.5 MB instead of the whole 100 MB zip), checks it against GitHub's checksum, and restarts. Nothing to unzip or install, and your settings and sessions stay.","If anything goes wrong, the old version is kept and SysPulse tells you."]},{"date":"2026-12-07","title":"New version notice","v":"0.1.2","items":["<b>New version notice:</b> SysPulse checks GitHub now and then and shows a \"New version\" button at the top. It opens what changed in each newer version, so you can decide if it's worth updating — with Download, Later and Skip this version.","Setup: a new <b>Updates</b> box — the version you have, <b>Check now</b>, and a switch to turn the automatic check off.","STAR WARS Battlefront II moved to the tested games: its graphics settings are read correctly.","README: the list of games whose graphics settings SysPulse reads."]},{"date":"2026-12-07","title":"On GitHub, smaller sessions","v":"0.1.1","items":["Published on GitHub, with the portable zip as release <b>v0.1.0</b>.","README with a short description and a screenshot of every page.","<b>v0.1.1:</b> new sessions are saved compressed — about 8 times smaller (a 16-minute session: ~320 KB → ~40 KB), with nothing lost. Older sessions still open as before."]},{"date":"2026-12-03","title":"The Bottleneck page","v":null,"items":["New <b>Bottleneck</b> page: balance between processor and graphics card at 1080p, 1440p and 4K, measured against your target (your screen's Hz, or the game's FPS limit).","Smarter results: games where the processor is normally the limit (esports at very high FPS, simulators, strategy) and V-Sync / FPS-limit waits no longer count against your PC.","Upgrade ideas for desktops in three steps (budget / mid / high), with \"Check price\" links instead of prices. No upgrade advice on laptops, only a note on accuracy.","\"Your games\" table: the latest 3 or 5 games, \"Show all\" in a window over the page, click a game to open its session, the time of each session, and an <b>Include</b> switch for each resolution.","Specs: optional green / yellow / red rating of your parts, the motherboard included.","STAR WARS Battlefront I / II: removed the \"Undergrowth\" setting, which isn't in their menus.","Clicking a switch no longer jumps to the top of the page.","Setup: line icons instead of emoji.","Left menu: a button to hide the names and show icons only."]},{"date":"2026-12-01","title":"Laptops, drives and bottleneck","v":null,"items":["More graphics settings read from the games' files, and fixes for Battlefield 6 and Apex Legends.","Sessions: RAM speed, latency, and the power of the whole PC (estimated).","Fans: choose your case type and place each fan where it is.","Processor or graphics card bottleneck in every session and on the FPS page, with colours (good / OK / CPU-bound).","Latency on the overlay; the GPU hot spot reading removed.","Sessions \"By game\": the latest sessions of each game, older ones scroll.","New <b>Laptop</b> page: battery charge, health, charge cycles, plugged in or on battery, how fast it charges or drains, and a battery history chart.","New <b>Drives</b> page: SSD temperature, health, data written and speed.","Compare two sessions side by side. Option to start with Windows (off by default).","Setup: a summary of this PC (also for laptops), the list of supported games, a short guide, and a switch for the recording sound.","SysPulse asks for administrator rights every time it starts. Overlay and Setup moved to the bottom of the menu."]},{"date":"2026-11-30","title":"New look and game settings","v":null,"items":["New font (Bahnschrift) in the app and the overlay.","Info boxes in a new rounded style; charts can be moved and hidden.","Left menu as cards, the selected one white. Choice of accent colours.","Works on other PCs and laptops: laptop model, screen info, and a portable zip to share.","Each session saves the game's <b>graphics settings</b>, read from the game's own files, including DLSS / DLAA, ray tracing and frame generation, and changes made during the session.","Sessions grouped by game, or the latest first. New app icon."]},{"date":"2026-11-29","title":"Hotkeys and sessions","v":null,"items":["Keyboard shortcut to start / stop recording; the overlay stays on top of games in borderless mode.","The size of each session is shown; sessions shorter than 20 seconds are not kept.","Quick overlay settings over the game, with a shortcut.","Bigger left menu, new chart colours (purple, yellow, light blue), a raised \"3D\" selected menu item, and a new settings icon.","The exact speed of an AIO pump."]},{"date":"2026-11-28","title":"First version","v":null,"items":["A Windows PC monitor with an <b>in-game overlay</b>, like the NVIDIA overlay.","Overlay: choose the corner and the place of each item, no background option, brighter numbers.","Dashboard with temperatures, usage and the power of the whole PC; a start-up animation.","Specs with the graphics card model and the SSD firmware version.","Fans page with the pump speed and the fans controlled by iCUE."]}];
+const fmtD = (d) => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+$('logList').innerHTML = LOG.map((x, i) => `<div class="ver-row${i === 0 ? ' open' : ''}">
+  <button aria-expanded="${i === 0}"><span class="vn">${x.v ? x.v : '·'}</span><span class="vt">${x.title}${i === 0 ? '<span class="tag">Latest</span>' : ''}</span>
+  <span class="vd">${fmtD(x.date)} <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></span></button>
+  <div class="body"><div><ul>${x.items.map((t) => `<li>${t}</li>`).join('')}</ul></div></div></div>`).join('');
+$('logList').onclick = (e) => {
+  const b = e.target.closest('.ver-row > button'); if (!b) return;
+  const row = b.parentElement, open = !row.classList.contains('open');
+  row.classList.toggle('open', open); b.setAttribute('aria-expanded', open);
+};
+const openLog = (on) => { document.body.classList.toggle('log-open', on); $('log').setAttribute('aria-hidden', !on); if (on) $('logX').focus(); };
+document.querySelectorAll('[data-log]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); openLog(true); }));
+$('logX').onclick = () => openLog(false); $('logBg').onclick = () => openLog(false);
+addEventListener('keydown', (e) => { if (e.key === 'Escape') openLog(false); });
+
+// scroll: progress line, pictures develop once when they come into view, then drift a little
+const io = new IntersectionObserver((es) => es.forEach((e) => {
+  if (e.isIntersecting) e.target.classList.add('in');
+  else if (e.boundingClientRect.top > 0) e.target.classList.remove('in'); // (it went below the screen: you scrolled back up)
+}), { threshold: 0.3 });
+document.querySelectorAll('.feat, .themes').forEach((f) => io.observe(f));
+// themes: click one, the page takes its colours and the photo grows
+const pickSite = (f) => {
+  document.querySelectorAll('.th').forEach((x) => { x.classList.toggle('on', x === f); x.setAttribute('aria-pressed', x === f); });
+  if (f.dataset.site === 'standard') delete document.documentElement.dataset.site; else document.documentElement.dataset.site = f.dataset.site;
+};
+// the row is as tall as the big photo + its name, always (so the page under it never moves)
+const rowH = () => { const r = document.querySelector('.th-row'); r.style.removeProperty('--row-h'); const on = r.querySelector('.th.on'); const done = () => r.style.setProperty('--row-h', on.scrollHeight + 'px');
+  const t = on.style.transition; on.style.transition = 'none'; void on.offsetWidth; done(); on.style.transition = t; };
+addEventListener('load', rowH); addEventListener('resize', rowH); rowH();
+document.querySelectorAll('.th').forEach((f) => {
+  f.onclick = () => pickSite(f);
+  f.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickSite(f); } };
+});
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const onScroll = () => {
+  const h = document.documentElement;
+  $('progress').style.transform = `scaleX(${h.scrollTop / (h.scrollHeight - h.clientHeight) || 0})`;
+  $('top').classList.toggle('moved', h.scrollTop > 10);
+  const past = $('more').getBoundingClientRect().top < innerHeight / 2;
+  document.querySelectorAll('[data-to]').forEach((a) => a.classList.toggle('on', (a.dataset.to === 'more') === past));
+  if (still) return;
+  document.querySelectorAll('.feat .photo').forEach((p) => {
+    const r = p.getBoundingClientRect(), mid = (r.top + r.height / 2 - innerHeight / 2) / innerHeight;
+    p.style.transform = `translateY(${(mid * -24).toFixed(1)}px)`;
+  });
+};
+addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+let bat = 82;
+setInterval(() => {
+  if (still || !document.querySelector('.feat.in #batI')) return;
+  bat = bat <= 64 ? 82 : bat - 1;
+  $('batI').style.width = bat + '%'; $('batI').style.background = bat < 70 ? '#e6b450' : 'var(--up)';
+  $('batP').textContent = bat + '%';
+  const m = Math.round(bat * 2.3); $('batT').textContent = `${Math.floor(m / 60)} h ${m % 60} min left`;
+}, 900);
+
+setInterval(() => {
+  const ov = document.querySelector('.feat.in .ov'); if (!ov || still) return;
+  const set = (id, v) => { const b = $(id); if (b.textContent !== String(v)) { b.textContent = v; b.classList.remove('tick'); void b.offsetWidth; b.classList.add('tick'); } };
+  const f = 122 + Math.round(Math.random() * 12);
+  set('ovF', f); set('ovL', f - 30 - Math.round(Math.random() * 6));
+  set('ovC', 60 + Math.round(Math.random() * 3) + '°'); set('ovG', 65 + Math.round(Math.random() * 2) + '°');
+}, 1000);
+</script>
+</body>
+</html>

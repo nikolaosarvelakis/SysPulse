@@ -2200,7 +2200,7 @@
       ['cards', 'Cards', 'Each item in a small card with a graph of the last minute']];
     const style = () => state.settings.overlay.style || 'boxes';
     // "With color": one row per part, 8 colours to pick from
-    const PARTS = [['fps', 'FPS'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['ram', 'RAM']];
+    const PARTS = [['fps', 'FPS'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['ram', 'RAM'], ['bat', 'Battery']];
     const partColors = () => ({ ...window.OverlayItems.DEF_COLORS, ...(cur().colors || {}) });
     const colorRows = () => PARTS.map(([g, l]) => `<div class="ov-color-row"><span class="ov-color-k" style="color:${window.OverlayItems.COLORS.find((c) => c[0] === partColors()[g])[2]}">${l}</span>
       <div class="accent-pick">${window.OverlayItems.COLORS.map(([id, name, c]) => `<button class="accent-sw ${partColors()[g] === id ? 'on' : ''}" data-part="${g}" data-col="${id}" title="${name}" style="--c:${c};--t:#141416">${partColors()[g] === id ? '✓' : ''}</button>`).join('')}</div></div>`).join('');
@@ -2303,8 +2303,11 @@
       const placed = new Set(items.map((x) => x.id));
       const now = last();
       // (items this PC can't measure, e.g. the hot spot of RTX 50 cards, aren't offered)
-      $('#ovPal').innerHTML = ITEMS.filter((d) => !placed.has(d.id) && (!d.has || !now || d.has(now)))
-        .map((d) => `<button class="ov-chip" draggable="true" data-id="${d.id}" title="${esc(d.tip || '')}">${d.name}</button>`).join('') || '<span class="fd">Everything is on the overlay.</span>';
+      const noLaptop = (d) => d.laptop && now && !d.has(now);
+      $('#ovPal').innerHTML = ITEMS.filter((d) => !placed.has(d.id) && (!d.has || !now || d.has(now) || d.laptop))
+        .map((d) => noLaptop(d)
+          ? `<button class="ov-chip off" data-off="${d.id}" title="Works only on laptops">${d.name}</button>`
+          : `<button class="ov-chip" draggable="true" data-id="${d.id}" title="${esc(d.tip || '')}">${d.name}</button>`).join('') || '<span class="fd">Everything is on the overlay.</span>';
       drawPreview();
     }
     // Line and Panel: in the same place as the boxes, the line / panel itself, as it looks in the game.
@@ -2499,6 +2502,8 @@
         };
         return;
       }
+      const off = e.target.closest('.ov-chip.off');
+      if (off) return toast(`<b>${esc(byId[off.dataset.off].name.replace(/ \(laptop\)$/, ''))}</b> works only on laptops: this PC has no battery.`);
       const add = e.target.closest('.ov-chip');
       if (add) {
         // put it in the free box closest to the corner

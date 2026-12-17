@@ -84,3 +84,31 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .cd-graph polyline { fill: none; stroke: var(--pc); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .ov-cards.nobg .cd { background: transparent; border-top-color: transparent; }
 .ov-cards.nobg { text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
+
+/* battery meter (Battery item): a battery with an outline (65 % of the box), the charge beside it with its %
+   in the same size, then a small bolt only while plugged in (its place stays, so nothing jumps).
+   Colour: Colours → Battery (white by default); red under 20 % on battery. */
+.ov-v:has(> .bat-w) { flex: 1; display: flex; min-width: 0; }
+.bat-w { display: flex; align-items: center; width: 100%; min-width: 6em; font-size: 0.88em; }
+.bat-out small { font-size: 0.62em; margin-left: 0.06em; }
+/* the digits sit a touch high next to the battery: move them (and the bolt with them) to its middle */
+.bat-out, .bat-sp { position: relative; top: 0.08em; }
+.cd-v .bat-out, .cd-v .bat-sp { top: 0; }
+/* a card is narrow: the battery goes on top, big, and the charge + bolt under it */
+.cd-v .bat-w { min-width: 0; font-size: 1em; flex-wrap: wrap; row-gap: 0.2em; padding-top: 0.15em; }
+.cd-v .bat-m { flex: 0 0 calc(100% - 0.35em); margin-right: 0; height: 1.6em; border-width: 2.5px; border-radius: 0.42em; }
+.cd-v .bat-m::after { right: -0.32em; width: 0.2em; top: 0.42em; bottom: 0.42em; }
+.cd-v .bat-in { inset: 2.5px; }
+.cd-v .bat-out { flex: 0 0 auto; text-align: left; font-size: 0.9em; }
+.cd-v .bat-sp { flex: 0 0 auto; margin-left: 0.3em; }
+.bat-m { position: relative; flex: 0 0 calc(65% - 0.4em); margin-right: 0.4em; height: 1.35em; border: 2px solid var(--c-bat, #f0f0ea); border-radius: 0.38em; box-sizing: border-box; }
+.bat-m::after { content: ''; position: absolute; right: -0.3em; top: 0.34em; bottom: 0.34em; width: 0.16em; border-radius: 0 0.2em 0.2em 0; background: var(--c-bat, #f0f0ea); }
+.bat-in { position: absolute; inset: 2px; border-radius: 0.2em; overflow: hidden; }
+.bat-f { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 1%); background: var(--c-bat, #f0f0ea); }
+.bat-out { flex: 1; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.bat-sp { flex: 0 0 0.75em; display: flex; justify-content: flex-end; align-items: center; align-self: center; height: 1em; }
+/* the bolt as tall as the digits and level with them */
+.bat-bolt { display: block; width: 0.46em; height: 0.74em; fill: var(--c-bat, #f0f0ea); transform: translateY(-0.04em); }
+.bat-w.low { --c-bat: #ff6b6b; }
+/* no label for the battery: the battery is its own label */
+.ov-k:empty, .ln-k:empty, .pn-k:empty, .cd-k:empty { display: none; }
