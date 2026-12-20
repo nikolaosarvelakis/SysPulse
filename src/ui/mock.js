@@ -50,7 +50,7 @@
         { key: '/nvme/1', name: 'INTEL SSDPEKNW010T8', temp: 36, health: 91, writtenGB: 18800, readGB: 22000, used: 74, read: 0, write: 0 },
       ],
       // demo laptop: 4 min on battery (going down), then 4 min charging (going up), again and again
-      battery: /laptop/.test(location.search) ? { ac: i % 480 >= 240, charging: i % 480 >= 240, pct: i % 480 < 240 ? 80 - Math.floor((i % 480) / 12) : 60 + Math.floor((i % 480 - 240) / 12),
+      battery: /laptop/.test(location.search) ? { ac: i % 480 >= 240, charging: i % 480 >= 240, pct: i % 480 < 240 ? 80 - Math.floor((i % 480) / 12) : 61 + Math.floor((i % 480 - 240) / 12),
         secLeft: 5400, rate: i % 480 >= 240 ? 18.5 : -64.2, designWh: 90, fullWh: 78.4, health: 87, cycles: 213, name: 'Demo battery', since: { mode: 'battery', t: t0 - 40 * 60000, pct: 95, fromAppStart: false } } : null,
       pump: { key: '/lpc/nct6797d/0/fan/1', rpm: 2096 },
       power: { total: Math.round(70 + load / 2) + 210, rest: 68, system: Math.round(70 + load / 2) + 210 + 68 },
@@ -213,9 +213,14 @@
     batteryHistory: async () => {
       const h = [];
       const plan = [['b', 130, 100, 30], ['c', 45, 30, 80], ['f', 35, 80, 80], ['b', 95, 80, 41], ['c', 60, 41, 95], ['b', 25, 95, 82]]; // [state, minutes, from %, to %]
-      let t = Date.now() - plan.reduce((a, p) => a + p[1], 0) * 60000;
+      // (the saved history ends where the demo seconds the window already has start, so the line doesn't jump)
+      const cur = history.length ? history[0].battery : null, end = history.length ? history[0].t : Date.now();
+      // (same state too: charging now = the history ends with a few minutes of charging up to it)
+      if (cur && !cur.charging) plan[plan.length - 1][3] = cur.pct + 1;
+      else if (cur) { plan[plan.length - 1][3] = cur.pct - 4; plan.push(['c', 6, cur.pct - 4, cur.pct - 1]); }
+      let t = end - plan.reduce((a, p) => a + p[1], 0) * 60000;
       for (const [s, min, a, b] of plan) {
-        for (let m = 0; m < min; m++) { h.push([t, Math.round(a + ((b - a) * m) / min), s]); t += 60000; }
+        for (let m = 0; m < min; m++) { h.push([t, Math.round(a + ((b - a) * m) / Math.max(1, min - 1)), s]); t += 60000; }
       }
       return h;
     },

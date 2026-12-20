@@ -3597,7 +3597,8 @@
     charts.push(ch);
     const ds = ch.data.datasets[0];
     // the line and the area under it take the colour of what the battery was doing
-    const segCol = (ctx) => COL[ds.data[ctx.p1DataIndex]?.s] || BAT_C.flat;
+    // (the step where it changed — e.g. plugged in after it dropped — takes the colour of where it went: down is never green)
+    const segCol = (ctx) => { const p0 = ds.data[ctx.p0DataIndex], p1 = ds.data[ctx.p1DataIndex]; const st = p1?.s === 'c' && p0 && p0.s !== 'c' && p1.y < p0.y ? p0.s : p1?.s; return COL[st] || BAT_C.flat; };
     ds.fill = 'origin';
     // (the area: a soft fill that fades out towards the bottom, so the line stands out)
     ds.segment = { borderColor: segCol, backgroundColor: (ctx) => { const { chartArea: ar, ctx: g } = ctx.chart, c = segCol(ctx); if (!ar) return c + '18'; const gr = g.createLinearGradient(0, ar.top, 0, ar.bottom); gr.addColorStop(0, c + '24'); gr.addColorStop(1, c + '05'); return gr; } };
