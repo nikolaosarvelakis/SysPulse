@@ -2,6 +2,15 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-20 — Menus left out of FPS, chart zoom (v0.2.12)
+
+- **Sessions — menus left out:** the average FPS and the lows no longer count the seconds in a game's menu, on a loading screen or after Alt+Tab. Those parts are grey on the FPS chart. Each session has a **Count them** switch in case one is wrong. On by default; turn it off in Setup → **Leave out menus & loading from sessions**.
+- **Session charts — zoom:** zoom x2 or x4, then move along the session by dragging the chart, with the mouse wheel on it (up = forward, down = back), or with the bar under it.
+- **Laptop — battery chart:** move back and forward with the mouse wheel too. The Earlier / Now / Later buttons are gone, so the chart is cleaner. The fill under the line is softer.
+- **Charts side by side:** they now end at the same line at the bottom. ↕ changes the height of the whole row. While you drag a half-width chart, dashed spots show where it can go.
+- **Overlay — Panel:** a small dot before the names instead of the line on the left.
+- **Narrow windows:** the session chart shrinks to fit instead of going past the right edge.
+
 ## 2026-12-17 — Battery colors, chart and list together (v0.2.11)
 
 - **Overlay — Battery:** under 20 % on battery only the fill turns red; the outline keeps its color.

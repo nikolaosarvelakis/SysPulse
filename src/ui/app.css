@@ -245,9 +245,6 @@ a.lnk:hover { text-decoration: underline; }
 .gs-dot.off { background: var(--muted); }
 /* laptop: battery charge over hours */
 .bh-head { margin: 0 0 4px !important; flex-wrap: wrap; align-items: center !important; gap: 10px !important; }
-.bh-nav { display: flex; gap: 6px; }
-.bh-nav .btn { padding: 5px 11px; font-size: 12px; }
-.bh-nav .btn:disabled { opacity: 0.35; cursor: default; }
 #cBh { cursor: pointer; }
 .bh-pick { margin-top: 10px; min-height: 22px; font-size: 13px; }
 .bh-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: rgba(var(--w), 0.04); }
@@ -282,6 +279,12 @@ main { flex: 1; overflow: auto; padding: 22px 26px 40px; min-width: 0; }
 .tile .v small { font-size: 15px; font-weight: 600; color: var(--ink-2); margin-left: 3px; }
 .tile .s { font-size: 12px; color: var(--ink-2); margin-top: 6px; line-height: 1.4; overflow-wrap: anywhere; }
 .range-l { font-size: 12px; color: var(--muted); font-weight: 600; margin-right: -8px; }
+/* session charts zoomed in: where you are in the session; drag the handle (or the chart) to move */
+.zbar { position: relative; height: 8px; margin: 8px 6px 0 48px; border-radius: 4px; background: rgba(var(--w), 0.06); cursor: pointer; }
+.zbar[hidden] { display: none; }
+.zthumb { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: rgba(var(--w), 0.28); cursor: grab; touch-action: none; }
+.zthumb:hover, .zthumb:active { background: rgba(var(--accent-rgb), 0.7); }
+#sc { touch-action: pan-y; }
 .tile .sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
 .tile.big .v { font-size: 40px; }
 /* FPS page + a session: the boxes always stay in ONE row (never a lone box below).
@@ -408,7 +411,11 @@ input[type=range] { accent-color: var(--accent); width: 180px; }
 .cmp-l { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; background: rgba(var(--w), 0.07); }
 .cmp-heads .cmp-head:first-child .cmp-l { color: var(--s1); }
 .cmp-heads .cmp-head:last-child .cmp-l { color: var(--s2); }
-.cmp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: start; }
+.cmp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: stretch; }
+.cmp-grid > .card { margin-bottom: 0; }
+.cmp-grid > div { display: flex; flex-direction: column; min-width: 0; }
+.cmp-grid > div > .card { margin-bottom: 0; }
+.cmp-grid > div > .card:last-child { flex: 1 0 auto; }
 .cmp-grid > div > .card + .card { margin-top: 14px; }
 .cmp-table { display: flex; flex-direction: column; margin-top: 6px; }
 .cmp-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.1fr; gap: 8px; align-items: center; padding: 7px 4px; border-bottom: 1px solid rgba(var(--w), 0.05); font-size: 13px; }
@@ -426,7 +433,10 @@ input[type=range] { accent-color: var(--accent); width: 180px; }
 .cmp-seg button { white-space: nowrap; }
 @media (max-width: 1000px) { .cmp-grid { grid-template-columns: 1fr; } }
 
-.split { display: grid; grid-template-columns: 210px 1fr; gap: 14px; align-items: start; }
+.split { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 14px; align-items: start; }
+.split > * { min-width: 0; }
+/* a label stays next to its buttons when the chart head wraps on a narrow window */
+.ctl-grp { display: inline-flex; align-items: center; gap: 14px; white-space: nowrap; } /* (the chart shrinks with the window instead of sticking out on the right) */
 .chart-list { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
 .chart-list .cl-h { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.08em; padding: 6px 10px 6px; }
 .chart-list button { display: flex; align-items: center; gap: 9px; border: 0; background: none; text-align: left; padding: 9px 10px; border-radius: 7px; color: var(--ink-2); font-weight: 550; font-size: 13px; }
@@ -660,6 +670,10 @@ tr.hideable:hover .hide-btn { opacity: 1; }
 .chart-stats b { color: var(--ink); font-weight: 650; }
 /* session charts: list of graphics changes made while recording (numbered like the lines on the chart) */
 .chg-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+/* under the session FPS chart: menus / loading left out, and the switch for this session */
+.menu-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(var(--w), 0.04); font-size: 13px; }
+.menu-row > div:first-child { flex: 1; min-width: 0; }
+.menu-row .fd { margin-top: 2px; }
 .chg { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--ink-2); }
 .chg-n { width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--accent-fill, var(--accent)); box-shadow: inset 0 0 0 1px var(--accent-edge, transparent); color: var(--on-accent, #fff); display: grid; place-items: center; font-size: 11px; }
 .chg-t { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 40px; }
@@ -762,10 +776,14 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .case-wrap.no-anim .cf-rotor, .case-wrap.no-anim .pump-spin { animation: none !important; }
 
 /* ---------- charts area: move (⠿), width (⇔), height (↕) */
-.charts { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.charts { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .charts > .card { margin: 0; position: relative; }
-/* Sessions, By game: two cards next to each other end at the same height, however many sessions each has */
-.charts > .game-card { align-self: stretch; }
+/* two cards next to each other end at the same point: the chart of the shorter one grows to fill it
+   (its .chart height is the least it gets, so it goes back down when the window or the neighbour changes) */
+.charts > .card:has(> .chart), .cmp-grid > div > .card:has(> .chart) { display: flex; flex-direction: column; }
+.charts > .card > .chart, .cmp-grid > div > .card > .chart { flex: 1 0 auto; }
+.card:has(> .chart) > .sub + .legend { margin-top: 0; } /* (no margin collapsing in a flex column) */
+.card:has(> .chart) > .cmp-seg { flex: none; }
 .charts > .w-full { grid-column: 1 / -1; }
 .charts > .h-s .chart { height: 170px; }
 .charts > .h-m .chart { height: 250px; }
@@ -779,6 +797,9 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .ct-btn:hover { color: var(--ink); border-color: var(--accent); }
 .drag-handle { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 #charts .card.drop-target { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* while you drag a half-width chart: the empty spots it can go into */
+#charts .card-slot { border-radius: 12px; display: grid; place-items: center; color: var(--muted); font-size: 13px; transition: border-color 0.12s, background 0.12s, color 0.12s; }
+#charts .card-slot.drop-target { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.07); color: var(--ink); }
 #charts .card.dragging { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); }
 #charts .card.moving .card-tools { opacity: 0; }
 #charts.swapping { cursor: grabbing; }
@@ -1146,3 +1167,6 @@ body.no-hints .hint, body.no-hints .page-head h1 + p:not(.keep) { display: none 
 /* overlay page: an item this PC can't show (e.g. Battery on a desktop) */
 .ov-chip.off { opacity: .45; cursor: help; border-style: dashed; }
 .ov-chip.off:hover { border-color: var(--border); opacity: .6; }
+
+/* Drives: when "Your drives" is half width, the table scrolls sideways instead of being cut */
+#drvList { overflow-x: auto; scrollbar-width: thin; }

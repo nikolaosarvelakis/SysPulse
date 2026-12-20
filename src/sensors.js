@@ -261,6 +261,7 @@ class Sensors extends EventEmitter {
     return {
       t: Date.now(),
       fg: j.fg || 0,
+      cur: j.cur === 0 || j.cur === 1 ? j.cur : null, // mouse pointer showing (1) or hidden (0) — for telling menus from play
       screen: j.scr ?? -1, // 0 off, 1 on, 2 dimmed, -1 not known
       cpu: { name: this.static.cpu || cpuS[0]?.hn || null, temp: cpuTemp, load: cpuLoad, power: cpuPower != null ? Math.round(cpuPower * 10) / 10 : null, clock: cpuClock },
       gpu,

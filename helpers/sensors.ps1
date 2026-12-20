@@ -17,6 +17,10 @@ public static class CpFg {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
   public static uint Pid() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
+  [StructLayout(LayoutKind.Sequential)] public struct CI { public int cbSize; public int flags; public IntPtr hCursor; public int x; public int y; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI p);
+  // 1 = the mouse pointer is showing, 0 = hidden (most games hide it while you play and show it in their menus)
+  public static int Cursor() { CI c = new CI(); c.cbSize = Marshal.SizeOf(typeof(CI)); if (!GetCursorInfo(ref c)) return -1; return (c.flags & 1) != 0 ? 1 : 0; }
 }
 '@
 
@@ -320,7 +324,9 @@ while ($true) {
   }
   $fg = 0
   try { $fg = [CpFg]::Pid() } catch {}
-  $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; scr = $(if ($mon) { [CpMon]::Screen } else { -1 }); sensors = $list }
+  $cur = -1
+  try { $cur = [CpFg]::Cursor() } catch {}
+  $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; cur = $cur; scr = $(if ($mon) { [CpMon]::Screen } else { -1 }); sensors = $list }
   # plugged in or on battery, charge %, time left (Windows, every second — almost free)
   if ($hasBattery) {
     try {

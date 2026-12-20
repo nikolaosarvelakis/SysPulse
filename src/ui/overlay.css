@@ -47,10 +47,12 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .ln-v small { font-size: 11px; font-weight: 700; color: #f2f2ee; margin-left: 1px; }
 .ln-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, 0.28); }
 /* ---------- Style "Panel": one narrow panel — names of the parts, big FPS with its graph, the rest in rows */
-.ov-panel { width: max-content; min-width: 176px; box-sizing: border-box; padding: 8px 10px 7px; border-radius: 10px; background: rgba(10, 10, 12, var(--op, 0.8)); border-left: 3px solid var(--ov-accent, var(--accent, #ff5a1f)); } /* the stripe: the app's colour (Setup → colour) */
+.ov-panel { width: max-content; min-width: 176px; box-sizing: border-box; padding: 8px 10px 7px; border-radius: 10px; background: rgba(10, 10, 12, var(--op, 0.8)); }
 /* the names side by side, a dot between them, each in its part's colour */
 .pn-hw { font-size: 11px; font-weight: 800; line-height: 1.45; padding-bottom: 5px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); margin-bottom: 3px; white-space: nowrap; }
 .pn-hw span:not(.pn-dot) { color: var(--pc); }
+/* a small dot in the app's colour (Setup → colour) before the graphics card and processor names */
+.pn-hw::before { content: ''; display: inline-block; width: 0.62em; height: 0.62em; border-radius: 50%; background: var(--ov-accent, var(--accent, #ff5a1f)); margin-right: 0.6em; vertical-align: 0.05em; }
 .pn-dot { color: #cfcfc9; margin: 0 6px; font-weight: 900; }
 .pn-sec + .pn-sec { border-top: 1px solid rgba(255, 255, 255, 0.10); margin-top: 3px; padding-top: 3px; }
 .pn-fps { display: flex; justify-content: space-between; align-items: baseline; }
@@ -71,7 +73,7 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .ov-line .rec .ln-k, .ov-panel .rec .pn-k, .ov-cards .rec .cd-k { color: #ff7b7b; }
 .ov-line .rec .ln-k::before, .ov-panel .rec .pn-k::before, .ov-cards .rec .cd-k::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; margin-right: 5px; animation: ov-blink 1.2s infinite; }
 /* "No background" */
-.ov-line.nobg, .ov-panel.nobg { background: transparent; border-left-color: transparent; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
+.ov-line.nobg, .ov-panel.nobg { background: transparent; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
 .ov-line.nobg .ln-sep { background: rgba(255, 255, 255, 0.5); box-shadow: 0 0 2px #000; }
 .ln-i { display: flex; align-items: baseline; gap: 4px; }
 /* ---------- Style "Cards": each item in a small card with a graph of the last minute, on the same 4 x 4 grid as the boxes */

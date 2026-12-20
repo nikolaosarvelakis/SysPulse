@@ -22,6 +22,7 @@
     ],
   };
   // (each version's size, like the real releases: the quick update and the full zip)
+  window.MOCK_UPDATE = MOCK_UPDATE; // (screenshot scripts set the version shown)
   [...MOCK_UPDATE.releases, ...MOCK_UPDATE.history].forEach((r, i) => Object.assign(r, { upd: 577000 - i * 9000, zip: 107800000 }));
   let k = 0;
   const fans = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ key: '/lpc/nct6797d/0/fan/' + i, name: 'Fan #' + (i + 1), base: [0, 2000, 700, 680, 0, 0, 0][i] }));
@@ -75,6 +76,12 @@
       ...(s.battery ? { bp: s.battery.pct, ba: s.battery.ac ? 1 : 0, bw: s.battery.rate } : {}),
       rpm: [...s.board.fans.map((f) => f.rpm), s.gpu.fans[0].rpm], pct: [...s.board.fans.map((f) => f.pct), s.gpu.fans[0].pct] });
   }
+  // a pause menu (pointer showing, high FPS), a loading screen and an Alt+Tab
+  rows.forEach((r) => { r.cur = 0; });
+  for (let i = 300; i < 360; i++) Object.assign(rows[i], { cur: 1, fps: 236 + (i % 5), low: 200, gl: 38 });
+  for (let i = 900; i < 940; i++) Object.assign(rows[i], { fps: 9 + (i % 4), low: 4, gl: 8, dr: 420 });
+  for (let i = 1400; i < 1430; i++) Object.assign(rows[i], { fg: 0, cur: 1 });
+  const menusOnce = () => { if (window.Menus && !session.summary.pauses) { session.summary.pauses = Menus.detect(rows); session.summary.play = Menus.play(rows, session.summary.pauses, null, null, session.summary); } };
   const curve = (i, src) => {
     const bins = {};
     rows.forEach((r) => { const b = Math.round((src === 'gpu' ? r.gt : r.ct) / 2) * 2; (bins[b] = bins[b] || []).push(r.pct[i]); });
@@ -139,13 +146,14 @@
     },
     // demo sessions for the "Latest first" / "By game" lists and the Graphics category
     listSessions: async () => {
+      menusOnce();
       const t = (h) => session.startedAt - h * 3600e3;
       // demo bottleneck shares (GPU, CPU, limit, faster than screen, why); d4 = older session
       // (+ for the Bottleneck page: the card's ms per frame, the processor's FPS where it was the limit, the FPS at a limit)
       const B = { demo: [78, 0, 22, 0, null, 6.9, null, null], d2: [95, 3, 2, 0, null, 10.4, 116, null], d3: [88, 4, 8, 0, null, 5.2, null, null],
         d5: [20, 12, 18, 50, 'faster than your 240 Hz screen', 3.1, 214, null], rl: [0, 1, 99, 0, 'V-Sync 240 Hz', 1.76, null, 239], rdr: [95, 5, 0, 0, null, 10.56, 114, null] };
       const S = (id, name, game, h, fps, low, tags, shots = 0) => ({ id, name, startedAt: t(h), size: 182296, game, tags, shots,
-        summary: { ...session.summary, avgFps: fps, low1: low, bottleneck: B[id] ? { gpu: B[id][0], cpu: B[id][1], limit: B[id][2], fast: B[id][3], why: B[id][4] || null,
+        summary: { ...session.summary, ...(id === 'demo' ? {} : { pauses: undefined, play: undefined }), avgFps: fps, low1: low, bottleneck: B[id] ? { gpu: B[id][0], cpu: B[id][1], limit: B[id][2], fast: B[id][3], why: B[id][4] || null,
           gpuMs: B[id][5], cpuFps: B[id][6], limitFps: B[id][7], seconds: id === 'rl' ? 4000 : 1500, v: 3 } : undefined } });
       return [
         S('demo', session.name, 'Fortnite', 0, session.summary.avgFps, session.summary.low1, { ...demoAuto, ...demoTags }, demoShots.length),
@@ -163,9 +171,9 @@
     showFile: async () => {},
     copyCard: async () => true,
     // other demo sessions: the same one on higher settings (fewer FPS, hotter, more power)
-    getSession: async (id) => id !== 'demo' ? { ...session, id, name: 'Fortnite · 29 Nov, 18:02', startedAt: session.startedAt - 26 * 3600e3, size: 170000, gameName: 'Fortnite',
+    getSession: async (id) => (menusOnce(), id !== 'demo') ? { ...session, id, name: 'Fortnite · 29 Nov, 18:02', startedAt: session.startedAt - 26 * 3600e3, size: 170000, gameName: 'Fortnite',
       autoTags: { quality: ['Epic', 'High'], upscaling: 'DLSS Quality', rt: 'On', fg: 'Off', res: '2560 x 1440' }, tags: {}, shots: [], games: demoGames, changes: [],
-      summary: { ...session.summary, avgFps: 96, low1: 64, low01: 51, duration: 1500 },
+      summary: { ...session.summary, pauses: undefined, play: undefined, avgFps: 96, low1: 64, low01: 51, duration: 1500 },
       samples: rows.slice(0, 1500).map((r) => ({ ...r, fps: Math.round(r.fps * 0.76), low: Math.round(r.low * 0.73), ft: r.ft / 0.76, gt: r.gt + 6, gh: r.gh + 7, ct: r.ct - 2, gp: 248, sp: r.sp + 34, tp: r.tp + 38, vr: 9900,
         lat: r.lat * 1.25, pcl: r.pcl * 1.3, gb: Math.min(99, r.gb + 8), cb: r.cb - 12, bn: 'gpu' })) }
     : ({ ...session, size: 182296,

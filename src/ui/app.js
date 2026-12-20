@@ -17,6 +17,8 @@
     page: 'dashboard',
     range: 60, // live charts always show the last minute
     sessionStep: 1, // session charts: seconds per point
+    sessionZoom: 1, // session charts: x1 / x2 / x4 (drag to move)
+    sessionPan: 0, // where the zoomed part starts (0 = beginning, 1 - 1/zoom = end)
     sessionId: null,
     sessionChart: 'temps',
   };
@@ -1035,7 +1037,7 @@
     if (state.savedCards) return savedCardsView();
     if (state.compare) return compareView(state.compare);
     if (state.sessionId) return sessionDetail(state.sessionId);
-    const list = (await cp.listSessions()).filter((s) => !state.pick || !s.live);
+    const list = (await listSessions()).filter((s) => !state.pick || !s.live);
     const picking = Array.isArray(state.pick);
     const total = list.reduce((a, s) => a + (s.size || 0), 0);
     const byGame = state.settings.sessionsView === 'game';
@@ -1188,7 +1190,7 @@
   const setSavedCards = (l) => cp.setSettings({ savedCards: l }).then((x) => (state.settings = x));
   async function savedCardsView() {
     if (!$('#sdCss')) document.head.insertAdjacentHTML('beforeend', `<style id="sdCss">${SD_CSS}</style>`);
-    const there = new Set((await cp.listSessions()).map((s) => s.id));
+    const there = new Set((await listSessions()).map((s) => s.id));
     if (!state.savedCards || state.page !== 'sessions') return; // (another page was opened meanwhile)
     const cards = savedCards();
     const day = (t) => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); // (the year only when it isn't this one)
@@ -1228,7 +1230,7 @@
 
   // ---------------- compare two sessions side by side
   async function compareView(ids) {
-    const got = await Promise.all(ids.map((id) => cp.getSession(id)));
+    const got = await Promise.all(ids.map((id) => getSession(id)));
     if (got.some((x) => !x)) { state.compare = null; return render(); }
     // A = the older one, B = the newer one ("what changed since"); ⇄ swaps them
     let [A, B] = got.sort((x, y) => x.startedAt - y.startedAt);
@@ -1799,8 +1801,19 @@
     return tile('Bottleneck', boundShort(b.main), `${b[b.main]}%`, `${BOUND_NAME[b.main]}${boundHint(b.main, why)} of the time${others ? ' · ' + others : ''}`, boundChip(b.cpu));
   }
 
+  // Setup → "Leave out menus & loading": a session's FPS numbers without them (menus.js, worked out when it was recorded).
+  // Each session can still count them (its own switch, settings.menuKeep).
+  const skipsMenus = (s) => !!(state.settings.skipMenus !== false && s?.summary?.play && !(state.settings.menuKeep || {})[s.id]);
+  function playView(s) {
+    if (!skipsMenus(s)) return s;
+    const p = s.summary.play;
+    return { ...s, summary: { ...s.summary, fps: p.fps, avgFps: p.avgFps, low1: p.low1, low01: p.low01 } };
+  }
+  const getSession = (id) => cp.getSession(id).then(playView);
+  const listSessions = () => cp.listSessions().then((l) => l.map(playView));
+
   async function sessionDetail(id) {
-    const s = await cp.getSession(id);
+    const s = await getSession(id);
     if (!s) {
       state.sessionId = null;
       return render();
@@ -2073,6 +2086,23 @@
       return parts.length ? `<div class="chart-stats">${parts.join('')}</div>` : '';
     }
 
+    // Setup → Leave out menus: under the FPS charts, what was left out and a switch for this session (in case it got it wrong)
+    const menuRow = () => {
+      const p = s.summary?.play, parts = m.pauses || [];
+      if (!p) return '';
+      const by = {};
+      for (const x of parts) by[x.k] = (by[x.k] || 0) + (x.b - x.a);
+      const what = Object.entries(by).map(([k, sec]) => `${Menus.NAMES[k]} ${fmtDur(Math.round(sec))}`).join(' · ');
+      const kept = !!(state.settings.menuKeep || {})[s.id];
+      return `<div class="menu-row"><div><b>${kept ? 'Counted in the FPS' : 'Left out of the FPS'}:</b> ${what} <span class="fd">(grey on the chart)</span>
+          <div class="fd">${kept ? 'This session counts every second.' : `Without them: ${p.avgFps} FPS average, 1% low ${p.low1}${p.approx ? ' (approx.)' : ''}.`} Wrong? Use the switch.</div></div>
+        <label class="switch" title="Count the grey parts in this session's FPS"><input type="checkbox" id="menuKeep" ${kept ? 'checked' : ''}><span></span></label><span class="fd">Count them</span></div>`;
+    };
+    // (true / false per session: settings are merged, so a removed key would stay on)
+    const menuKeepSwitch = () => {
+      const k = $('#menuKeep');
+      if (k) k.onchange = () => { k.disabled = true; cp.setSettings({ menuKeep: { [s.id]: k.checked } }).then((x) => { state.settings = x; render(); }); };
+    };
     function drawSessionChart() {
       destroyCharts();
       $('#sCard').onclick = null;
@@ -2117,8 +2147,18 @@
       }
       const steps = [1, 3, 5, 10];
       box.innerHTML = `<div class="page-head" style="margin:0 0 4px"><div><h2>${c.name}</h2>${subHtml(cTxt(c.sub))}</div><div class="grow"></div>
-          <span class="range-l">One point every</span><div class="seg" id="stepSeg" title="Average the data over a few seconds — fewer, smoother points">${steps.map((v) => `<button data-v="${v}" class="${state.sessionStep === v ? 'on' : ''}">${v} s</button>`).join('')}</div></div>
-        ${legend(ser)}${c.stats ? statsLine(c) : ''}<div class="chart tall"><canvas id="sc"></canvas></div>${c.note ? `<div class="chart-note hint">${lineIc('bulb', 'tip')} ${c.note}</div>` : ''}`;
+          <span class="ctl-grp"><span class="range-l">Zoom</span><div class="seg" id="zoomSeg" title="Zoom in on the time, then drag the chart left or right">${[1, 2, 4].map((v) => `<button data-v="${v}" class="${state.sessionZoom === v ? 'on' : ''}">x${v}</button>`).join('')}</div></span>
+          <span class="ctl-grp"><span class="range-l">One point every</span><div class="seg" id="stepSeg" title="Average the data over a few seconds — fewer, smoother points">${steps.map((v) => `<button data-v="${v}" class="${state.sessionStep === v ? 'on' : ''}">${v} s</button>`).join('')}</div></span></div>
+        ${legend(ser)}${c.stats ? statsLine(c) : ''}<div class="chart tall"><canvas id="sc"></canvas></div>
+        <div class="zbar" id="zbar" title="Drag, or use the mouse wheel on the chart, to move along the session" ${state.sessionZoom > 1 ? '' : 'hidden'}><div class="zthumb" id="zthumb"></div></div>${c.note ? `<div class="chart-note hint">${lineIc('bulb', 'tip')} ${c.note}</div>` : ''}`;
+      $('#zoomSeg').onclick = (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        const z = Number(b.dataset.v), mid = state.sessionPan + 1 / (2 * state.sessionZoom); // keep the middle where it was
+        state.sessionPan = state.sessionZoom === 1 ? 0 : mid - 1 / (2 * z); // (from x1: start at the beginning)
+        state.sessionZoom = z;
+        drawSessionChart();
+      };
       $('#stepSeg').onclick = (e) => {
         const b = e.target.closest('button');
         if (!b) return;
@@ -2145,6 +2185,29 @@
         getX = (p) => p.t;
         gets = getters.map((_, i) => (p) => p.v[i]);
       }
+      // Menus, loading screens, Alt+Tab (Setup → Leave out menus): grey bands on the FPS charts, with their name on top
+      const parts = m.pauses || [], menuChart = !!(state.settings.skipMenus !== false && parts.length && (c.id === 'fps' || c.id === 'frametime'));
+      const left = skipsMenus(s);
+      const menuBands = {
+        id: 'menuBands',
+        beforeDatasetsDraw(chart) {
+          if (!menuChart) return;
+          const { ctx, chartArea: a, scales: { x } } = chart;
+          ctx.save();
+          for (const p of parts) {
+            let x0 = Math.max(a.left, x.getPixelForValue(p.a)), x1 = Math.min(a.right, x.getPixelForValue(p.b));
+            if (x1 - x0 < 5) { const mid = (x0 + x1) / 2; x0 = Math.max(a.left, mid - 2.5); x1 = Math.min(a.right, mid + 2.5); } // (short parts in a long session: still visible)
+            if (x1 <= x0) continue;
+            ctx.fillStyle = 'rgba(150, 150, 158, 0.22)';
+            ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top);
+            if (x1 - x0 > 46) {
+              ctx.fillStyle = 'rgba(200, 200, 206, 0.75)'; ctx.font = '600 11px Bahnschrift, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+              ctx.fillText(Menus.NAMES[p.k] || '', (x0 + x1) / 2, a.top + 6);
+            }
+          }
+          ctx.restore();
+        },
+      };
       // Graphics settings you changed while recording: a dashed line at that moment, with a number (details below the chart)
       const changes = sessChanges;
       const markers = {
@@ -2171,15 +2234,71 @@
         },
       };
       box.insertAdjacentHTML('beforeend', sinceLastHtml());
+      if (menuChart) { box.insertAdjacentHTML('beforeend', menuRow()); menuKeepSwitch(); }
       if (changes.length) box.insertAdjacentHTML('beforeend', `<div class="chg-list"><div class="fd">Graphics settings changed during this session:</div>${changes.map((chg, i) =>
         `<div class="chg"><b class="chg-n">${i + 1}</b><span class="chg-t">${fmtDur(chg.t)}</span><span>${chg.diffs.map((d) => `${esc(d.k)}: ${esc(d.from)} → <b>${esc(d.to)}</b>`).join(' · ')}</span></div>`).join('')}</div>`);
       // (VRAM chart: the top of the chart = the card's whole memory, so you see how close to full it got)
-      const ch = make($('#sc'), { series: ser, unit: c.unit, min: c.min, max: c.vram && vramTotalGB ? Math.ceil(vramTotalGB) : c.max, suggestedMin: c.sugMin, xMode: 'duration', xMin: 0, xMax: rows.length ? rows[rows.length - 1].t : 1, plugins: [markers] });
+      const ch = make($('#sc'), { series: ser, unit: c.unit, min: c.min, max: c.vram && vramTotalGB ? Math.ceil(vramTotalGB) : c.max, suggestedMin: c.sugMin, xMode: 'duration', xMin: 0, xMax: rows.length ? rows[rows.length - 1].t : 1, plugins: [markers, menuBands] });
       if (step > 1) ch.data.datasets.forEach((ds) => { ds.pointRadius = 2.5; ds.pointBackgroundColor = ds.borderColor; });
       // battery: green where it went up (charging), red where it went down (on battery)
       if (c.id === 'battery') colorUpDown(ch.data.datasets[0]);
+      if (menuChart && left) ch.data.datasets.forEach((ds) => {
+        const base = ds.borderColor;
+        ds.segment = { ...(ds.segment || {}), borderColor: (cx) => (Menus.inAny((cx.p0.parsed.x + cx.p1.parsed.x) / 2, parts) ? 'rgba(150, 150, 158, 0.55)' : base) };
+      });
       setData(ch, pts, getX, gets);
       charts.push(ch);
+      zoomable(ch, rows.length ? rows[rows.length - 1].t : 1);
+    }
+    // Zoom x2 / x4: show part of the session; drag the chart or the bar under it to move left / right
+    function zoomable(ch, end) {
+      const cv = ch.canvas, bar = $('#zbar'), thumb = $('#zthumb');
+      const apply = () => {
+        const z = state.sessionZoom;
+        state.sessionPan = Math.min(Math.max(0, state.sessionPan), 1 - 1 / z);
+        ch.options.scales.x.min = z > 1 ? state.sessionPan * end : 0;
+        ch.options.scales.x.max = z > 1 ? (state.sessionPan + 1 / z) * end : end;
+        ch.update('none');
+        thumb.style.width = 100 / z + '%';
+        thumb.style.left = state.sessionPan * 100 + '%';
+        cv.style.cursor = z > 1 ? 'grab' : '';
+      };
+      apply();
+      // drag: the chart moves with the mouse (like a map); the bar's handle moves the other way round
+      const drag = (el, sign, width) => el.addEventListener('pointerdown', (e) => {
+        if (state.sessionZoom === 1 || e.button !== 0) return;
+        const x0 = e.clientX, p0 = state.sessionPan, w = width();
+        el.setPointerCapture(e.pointerId);
+        if (el === cv) cv.style.cursor = 'grabbing';
+        const move = (ev) => { state.sessionPan = p0 + (sign * (ev.clientX - x0)) / w; apply(); };
+        const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); apply(); };
+        el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+      });
+      drag(cv, -1, () => (ch.chartArea.right - ch.chartArea.left) * state.sessionZoom);
+      drag(thumb, 1, () => bar.clientWidth);
+      // click on the bar: jump there
+      bar.addEventListener('pointerdown', (e) => {
+        if (e.target === thumb) return;
+        const r = bar.getBoundingClientRect();
+        state.sessionPan = (e.clientX - r.left) / r.width - 1 / (2 * state.sessionZoom);
+        apply();
+      });
+      // the wheel with the mouse on a zoomed chart (or the bar under it): up = forward in the session, down = back.
+      // The side wheel / tilting the wheel / a touchpad sideways move it too. At either end it just stops: the page
+      // scrolls only with the mouse off the chart.
+      const wheel = (e) => {
+        if (state.sessionZoom === 1) return;
+        let d = e.deltaX || -e.deltaY;
+        if (!d) return;
+        if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 400; // (lines / pages → pixels)
+        e.preventDefault();
+        const max = 1 - 1 / state.sessionZoom, was = state.sessionPan;
+        if ((d < 0 && was <= 0) || (d > 0 && was >= max)) return; // (already at the start / end)
+        state.sessionPan += d / ((ch.chartArea.right - ch.chartArea.left) * state.sessionZoom);
+        apply();
+      };
+      cv.addEventListener('wheel', wheel, { passive: false });
+      bar.addEventListener('wheel', wheel, { passive: false });
     }
     drawSessionChart();
     onTick = null;
@@ -2764,7 +2883,7 @@
     const balanceMode = state.settings.bnMode === 'balance';
     const target = balanceMode ? Infinity : hz;
     const upTo = (txt) => (balanceMode ? '' : txt); // (texts about the target: not in Hardware balance)
-    const allSessions = await cp.listSessions().catch(() => []);
+    const allSessions = await listSessions().catch(() => []);
     const list = allSessions.filter((x) => x.summary?.bottleneck?.v >= 3 && x.summary.bottleneck.gpuMs > 0);
     // per game: its latest session (today's settings) — and its latest session at EACH resolution (1080p / 1440p / 4K),
     // so every resolution keeps its own measured results
@@ -3352,9 +3471,8 @@
       <div class="tiles one-row many" id="tiles"></div>
       ${chartsArea('laptop', [
         ['c-bat-log', `<div class="card"><div class="bs-h"><div><h2>Recent charging & battery use</h2><div class="sub hint">Click a time on battery to see where the battery went. The last 20 are kept.</div></div><div class="grow"></div><span class="fd">Show</span><div class="seg" id="batShow">${[3, 5].map((n) => `<button data-n="${n}" class="${(state.settings.batShow || 3) === n ? 'on' : ''}">${n}</button>`).join('')}</div></div><div id="batLog"></div></div>`, { w: 'full', fixedHeight: true }],
-        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub hint">The last minutes or hours. Drag the chart to go back, up to 7 days.</div></div><div class="grow"></div>
-            <div class="seg" id="bhRange">${BAT_RANGES.map((h) => `<button data-h="${h}" class="${batRange() === h ? 'on' : ''}">${h < 1 ? Math.round(h * 60) + ' min' : h + ' h'}</button>`).join('')}</div>
-            <div class="bh-nav"><button class="btn" id="bhPrev" title="Earlier">‹ Earlier</button><button class="btn" id="bhNow">Now</button><button class="btn" id="bhNext" title="Later">Later ›</button></div></div>
+        ['c-bat-hist', `<div class="card" data-xl><div class="page-head bh-head"><div><h2>Battery charge</h2><div class="sub hint">The last minutes or hours. Drag the chart or use the mouse wheel on it to go back, up to 7 days.</div></div><div class="grow"></div>
+            <div class="seg" id="bhRange">${BAT_RANGES.map((h) => `<button data-h="${h}" class="${batRange() === h ? 'on' : ''}">${h < 1 ? Math.round(h * 60) + ' min' : h + ' h'}</button>`).join('')}</div></div>
           ${legend(pLegend)}<div class="chart"><canvas id="cBh"></canvas></div><div id="bhPick" class="bh-pick"></div></div>`, { w: 'full', h: 'l' }],
         ['c-bat-rate', card('Charging / using', 'Watts: + = charging, − = running on the battery', 'cBr', rLegend), { w: 'full', h: 'm' }],
       ])}`;
@@ -3481,7 +3599,8 @@
     // the line and the area under it take the colour of what the battery was doing
     const segCol = (ctx) => COL[ds.data[ctx.p1DataIndex]?.s] || BAT_C.flat;
     ds.fill = 'origin';
-    ds.segment = { borderColor: segCol, backgroundColor: (ctx) => segCol(ctx) + '38' };
+    // (the area: a soft fill that fades out towards the bottom, so the line stands out)
+    ds.segment = { borderColor: segCol, backgroundColor: (ctx) => { const { chartArea: ar, ctx: g } = ctx.chart, c = segCol(ctx); if (!ar) return c + '18'; const gr = g.createLinearGradient(0, ar.top, 0, ar.bottom); gr.addColorStop(0, c + '24'); gr.addColorStop(1, c + '05'); return gr; } };
     ds.pointHitRadius = 6;
     // (over more than a day the marks show the day too: "Tue 18:00", or just "Tue 3 Dec" a day apart)
     const dayName = (v) => new Date(v).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -3530,9 +3649,6 @@
       }
       ds.data = data;
       ch.update('none');
-      $('#bhPrev').disabled = start <= first;
-      $('#bhNext').disabled = !state.batEnd;
-      $('#bhNow').disabled = !state.batEnd;
     };
     // click on the line: the whole run around that moment with the same colour (no break in between)
     const pick = (x) => {
@@ -3599,6 +3715,21 @@
     canvas.addEventListener('pointerup', letGo);
     canvas.addEventListener('pointercancel', letGo);
     canvas.addEventListener('pointerleave', () => { if (!dragged) letGo(); });
+    // the mouse wheel on the chart (like the session charts): up = later, down = earlier; the side wheel too.
+    // At now / at the oldest point it just stops: the page scrolls only with the mouse off the chart.
+    canvas.addEventListener('wheel', (e) => {
+      let d = e.deltaX || -e.deltaY;
+      if (!d) return;
+      if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 400; // (lines / pages → pixels)
+      const now = last()?.t || Date.now(), pts = all(), H = batRange() * 3600e3;
+      const oldest = (pts.length ? pts[0][0] : now) + H, end0 = state.batEnd || now;
+      e.preventDefault();
+      if ((d > 0 && !state.batEnd) || (d < 0 && end0 <= oldest)) return;
+      const { left, right } = ch.chartArea;
+      const end = Math.max(oldest, end0 + (d * H) / Math.max(1, right - left));
+      state.batEnd = end >= now ? null : end;
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (canvas.isConnected) draw(); });
+    }, { passive: false });
     $('#bhPick').innerHTML = `<span class="fd">${lineIc('bulb', 'tip')} Click a green or red part to see that period — when, how much, and which sessions you played.</span>`;
     $('#bhPick').onclick = (e) => {
       if (e.target.closest('#bhX')) { pickRun = null; $('#bhPick').innerHTML = ''; batMarkT = null; $$('#batLog .bs-it.mark').forEach((it) => it.classList.remove('mark')); ch.update('none'); return; }
@@ -3614,11 +3745,7 @@
       $$('#bhRange button').forEach((x) => x.classList.toggle('on', x === b));
       draw();
     };
-    const H = () => batRange() * 3600e3;
-    $('#bhPrev').onclick = () => { state.batEnd = (state.batEnd || last()?.t || Date.now()) - H(); draw(); };
-    $('#bhNext').onclick = () => { state.batEnd = state.batEnd ? state.batEnd + H() : null; draw(); };
-    $('#bhNow').onclick = () => { state.batEnd = null; draw(); };
-    const load = () => Promise.all([cp.batteryHistory ? cp.batteryHistory().catch(() => []) : [], cp.listSessions().catch(() => [])])
+    const load = () => Promise.all([cp.batteryHistory ? cp.batteryHistory().catch(() => []) : [], listSessions().catch(() => [])])
       .then(([h, ss]) => { hist = h || []; sessions = ss || []; if ($('#cBh')) draw(); });
     load();
     draw();
@@ -4106,6 +4233,7 @@
         <div class="field"><div><div class="fl">Fan animations</div><div class="fd">The spinning fans and pump on the Fans page. Turn off to make the app even lighter.</div></div><label class="switch"><input type="checkbox" id="fanAnim" ${state.settings.fanAnimations !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Startup animation</div><div class="fd">The fan animation when the app opens</div></div><label class="switch"><input type="checkbox" id="spl" ${state.settings.splash !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Recording sound</div><div class="fd">A beep when a recording starts (1 beep) and stops (2 beeps) — handy inside a game, where you may not see the overlay</div></div><label class="switch"><input type="checkbox" id="recSnd" ${state.settings.recSound !== false ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Leave out menus & loading from sessions</div><div class="fd">In your sessions, the average FPS and the lows don't count the seconds in a game's menu, on a loading screen or after Alt+Tab. They show grey on the FPS chart, and each session has a switch in case one is wrong. Sessions recorded from now on.</div></div><label class="switch"><input type="checkbox" id="skipMenus" ${state.settings.skipMenus !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Keep running when I close the window</div><div class="fd">SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the fan icon there to open it again.</div></div><label class="switch"><input type="checkbox" id="tray" ${state.settings.closeToTray !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Start with Windows</div><div class="fd" id="autoFd">When you sign in to Windows, SysPulse starts by itself in the background (overlay + the icon next to the clock, no window). Off unless you turn it on.</div></div><label class="switch"><input type="checkbox" id="autoStart" ${state.settings.autostart === true ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Ask for administrator rights only once</div><div class="fd" id="admFd">Windows asks "Do you want to allow…?" every time SysPulse opens. Turn this on and SysPulse opens with administrator rights without asking — from the taskbar, the desktop icon or SysPulse.exe. Off unless you turn it on.
@@ -4175,6 +4303,7 @@
     };
     $('#mkShortcut').onclick = async () => toast((await cp.createShortcut()) ? 'Shortcut created on your desktop' : 'Could not create the shortcut');
     $('#tray').onchange = (e) => cp.setSettings({ closeToTray: e.target.checked }).then((s) => (state.settings = s));
+    $('#skipMenus').onchange = (e) => cp.setSettings({ skipMenus: e.target.checked }).then((s) => (state.settings = s));
     $('#perGame').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -4266,7 +4395,14 @@
     // ↕ cycles low → medium → tall → (charts that allow it) extra tall → low
     if (chb) {
       const xl = !!chb.closest('[data-xl]');
-      return setChartLayout(chb.dataset.ch, (l) => ({ ...l, h: { s: 'm', m: 'l', l: xl ? 'xl' : 's', xl: 's' }[l.h] }));
+      const me = chb.closest('[data-cid]'), page = $('#charts').dataset.page, H = ['s', 'm', 'l', 'xl'];
+      const hOf = (c) => H.findIndex((h) => c.classList.contains('h-' + h));
+      const row = $$('#charts > [data-cid]').filter((c) => Math.abs(c.offsetTop - me.offsetTop) < 4 && hOf(c) >= 0);
+      const h = { s: 'm', m: 'l', l: xl ? 'xl' : 's', xl: 's' }[H[Math.max(...row.map(hOf))]];
+      const all = { ...(state.settings.chartLayout || {}) };
+      all[page] = { ...(all[page] || {}) };
+      for (const c of row) all[page][c.dataset.cid] = { w: c.classList.contains('w-full') ? 'full' : 'half', h };
+      return cp.setSettings({ chartLayout: all }).then((s) => { state.settings = s; render(); });
     }
     // "Show hidden" list: open / close it, or bring back one box
     const um = e.target.closest('[data-unhide-menu]');
@@ -4367,6 +4503,23 @@
         requestAnimationFrame(step);
       });
     }
+    // A half-width chart can also go into an empty spot: the free half next to a half-width chart that is alone in its row.
+    // Each spot is a dashed box while you drag; dropping there puts the chart right after its neighbour.
+    function emptySpots(kind, el) {
+      if (kind !== KINDS.card || el.classList.contains('w-full')) return [];
+      const root = $(kind.root), cards = list(kind), gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+      return cards.filter((c) => c !== el && !c.classList.contains('w-full') && c.offsetLeft < root.clientWidth / 2 - 4
+        && !cards.some((o) => o !== c && Math.abs(o.offsetTop - c.offsetTop) < 4 && o.offsetLeft > c.offsetLeft))
+        .map((c) => {
+          const s = document.createElement('div');
+          s.className = 'tile-ghost card-slot';
+          Object.assign(s.style, { left: c.offsetLeft + c.offsetWidth + gap + 'px', top: c.offsetTop + 'px', width: c.offsetWidth + 'px', height: c.offsetHeight + 'px' });
+          s.innerHTML = '<span>Put it here</span>';
+          s._after = c;
+          root.append(s);
+          return s;
+        });
+    }
     function setOver(t) {
       if (held.over === t) return;
       held.over?.classList.remove('drop-target');
@@ -4384,7 +4537,7 @@
       ghost.className = 'tile-ghost';
       Object.assign(ghost.style, { left: el.offsetLeft + 'px', top: el.offsetTop + 'px', width: el.offsetWidth + 'px', height: el.offsetHeight + 'px' });
       el.parentNode.append(ghost);
-      const me = (held = { kind, el, ghost, x: 0, y: 0, k: 1, px: press.x, py: press.y, x0: press.x, y0: press.y + scrollY(), over: null });
+      const me = (held = { kind, el, ghost, x: 0, y: 0, k: 1, px: press.x, py: press.y, x0: press.x, y0: press.y + scrollY(), over: null, slots: emptySpots(kind, el) });
       el.classList.add('moving', 'dragging');
       el.style.zIndex = 10;
       const follow = () => {
@@ -4408,16 +4561,18 @@
       setOver(null);
       held = null;
       a.ghost.remove();
+      a.slots.forEach((s) => s.remove());
       $(kind.root)?.classList.remove('swapping');
       const moves = [];
       let saved = null;
       if (to) {
-        const page = state[kind.flag].split(':')[0], b = { el: to, x: 0, y: 0, k: 1 };
+        const page = state[kind.flag].split(':')[0], spot = to.classList.contains('card-slot'), b = spot ? null : { el: to, x: 0, y: 0, k: 1 };
         // where everything is now (a full-width chart that changes place can also push the others up or down)
-        const all = [a, b, ...list(kind).filter((el) => el !== a.el && el !== to).map((el) => ({ el, x: 0, y: 0, k: 1 }))];
+        const all = [a, ...(b ? [b] : []), ...list(kind).filter((el) => el !== a.el && el !== to).map((el) => ({ el, x: 0, y: 0, k: 1 }))];
         const was = all.map((q) => [q.el.offsetLeft + q.x, q.el.offsetTop + q.y]);
         const mark = document.createComment('');
-        a.el.replaceWith(mark); to.replaceWith(a.el); mark.replaceWith(to);
+        if (spot) to._after.after(a.el); // (into the empty spot: right after the chart next to it)
+        else { a.el.replaceWith(mark); to.replaceWith(a.el); mark.replaceWith(to); }
         all.forEach((q, i) => { q.x = was[i][0] - q.el.offsetLeft; q.y = was[i][1] - q.el.offsetTop; });
         for (const q of all) if (q === a || q === b || Math.hypot(q.x, q.y) > 1) { q.el.classList.add('moving'); put(q); if (q !== a) moves.push(glide(q, q === b ? 8 : 1, q === b ? kind.hop : 0)); }
         const ids = list(kind).map((x) => kind.key(x).slice(page.length + 1)); // the new order on screen
@@ -4431,7 +4586,8 @@
     // the box under the mouse
     function aim() {
       const r = $(held.kind.root).getBoundingClientRect(), x = held.px - r.left, y = held.py - r.top;
-      setOver(list(held.kind).find((q) => q !== held.el && x >= q.offsetLeft && x <= q.offsetLeft + q.offsetWidth && y >= q.offsetTop && y <= q.offsetTop + q.offsetHeight) || null);
+      const inside = (q) => q !== held.el && x >= q.offsetLeft && x <= q.offsetLeft + q.offsetWidth && y >= q.offsetTop && y <= q.offsetTop + q.offsetHeight;
+      setOver(list(held.kind).find(inside) || held.slots.find(inside) || null);
     }
     document.addEventListener('pointerdown', (e) => {
       if (e.button || state.dragTile || state.dragCard || state.dragRow) return;

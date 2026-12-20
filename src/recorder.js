@@ -4,6 +4,7 @@ const fs = require('fs');
 const { percentile } = require('./fps');
 const { readSettings, presentItems, friendlyName } = require('./gamesettings');
 const Bound = require('./bound');
+const Menus = require('./menus');
 
 const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
@@ -57,6 +58,7 @@ class Recorder {
     this.store = store;
     this.session = null;
     this.frames = [];
+    this.fcount = [];
     this.lastSave = 0;
     this.watch = {};
   }
@@ -92,6 +94,7 @@ class Recorder {
     this.watch = {};
     this.lastCheck = 0;
     this.frames = [];
+    this.fcount = [];
     this.lastSave = now;
     this.boundWhys = {}; // why the FPS was at a limit / above the screen ("V-Sync 240 Hz"…), counted per second
     return this.state();
@@ -147,11 +150,14 @@ class Recorder {
       // what held the FPS back this second: GPU / CPU busy (% of the frame time) and 'gpu' | 'cpu' | 'limit'
       gb: f ? f.gpuBusy ?? null : null, cb: f ? f.cpuBusy ?? null : null, bn: f ? f.bound ?? null : null, // (bound already checked in main, see bound.js)
       ...(dt.length ? { dt } : {}), dr, dw,
+      // for menus / loading / Alt+Tab (menus.js): the game not in front (fg 0), the mouse pointer showing (cur 1)
+      ...(f && sample.fg && f.pid && sample.fg !== f.pid ? { fg: 0 } : {}), ...(f && sample.cur != null ? { cur: sample.cur } : {}),
       // laptop: battery %, plugged in (1) or on battery (0), and W in (+) / out (−)
       ...(b ? { bp: b.pct ?? null, ba: b.ac ? 1 : 0, bw: b.rate ?? null } : {}),
       rpm, pct,
     });
     if (f && f.frames) for (const x of f.frames) this.frames.push(x);
+    this.fcount.push(f?.frames?.length || 0); // (frames of each second: the 1% low without the menus)
     if (!s.vramTotal && sample.gpu.vramTotal) s.vramTotal = sample.gpu.vramTotal; // (MB, for "of 12 GB")
     // The first time a game shows up: read its graphics settings from its settings file (once — small, fast)
     if (f && f.app) {
@@ -198,6 +204,7 @@ class Recorder {
       this.store.deleteSession(s.id); // (in case a copy was already saved)
       this.session = null;
       this.frames = [];
+    this.fcount = [];
       return { tooShort: true, seconds: Math.round(seconds), min: MIN_SECONDS };
     }
     // Did you change the graphics settings during the session? Last check, then keep the new ones too
@@ -218,6 +225,7 @@ class Recorder {
     this.store.saveSession(s);
     this.session = null;
     this.frames = [];
+    this.fcount = [];
     return { id: s.id, name: s.name, summary: s.summary };
   }
 
@@ -295,6 +303,8 @@ class Recorder {
       low01: p999 ? Math.round(1000 / p999) : null,
       frames: this.frames.length,
       curves,
+      // menus, loading screens and Alt+Tab (menus.js), and the FPS without them (used when Setup → "Leave out menus" is on)
+      ...(() => { const parts = Menus.detect(rows); return parts.length ? { pauses: parts, play: Menus.play(rows, parts, this.frames, this.fcount) } : {}; })(),
     };
   }
 }
