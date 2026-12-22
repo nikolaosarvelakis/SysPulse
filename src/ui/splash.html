@@ -4,108 +4,128 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>SysPulse</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<script src="theme-boot.js"></script>
+<!-- The startup animation: three live readings of your PC (processor, graphics card, FPS) run across the window like the app's own charts,
+     calm down, and become the SysPulse mark. The names of your parts start on their own line and move to their place under the mark. -->
 <style>
-  :root { --bg: #050506; --ink: #f2f2f0; --ink2: #b9b9b4; --mut: #6f6f6a; --pur: #b15cff; --yel: #ffd21f; --blu: #6fd3ff; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-app-region: drag; }
-  /* faint chart grid, like the icon's screen */
-  .grid { position: absolute; inset: 0; opacity: 0; animation: in 1.2s ease .1s forwards;
-    background-image: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px);
-    background-size: 28px 28px; background-position: center;
-    -webkit-mask-image: radial-gradient(300px 220px at 50% 42%, #000 30%, transparent 75%); }
-  .glow { position: absolute; left: 50%; top: 40%; width: 420px; height: 260px; transform: translate(-50%, -50%); border-radius: 50%;
-    background: radial-gradient(closest-side, #6fd3ff1c, #b15cff10 55%, transparent); opacity: 0; animation: in 1.6s ease 1.2s forwards; }
-  .wrap { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  svg.mark { width: 300px; height: 150px; overflow: visible; }
-  .mark path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 9; filter: url(#g); }
-  .mark .ax { stroke: #3a3d43; stroke-width: 3; filter: none; }
-  .draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw var(--d, 1s) cubic-bezier(.65,0,.35,1) var(--at, 0s) forwards; }
-  .pulse { stroke: #fff; stroke-width: 4; opacity: 0; filter: url(#g2); stroke-dasharray: 26 1000; }
-  .word { margin-top: 18px; font-weight: 700; font-size: 26px; letter-spacing: .5em; padding-left: .5em; opacity: 0;
-    animation: word 1s cubic-bezier(.2,.8,.2,1) 2.1s forwards; }
-  .word span { color: var(--ink); text-shadow: 0 0 18px #ffffff30; }
-  .chips { display: flex; gap: 8px; margin-top: 26px; }
-  .chip { min-width: 150px; padding: 8px 11px 9px; border-radius: 10px; border: 1px solid #ffffff12; background: #ffffff06;
-    opacity: 0; transform: translateY(8px); }
-  .chip.on { animation: chip .5s cubic-bezier(.2,.8,.2,1) forwards; }
-  .chip .k { font-size: 9.5px; letter-spacing: .18em; color: var(--mut); text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
-  .chip .k i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
-  .chip .n { font-size: 11px; color: var(--ink2); margin-top: 4px; white-space: nowrap; }
-  .chip .v { font-size: 20px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .chip .v small { font-size: 11px; color: var(--ink2); font-weight: 500; margin-left: 2px; }
-  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #ffffff0d; }
-  .foot i { display: block; height: 100%; width: 0; background: #e9e9e6; box-shadow: 0 0 8px #ffffff55; }
-  .status { position: absolute; bottom: 14px; width: 100%; text-align: center; font-size: 11.5px; color: var(--mut); letter-spacing: .04em; }
-  @keyframes in { to { opacity: 1; } }
-  @keyframes draw { to { stroke-dashoffset: 0; } }
-  @keyframes word { from { opacity: 0; letter-spacing: .9em; filter: blur(6px); } to { opacity: 1; letter-spacing: .5em; filter: none; } }
-  @keyframes chip { to { opacity: 1; transform: none; } }
+  :root { --bg: #292a2e; --ink: #f3f2ee; --mut: #a9aab0; --line: #ffffff1a; --axis: #5b5d64; --cpu: #b15cff; --gpu: #ffd21f; --fps: #6fd3ff; }
+  :root[data-app="white"] { --bg: #e3e6eb; --ink: #17181b; --mut: #555a63; --line: #0000001a; --axis: #9a9fa8; --cpu: #8a35e6; --gpu: #d69b00; --fps: #1c9bd8; }
+  :root[data-app="reverse"] { --bg: #000; --axis: #4c4e54; }
+  :root[data-app="black"] { --bg: #000; --axis: #4c4e54; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; user-select: none; -webkit-app-region: drag; font-family: var(--font, Bahnschrift, "Segoe UI", system-ui, sans-serif); font-size-adjust: var(--font-adj, none); }
+  .stage { position: absolute; left: 50%; top: 50%; width: 560px; height: 420px; margin: -210px 0 0 -280px; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 560px; height: 420px; }
+  .part { position: absolute; left: 0; top: 0; width: max-content; max-width: 240px; font-variant-numeric: tabular-nums; }
+  .part .n { font-size: 13px; line-height: 17px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .part .v { font-size: 25px; line-height: 28px; font-weight: 600; } .part .v small { font-size: 13px; font-weight: 500; color: var(--mut); margin-left: 2px; }
+  .word { position: absolute; left: 0; right: 0; top: 226px; text-align: center; font-size: 35px; line-height: 42px; font-weight: 700; }
+  .status { position: absolute; left: 0; right: 0; bottom: 15px; text-align: center; font-size: 12.5px; color: var(--mut); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
 </style>
 </head>
 <body>
-<div class="grid"></div><div class="glow"></div>
-<div class="wrap">
-  <svg class="mark" viewBox="30 50 200 120">
-    <defs>
-      <filter id="g" filterUnits="userSpaceOnUse" x="0" y="20" width="260" height="190"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-      <filter id="g2" filterUnits="userSpaceOnUse" x="0" y="20" width="260" height="190"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-    </defs>
-    <path class="ax draw" style="--at:.2s;--d:.8s" d="M40 58 V166 H222"/>
-    <path class="draw" style="--at:.6s;--d:1.1s;stroke:var(--pur)" d="M70,118 C82,78 128,78 140,118 C152,158 198,158 210,118"/>
-    <path class="draw" style="--at:1.0s;--d:.7s;stroke:var(--yel)" d="M46,127 H220"/>
-    <path class="draw" id="blu" style="--at:1.3s;--d:1.1s;stroke:var(--blu)" d="M46,118 H58 C78,118 80,62 104,62 C128,62 130,118 150,118 H220"/>
-    <path class="pulse" id="pulse" d="M46,118 H58 C78,118 80,62 104,62 C128,62 130,118 150,118 H220"/>
-  </svg>
-  <div class="word"><span>SYSPULSE</span></div>
-  <div class="chips">
-    <div class="chip" id="cCpu" style="--c:var(--blu)"><div class="k"><i></i>CPU</div><div class="n" id="nCpu">&nbsp;</div><div class="v" id="vCpu">--<small>°C</small></div></div>
-    <div class="chip" id="cGpu" style="--c:#7ddc78"><div class="k"><i></i>GPU</div><div class="n" id="nGpu">&nbsp;</div><div class="v" id="vGpu">--<small>°C</small></div></div>
-  </div>
+<div class="stage" id="stage">
+  <canvas id="c" aria-hidden="true"></canvas>
+  <div class="part" id="cpu"><div class="n" id="nCpu">Processor</div><div class="v" id="vCpu"></div></div>
+  <div class="part" id="gpu"><div class="n" id="nGpu">Graphics card</div><div class="v" id="vGpu"></div></div>
+  <div class="part" id="fps"><div class="n">FPS</div><div class="v" id="vFps"></div></div>
+  <div class="word" id="word">SysPulse</div>
+  <div class="status" id="status" role="status"></div>
 </div>
-<div class="status" id="status">Starting the sensors…</div>
-<div class="foot"><i id="bar"></i></div>
+<div class="bar" id="bar"></div>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  for (const p of document.querySelectorAll('.draw, .pulse')) p.style.setProperty('--len', Math.ceil(p.getTotalLength()) + 1);
-  const pulse = $('pulse'), L = pulse.getTotalLength();
-  const DURATION = 5600, t0 = performance.now();
-  // the names of this PC's processor and graphics card (from the first sensor sample), shortened like on the overlay
+  const q = new URLSearchParams(location.search), F = q.get('f') === '1'; // (main.js also sends the accent and the font: theme-boot.js reads them)
+  if (q.get('app')) window.cpApplyAppColor(q.get('app'));
+  // the names of this PC's processor and graphics card, shortened like on the overlay
   const shortGpu = (n) => String(n || '').replace(/\((R|TM)\)/gi, '').replace(/^NVIDIA\s+/i, '').replace(/GeForce\s+/i, '').replace(/^AMD\s+(Radeon\s+(?=RX))?/i, '')
     .replace(/^Intel\s+/i, '').replace(/^(Arc\s+\S+)\s+Graphics$/i, '$1').replace(/\s+GPU$/i, '').replace(/\s+/g, ' ').trim();
   const shortCpu = (n) => String(n || '').replace(/\((R|TM)\)/gi, '').replace(/\s+(w\/|with)\s.*$/i, '').replace(/@.*$/, '').replace(/\d+th Gen\s+/i, '')
     .replace(/\b\d+-Core\b|\bProcessor\b|\bCPU\b/gi, '').replace(/^(AMD|Intel)\s+/i, '').replace(/\s+/g, ' ').trim();
-  const names = (cpu, gpu) => {
-    if (cpu) $('nCpu').textContent = shortCpu(cpu);
-    if (gpu) $('nGpu').textContent = shortGpu(gpu);
-  };
+  const names = (cpu, gpu) => { if (cpu) $('nCpu').textContent = shortCpu(cpu); if (gpu) $('nGpu').textContent = shortGpu(gpu); };
   // the names from the last start are there from the first moment; the first sensor sample corrects them if a part changed
-  const q = new URLSearchParams(location.search), F = q.get('f') === '1';
   names(q.get('cpu'), q.get('gpu'));
-  if (window.cp && cp.onSample) cp.onSample((s) => s && names(s.cpu?.name, s.gpu?.name));
-  const steps = [[0, 'Starting the sensors…'], [2300, 'Reading your processor and graphics card…'], [3600, 'Starting the FPS counter…'], [5000, 'Ready']];
-  let si = 0;
-  const chipAt = { cCpu: 2500, cGpu: 2750 };
-  function frame(now) {
-    const el = now - t0;
-    // a bright pulse runs along the blue line, every 1.6 s once it's drawn
-    if (el > 2400) {
-      const k = ((el - 2400) % 1600) / 1100;
-      pulse.style.opacity = k < 1 ? Math.sin(Math.PI * k).toFixed(3) : 0;
-      pulse.style.strokeDashoffset = (-k * L + 13).toFixed(1);
+  let sensors = !window.cp; // "Ready" waits for the first reading
+  if (window.cp && cp.onSample) cp.onSample((s) => { if (s) { sensors = true; names(s.cpu?.name, s.gpu?.name); } });
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; // Windows' animations are off: only the finished picture
+  const css = getComputedStyle(document.documentElement), col = (v) => css.getPropertyValue(v).trim();
+  const W = 560, H = 420, cv = $('c'), dpr = Math.max(1, devicePixelRatio); cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineCap = g.lineJoin = 'round';
+  const cl = (x) => Math.min(1, Math.max(0, x)), mix = (a, b, k) => a + (b - a) * k;
+  const out = (k) => 1 - Math.pow(1 - cl(k), 4), io = (k) => { k = cl(k); return k < .5 ? 8 * k ** 4 : 1 - Math.pow(-2 * k + 2, 4) / 2; };
+
+  // ---- the mark: its three lines are really charts (one height for every x), so a reading can turn into them
+  const S = 1.5, MX = (560 - 182 * S) / 2, MY = 46, mx = (x) => MX + (x - 40) * S, my = (y) => MY + (y - 58) * S, N = 150;
+  const shape = (d) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); const L = p.getTotalLength(), a = []; for (let i = 0; i <= 600; i++) { const q = p.getPointAtLength(L * i / 600); a.push([q.x, q.y]); }
+    const x0 = a[0][0], x1 = a[600][0], r = []; let j = 0; for (let i = 0; i <= N; i++) { const x = mix(x0, x1, i / N); while (j < 599 && a[j + 1][0] < x) j++; const [p0, p1] = [a[j], a[j + 1]], k = p1[0] === p0[0] ? 0 : cl((x - p0[0]) / (p1[0] - p0[0])); r.push([mx(x), my(mix(p0[1], p1[1], k))]); } return r; };
+  // ---- the readings, moving like the live charts of the app: temperature drifts, the graphics card steps, FPS is restless
+  const rnd = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+  const drift = (x) => Math.sin(x * .021) * 9 + Math.sin(x * .053 + 1) * 6 + Math.sin(x * .13) * 2;
+  const step = (x) => Math.tanh(Math.sin(x * .019 + 2) * 4) * 13 + Math.sin(x * .16) * 1.6;
+  const jump = (x) => { const c = x / 8, i = Math.floor(c), v = (n) => (rnd(n) - .5) * 14 + (rnd(n + 900) > .93 ? 19 : 0); return mix(v(i), v(i + 1), c - i) - 3; };
+  const LINES = [
+    { color: '--cpu', y: 96, f: drift, at: 0, lock: 1450, to: shape('M70,118 C82,78 128,78 140,118 C152,158 198,158 210,118') },
+    { color: '--gpu', y: 216, f: step, at: 110, lock: 1600, to: shape('M46,127 H220') },
+    { color: '--fps', y: 336, f: jump, at: 220, lock: 1750, to: shape('M46,118 H58 C78,118 80,62 104,62 C128,62 130,118 150,118 H220') },
+  ];
+  const blue = LINES[2].to, len = [0]; for (let i = 1; i <= N; i++) len.push(len[i - 1] + Math.hypot(blue[i][0] - blue[i - 1][0], blue[i][1] - blue[i - 1][1]));
+  const LOCK = 850, LAG = 300, NAME = 2820, SWEEP = 760, END = 4400;
+  const STEPS = [[0, 'Starting the sensors…'], [1450, 'Reading your processor and graphics card…'], [2700, 'Starting the FPS counter…'], [4200, 'Ready']];
+
+  function lines(t) {
+    g.clearRect(0, 0, W, H);
+    // the thin lines of a chart, gone when the readings leave it
+    const thin = calm ? 0 : out(t / 500) * (1 - cl((t - 1450) / 400));
+    if (thin) { g.globalAlpha = thin; g.strokeStyle = col('--line'); g.lineWidth = 1; for (const l of LINES) { g.beginPath(); g.moveTo(0, l.y + 28.5); g.lineTo(W, l.y + 28.5); g.stroke(); } g.globalAlpha = 1; }
+    // the two sides of the mark's chart
+    const ax = calm ? 1 : io((t - 2050) / 750);
+    if (ax) { const a = [[mx(40), my(58)], [mx(40), my(166)], [mx(222), my(166)]], h = 108 * S, w = 182 * S, d = ax * (h + w); g.strokeStyle = col('--axis'); g.lineWidth = 4; g.beginPath(); g.moveTo(...a[0]); g.lineTo(a[0][0], a[0][1] + Math.min(h, d)); if (d > h) g.lineTo(a[1][0] + d - h, a[1][1]); g.stroke(); }
+    for (const l of LINES) {
+      const run = calm ? 1 : cl((t - l.at) / 620), e = 1 - (1 - run) ** 2; if (e <= 0) continue;
+      g.strokeStyle = col(l.color); g.lineWidth = calm ? 13.5 : mix(2.2, 13.5, io((t - l.lock - 120) / LOCK));
+      const quiet = calm ? 0 : 1 - io((t - l.lock + 330) / 620); // the reading calms down first, then it takes its shape
+      g.beginPath(); let hx, hy;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N; if (u > e) break;
+        const k = calm ? 1 : io((t - l.lock - u * LAG) / LOCK), rx = mix(-8, W + 8, u);
+        hx = mix(rx, l.to[i][0], k); hy = mix(l.y + quiet * l.f(rx + t * .085), l.to[i][1], k);
+        i ? g.lineTo(hx, hy) : g.moveTo(hx, hy);
+      }
+      g.stroke();
+      if (run < 1) { g.fillStyle = col('--ink'); g.beginPath(); g.arc(hx, hy, 3.2, 0, 7); g.fill(); } // the newest reading
     }
-    for (const id in chipAt) if (el > chipAt[id]) $(id).classList.add('on');
-    // the numbers count up to the real reading
-    // the temperatures are just part of the animation (not this PC's): processor 70 → 40 °C, graphics card 75 → 45 °C
-    const fall = (at, from, to) => Math.round(from + (to - from) * (1 - Math.pow(1 - Math.min(1, Math.max(0, (el - at) / 2200)), 3)));
-    if (el > 2500) $('vCpu').innerHTML = F ? `${fall(2500, 158, 104)}<small>°F</small>` : `${fall(2500, 70, 40)}<small>°C</small>`;
-    if (el > 2750) $('vGpu').innerHTML = F ? `${fall(2750, 167, 113)}<small>°F</small>` : `${fall(2750, 75, 45)}<small>°C</small>`;
-    while (si + 1 < steps.length && el >= steps[si + 1][0]) $('status').textContent = steps[++si][1];
-    $('bar').style.width = (Math.min(1, el / DURATION) * 100).toFixed(1) + '%';
-    requestAnimationFrame(frame);
+    // the pulse: runs along the FPS line, first together with the name, then every 1.8 s for as long as the sensors need
+    if (!calm && t > NAME) {
+      const k = ((t - NAME) % 1800) / SWEEP;
+      if (k < 1) { const L = len[N], a = k * (L + 46) - 46, b = a + 46; g.strokeStyle = '#fff'; g.lineWidth = 5; g.globalAlpha = Math.min(1, Math.sin(Math.PI * k) * 1.6); g.beginPath(); let on = false; for (let i = 0; i <= N; i++) if (len[i] >= a && len[i] <= b) { on ? g.lineTo(...blue[i]) : g.moveTo(...blue[i]); on = true; } g.stroke(); g.globalAlpha = 1; }
+    }
   }
-  requestAnimationFrame(frame);
+  const put = (el, a, b, k, show, kx = k) => { el.style.transform = `translate(${mix(a[0], b[0], kx).toFixed(2)}px, ${mix(a[1], b[1], k).toFixed(2)}px)`; el.style.opacity = show; };
+  const temp = (el, t, at, a, b) => { const k = calm ? 1 : out((t - at) / 1700), v = Math.round(mix(a, b, k)); if (el.dataset.v !== String(v)) { el.dataset.v = v; el.innerHTML = `${v}<small>°${F ? 'F' : 'C'}</small>`; } };
+  // the FPS number is the newest point of its own line, a few times a second: the line dips, the number dips
+  const fps = (t) => { const q = Math.floor(t / 130) * 130, l = LINES[2], e = 1 - (1 - cl((q - l.at) / 620)) ** 2, quiet = 1 - io((q - l.lock + 330) / 620), v = String(Math.round(144 - quiet * l.f(mix(-8, W + 8, e) + q * .085) * 1.6)); if ($('vFps').textContent !== v) $('vFps').textContent = v; };
+  function draw(t) {
+    lines(t);
+    const m = calm ? 1 : 0, L0 = 24, Y = 290, wc = $('cpu').offsetWidth, wg = $('gpu').offsetWidth; // (side by side under the mark; long names push outwards, never into each other)
+    // the graphics card's name leaves first, to the right; the processor's follows on the left, so they never cross
+    const kc = m || io((t - 1760) / 900), kg = m || io((t - 1480) / 950), far = (at) => (calm ? 1 : Math.max(1 - cl((t - at) / 380), .1, cl((t - 2360) / 260))); // (faint on the way, while the lines pass)
+    put($('cpu'), [L0, 26], [Math.min(203 - wc / 2, 268 - wc), Y], kc, (calm ? out(t / 300) : out((t - 60) / 350)) * far(1900));
+    put($('gpu'), [L0, 146], [Math.max(357 - wg / 2, 292), Y], kg, (calm ? out(t / 300) : out((t - 170) / 350)) * far(1500), m || io((t - 1400) / 800));
+    put($('fps'), [L0, 266], [L0, 266], 0, calm ? 0 : out((t - 280) / 350) * (1 - cl((t - 1700) / 220)));
+    temp($('vCpu'), t, 1300, ...(F ? [158, 104] : [70, 40])); temp($('vGpu'), t, 1420, ...(F ? [167, 113] : [75, 45]));
+    if (!calm && t < 2000) fps(t);
+    // the name is uncovered by the pulse, at the same speed
+    const k = cl((t - NAME) / SWEEP), w = $('word'); w.style.clipPath = calm ? 'none' : `inset(0 ${(100 - mix(27, 73, k)).toFixed(2)}% 0 0)`; w.style.visibility = calm || k > 0 ? 'visible' : 'hidden';
+    cv.style.opacity = w.style.opacity = calm ? out(t / 300) : 1;
+    const s = STEPS.filter((x) => t >= x[0] && (x[1] !== 'Ready' || sensors)).pop()[1]; if ($('status').textContent !== s) $('status').textContent = s;
+    $('bar').style.transform = `scaleX(${cl(t / END)})`;
+  }
+  // it starts when the font is there, so the letters don't change while you look
+  draw(0);
+  window.cpFontReady().then(() => { const t0 = performance.now(), loop = () => { draw(performance.now() - t0); requestAnimationFrame(loop); }; loop(); });
 })();
 </script>
 </body>

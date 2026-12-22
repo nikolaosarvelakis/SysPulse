@@ -21,6 +21,69 @@ public static class CpFg {
   [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI p);
   // 1 = the mouse pointer is showing, 0 = hidden (most games hide it while you play and show it in their menus)
   public static int Cursor() { CI c = new CI(); c.cbSize = Marshal.SizeOf(typeof(CI)); if (!GetCursorInfo(ref c)) return -1; return (c.flags & 1) != 0 ? 1 : 0; }
+  // Seconds since you last touched the keyboard, the mouse or a controller. Only HOW LONG AGO: never which key or button.
+  [StructLayout(LayoutKind.Sequential)] public struct LI { public uint cbSize; public uint dwTime; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LI p);
+  [StructLayout(LayoutKind.Sequential)] public struct XS { public uint packet; public ushort buttons; public byte lt; public byte rt; public short lx; public short ly; public short rx; public short ry; }
+  [DllImport("xinput1_4.dll")] static extern uint XInputGetState(uint i, out XS s);
+  static uint[] pk = new uint[4]; static bool[] on = new bool[4]; static bool pads = true; static int look = 0; static uint padAt = 0;
+  static bool Far(short v) { return v > 9000 || v < -9000; }
+  public static int Idle() {
+    uint now = (uint)Environment.TickCount;
+    LI l = new LI(); l.cbSize = (uint)Marshal.SizeOf(typeof(LI));
+    if (!GetLastInputInfo(ref l)) return -1;
+    if (pads) try {
+      bool all = look++ % 10 == 0; // an empty controller slot is slow to ask: only every 10 s
+      for (uint i = 0; i < 4; i++) {
+        if (!on[i] && !all) continue;
+        XS s; bool was = on[i]; on[i] = XInputGetState(i, out s) == 0;
+        if (!on[i]) continue;
+        // moved since the last second, or a stick / trigger / button held
+        if ((was && s.packet != pk[i]) || s.buttons != 0 || s.lt > 30 || s.rt > 30 || Far(s.lx) || Far(s.ly) || Far(s.rx) || Far(s.ry)) padAt = now;
+        pk[i] = s.packet;
+      }
+    } catch { pads = false; } // (no controller support in this Windows)
+    uint k = now - l.dwTime, p = padAt == 0 ? uint.MaxValue : now - padAt;
+    return (int)(Math.Min(Math.Min(k, p), 3600000u) / 1000);
+  }
+  // What Windows knows about a drive: 7 = does it spin ("seek penalty": a hard disk), 8 = does it have TRIM (an SSD). 1 yes, 0 no, -1 not known.
+  // Opened without reading rights: nothing is read from the disk, so a sleeping one stays asleep.
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string f, uint access, uint share, IntPtr sec, uint how, uint flags, IntPtr t);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(IntPtr h, uint code, byte[] i, int ni, byte[] o, int no, out int got, IntPtr ov);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int Disk(int disk, byte what) {
+    IntPtr h = CreateFileW("\\\\.\\PhysicalDrive" + disk, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h == new IntPtr(-1)) return -1;
+    try {
+      byte[] q = new byte[12], r = new byte[12]; q[0] = what; int got;
+      return DeviceIoControl(h, 0x2D1400, q, 12, r, 12, out got, IntPtr.Zero) && got >= 9 ? (r[8] != 0 ? 1 : 0) : -1;
+    } finally { CloseHandle(h); }
+  }
+  // How full a hard disk is, in % (all its partitions with a letter together), or -1. Windows keeps this in memory: asking
+  // doesn't touch the disk (measured: 300 times, 0 reads). And when Windows says the disk sleeps, it isn't asked at all.
+  [DllImport("kernel32.dll")] static extern bool GetDevicePowerState(IntPtr h, out bool on);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool GetDiskFreeSpaceExW(string p, out ulong mine, out ulong total, out ulong free);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern uint GetDriveTypeW(string p);
+  [DllImport("kernel32.dll")] static extern uint GetLogicalDrives();
+  public static double Used(int disk) {
+    IntPtr h = CreateFileW("\\\\.\\PhysicalDrive" + disk, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h == new IntPtr(-1)) return -1;
+    bool on; bool ok = GetDevicePowerState(h, out on); CloseHandle(h);
+    if (!ok || !on) return -1;
+    ulong all = 0, left = 0; uint letters = GetLogicalDrives();
+    for (int i = 0; i < 26; i++) {
+      string c = (char)('A' + i) + ":";
+      if ((letters & (1u << i)) == 0 || GetDriveTypeW(c + "\\") != 3) continue;
+      IntPtr v = CreateFileW("\\\\.\\" + c, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+      if (v == new IntPtr(-1)) continue;
+      byte[] r = new byte[256]; int got; bool one = DeviceIoControl(v, 0x560000, null, 0, r, 256, out got, IntPtr.Zero); CloseHandle(v);
+      if (!one || BitConverter.ToInt32(r, 0) != 1 || BitConverter.ToInt32(r, 8) != disk) continue; // (on another disk)
+      ulong m, t, f;
+      if (!GetDiskFreeSpaceExW(c + "\\", out m, out t, out f)) return -1; // (e.g. locked with BitLocker: not the whole picture)
+      all += t; left += f;
+    }
+    return all > 0 ? Math.Round((all - left) * 100.0 / all, 1) : -1;
+  }
 }
 '@
 
@@ -286,6 +349,14 @@ try {
     $nv = [int]$_.BusType -eq 17
     [ordered]@{ name = ([string]$_.FriendlyName).Trim(); bus = $(if ($nv) { 'nvme' } else { 'sata' }); ssd = ($nv -or [int]$_.MediaType -eq 4 -or $_.FriendlyName -match 'SSD|NVMe') }
   })
+  # Hard disks for the Drives page: only their name and size, which Windows knows already (they are never read, so they can sleep).
+  # Only the certain ones: Windows says "HDD"; or a drive inside the PC (not a USB stick) that spins; or, when an old one
+  # doesn't say whether it spins, a SATA drive without TRIM (every SSD has it).
+  $static.hardDisks = @($pd | Where-Object {
+    [int]$_.MediaType -eq 3 -or ([int]$_.MediaType -ne 4 -and $_.FriendlyName -notmatch 'SSD|NVMe' -and $(
+      $id = [int]$_.DeviceId; $bus = [int]$_.BusType; $spins = [CpFg]::Disk($id, 7)
+      (@(3, 8, 10, 11) -contains $bus -and $spins -eq 1) -or (@(3, 11) -contains $bus -and $spins -eq -1 -and [CpFg]::Disk($id, 8) -eq 0)))
+  } | Sort-Object { [int]$_.DeviceId } | ForEach-Object { [ordered]@{ n = [int]$_.DeviceId; name = ([string]$_.FriendlyName).Trim(); gb = [math]::Round($_.Size / 1e9) } })
 } catch {}
 # Laptop or desktop? (PCSystemType 2 = mobile; chassis types 8-14, 18, 21, 30-32 = portable / laptop / notebook / tablet)
 try {
@@ -317,6 +388,8 @@ $mon = $false
 if (-not $Once) { try { [CpMon]::Start($IntervalMs); $mon = $true } catch {} }
 $appsAt = [DateTime]::MinValue
 $onBat = $false
+$hdAt = [DateTime]::MinValue
+$hdUsed = [ordered]@{} # disk number -> % full (kept while the disk sleeps)
 while ($true) {
   $list = New-Object System.Collections.Generic.List[object]
   if ($ok) {
@@ -326,7 +399,17 @@ while ($true) {
   try { $fg = [CpFg]::Pid() } catch {}
   $cur = -1
   try { $cur = [CpFg]::Cursor() } catch {}
-  $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; cur = $cur; scr = $(if ($mon) { [CpMon]::Screen } else { -1 }); sensors = $list }
+  $idl = -1
+  try { $idl = [CpFg]::Idle() } catch {}
+  $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; cur = $cur; idl = $idl; scr = $(if ($mon) { [CpMon]::Screen } else { -1 }); sensors = $list }
+  # hard disks: how full they are, once a minute
+  if (@($static.hardDisks).Count) {
+    if (([DateTime]::UtcNow - $hdAt).TotalSeconds -ge 60) {
+      $hdAt = [DateTime]::UtcNow
+      foreach ($d in $static.hardDisks) { try { $u = [CpFg]::Used($d.n); if ($u -ge 0) { $hdUsed["d$($d.n)"] = $u } } catch {} }
+    }
+    $out.hd = $hdUsed
+  }
   # plugged in or on battery, charge %, time left (Windows, every second — almost free)
   if ($hasBattery) {
     try {

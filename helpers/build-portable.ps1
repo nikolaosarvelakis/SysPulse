@@ -1,7 +1,10 @@
 # Builds a portable SysPulse: dist\SysPulse\ (a folder) and dist\SysPulse-portable.zip.
 # Another PC only needs to unzip it and double-click "Start SysPulse.bat" - no Node, no install.
+# -Electron: another Electron folder to build with (default: the one in node_modules)
+param([string]$Electron = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+if (-not $Electron) { $Electron = Join-Path $root 'node_modules\electron' }
 $dist = Join-Path $root 'dist'
 $out = Join-Path $dist 'SysPulse'
 $zip = Join-Path $dist 'SysPulse-portable.zip'
@@ -14,7 +17,7 @@ Get-ChildItem $dist -Filter 'SysPulse-tools-*.zip' -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
 
 Write-Host 'Copying Electron (the app engine)...'
-Copy-Item (Join-Path $root 'node_modules\electron\dist\*') $out -Recurse
+Copy-Item (Join-Path $Electron 'dist\*') $out -Recurse
 Rename-Item (Join-Path $out 'electron.exe') 'SysPulse.exe'
 # the SysPulse icon on SysPulse.exe itself (in Explorer, the taskbar, Alt+Tab) instead of Electron's
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'set-exe-icon.ps1') -Exe (Join-Path $out 'SysPulse.exe') -Ico (Join-Path $root 'assets\syspulse.ico')
@@ -56,7 +59,7 @@ $toolsDir = Join-Path $app 'tools'
 $sha = [Security.Cryptography.SHA256]::Create()
 $list = Get-ChildItem $toolsDir -Recurse -File | ForEach-Object { $_.FullName.Substring($toolsDir.Length + 1).Replace('\', '/').ToLower() + ':' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() } | Sort-Object
 $toolsHash = ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($list -join "`n"))) | ForEach-Object { $_.ToString('x2') }) -join ''
-$electronVer = (Get-Content (Join-Path $root 'node_modules\electron\package.json') -Raw | ConvertFrom-Json).version
+$electronVer = (Get-Content (Join-Path $Electron 'package.json') -Raw | ConvertFrom-Json).version
 $min = [ordered]@{ name = $pkg.name; productName = $pkg.productName; version = $pkg.version; description = $pkg.description; main = $pkg.main; electron = $electronVer; toolsHash = $toolsHash }
 [IO.File]::WriteAllText((Join-Path $app 'package.json'), ($min | ConvertTo-Json))
 
@@ -109,6 +112,9 @@ Get-ChildItem $app | Where-Object { $_.Name -ne 'tools' } | ForEach-Object { Cop
 $major = $electronVer.Split('.')[0]
 $upd = Join-Path $dist "SysPulse-update-e$major.zip"
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $upd -CompressionLevel Optimal
+# The same file for people whose SysPulse still runs on an older Electron: they get the new app first, and it then
+# offers the newer Electron itself (see src\updates.js). All of these files go on the release.
+foreach ($old in 33) { if ($old -ne [int]$major) { Copy-Item $upd (Join-Path $dist "SysPulse-update-e$old.zip") } }
 Remove-Item $stage -Recurse -Force
 $tz = Join-Path $dist ('SysPulse-tools-' + $toolsHash.Substring(0, 12) + '.zip')
 Compress-Archive -Path $toolsDir -DestinationPath $tz -CompressionLevel Optimal

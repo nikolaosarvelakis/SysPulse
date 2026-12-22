@@ -8,8 +8,24 @@ const os = require('os');
 
 const HOME = os.homedir();
 const LOCAL = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
-// "Documents" can be moved (e.g. into OneDrive): try the usual places
-const DOCS = [path.join(HOME, 'Documents'), path.join(HOME, 'OneDrive', 'Documents'), path.join(HOME, 'OneDrive', 'Έγγραφα')].filter((p) => fs.existsSync(p));
+const ROAMING = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming');
+// "Documents" can be moved (another disk, OneDrive…): ask Windows where it is, and try the usual places too
+const winDocs = () => { try { return process.versions.electron ? require('electron').app.getPath('documents') : null; } catch { return null; } };
+const DOCS = [...new Set([winDocs(), path.join(HOME, 'Documents'), path.join(HOME, 'OneDrive', 'Documents'), path.join(HOME, 'OneDrive', 'Έγγραφα')])].filter((p) => p && fs.existsSync(p));
+// "Saved Games" can be moved the same way. Windows keeps its place in the registry (saved to a file: that keeps Greek letters right).
+let savedDirs = null;
+const savedGamesIn = (reg) => /"\{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4\}"="([^"]+)"/i.exec(reg || '')?.[1].replace(/\\\\/g, '\\') || null;
+function savedGames() {
+  if (savedDirs) return savedDirs;
+  let moved = null;
+  const tmp = path.join(os.tmpdir(), `syspulse-folders-${process.pid}.reg`);
+  try {
+    require('child_process').spawnSync('reg', ['export', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders', tmp, '/y'], { windowsHide: true, timeout: 3000 });
+    moved = savedGamesIn(fs.readFileSync(tmp, 'utf16le'));
+  } catch {}
+  try { fs.rmSync(tmp, { force: true }); } catch {}
+  return (savedDirs = [...new Set([moved, path.join(HOME, 'Saved Games')].filter(Boolean))]);
+}
 
 const read = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''); } catch { return null; } };
 const exists = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
@@ -373,6 +389,167 @@ function readCyberpunk(file) {
   return items;
 }
 
+// ---------- Minecraft (Java): options.txt in .minecraft, or in the launcher's own folder for each "instance".
+// The one saved last = the one you play.
+const subDirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } };
+function minecraftFile() {
+  const files = [path.join(ROAMING, '.minecraft', 'options.txt')];
+  for (const d of [path.join(HOME, 'curseforge', 'minecraft', 'Instances'), path.join(ROAMING, 'ModrinthApp', 'profiles'), path.join(ROAMING, 'PrismLauncher', 'instances')])
+    for (const i of subDirs(d)) files.push(path.join(i, 'options.txt'), path.join(i, '.minecraft', 'options.txt'), path.join(i, 'minecraft', 'options.txt'));
+  return newest(files);
+}
+function readMinecraft(file) {
+  const r = {};
+  for (const line of (read(file) || '').split(/\r?\n/)) {
+    const m = /^(\w+):(.*)$/.exec(line);
+    if (m) r[m[1]] = m[2].trim().replace(/^"(.*)"$/, '$1');
+  }
+  const items = [];
+  const res = /^(\d+)x(\d+)/.exec(r.fullscreenResolution || '');
+  if (res && r.fullscreen === 'true') push(items, 'Resolution', res[1] + ' x ' + res[2]);
+  push(items, 'Display mode', r.fullscreen == null ? null : r.fullscreen === 'true' ? 'Fullscreen' : 'Windowed');
+  push(items, 'V-Sync', onOff(r.enableVsync));
+  if (r.maxFps) push(items, 'Frame rate limit', Number(r.maxFps) >= 260 ? 'Unlimited' : r.maxFps + ' FPS'); // (260 = the end of the slider)
+  // newer versions write graphicsPreset with a word, older ones graphicsMode with a number
+  push(items, 'Quality preset', { fast: 'Fast', fancy: 'Fancy', fabulous: 'Fabulous!', custom: 'Custom' }[r.graphicsPreset] || { 0: 'Fast', 1: 'Fancy', 2: 'Fabulous!' }[r.graphicsMode]);
+  if (r.renderDistance) push(items, 'Render distance', r.renderDistance + ' chunks');
+  if (r.simulationDistance) push(items, 'Simulation distance', r.simulationDistance + ' chunks');
+  push(items, 'Entity distance', pct(r.entityDistanceScaling));
+  push(items, 'Smooth lighting', /^(true|false)$/.test(r.ao || '') ? onOff(r.ao) : null);
+  push(items, 'Clouds', { true: 'Fancy', fast: 'Fast', false: 'Off' }[r.renderClouds]);
+  push(items, 'Particles', ['All', 'Decreased', 'Minimal'][r.particles]);
+  push(items, 'Entity shadows', r.entityShadows != null ? onOff(r.entityShadows) : null);
+  push(items, 'Mipmap levels', r.mipmapLevels);
+  if (r.biomeBlendRadius) push(items, 'Biome blend', r.biomeBlendRadius === '0' ? 'Off' : (2 * r.biomeBlendRadius + 1) + ' x ' + (2 * r.biomeBlendRadius + 1));
+  items.raw = rawList(r, (k) => !/^(modelPart|hide)/.test(k) && (GFX.test(k) || /^(graphics|ao$|renderClouds|entityShadows|mipmap|biomeBlend|gamma|simulationDistance|entityDistance|prioritizeChunk)/i.test(k)));
+  return items;
+}
+
+// ---------- EA SPORTS FC 24-26: fcsetup.ini (KEY = value). FC 24 keeps it in Documents, newer ones in AppData\Local.
+function fcFile(n) {
+  return newest([path.join(LOCAL, 'EA SPORTS FC ' + n, 'fcsetup.ini'), ...inDocs('FC ' + n, 'fcsetup.ini')]);
+}
+function readFc(file) {
+  const r = {};
+  for (const line of (read(file) || '').split(/\r?\n/)) {
+    const m = /^(\w+)\s*=\s*(.*)$/.exec(line.trim());
+    if (m) r[m[1]] = m[2].trim();
+  }
+  const items = [];
+  const full = r.FULLSCREEN === '1';
+  // width 0 = picked by the game: the real one is in the list "mode_number" (number = width * 65536 + height)
+  let w = Number(r.RESOLUTIONWIDTH), h = Number(r.RESOLUTIONHEIGHT);
+  if (!w) {
+    const mode = !full ? '2' : r.WINDOWED_BORDERLESS === '1' ? '1' : '0';
+    const n = Number(new RegExp('(?:^|\\|)' + mode + '_(\\d+)').exec(r.RESOLUTION_FOR_DISPLAY_MODE_LIST || '')?.[1] || 0);
+    w = Math.floor(n / 65536); h = n % 65536;
+  }
+  if (w && h) push(items, 'Resolution', w + ' x ' + h);
+  push(items, 'Display mode', r.FULLSCREEN == null ? null : !full ? 'Windowed' : r.WINDOWED_BORDERLESS === '1' ? 'Borderless' : 'Fullscreen');
+  push(items, 'V-Sync', r.WAITFORVSYNC != null ? onOff(r.WAITFORVSYNC) : null);
+  // (MAX_FRAME_RATE is not shown as the FPS limit: a recording ran at 133 FPS and the file said 120)
+  push(items, 'Resolution scale', Number(r.RENDERING_SCALE) > 0 ? pct(r.RENDERING_SCALE) : null);
+  push(items, 'Dynamic resolution', r.DYNAMIC_RESOLUTION != null ? onOff(r.DYNAMIC_RESOLUTION) : null);
+  // rendering quality counts from 1 (0 = not chosen yet), the others from 0 (-1 = not chosen yet) — FC 26 checked against the game's menu
+  const Q = ['Low', 'Medium', 'High', 'Ultra'];
+  push(items, 'Rendering', Q[Number(r.RENDERINGQUALITY) - 1]);
+  for (const [k, n] of [['Crowd', 'CROWD_QUALITY'], ['Grass', 'GRASS_QUALITY'], ['Cloth', 'CLOTH_QUALITY']]) if (r[n]) push(items, k, Q[r[n]]);
+  push(items, 'Strand-based hair', { 0: 'Off', 1: 'On' }[r.STRAND_BASED_HAIR]);
+  push(items, 'Motion blur', { 0: 'Off', 1: 'On' }[r.MOTION_BLUR]);
+  items.raw = rawList(r, (k) => !/LOCALE|DISPLAY_MODE_LIST|WINDOWTITLE|OUTPUT_INDEX/.test(k)).map((x) => ({ k: x.k.toLowerCase().replace(/^./, (c) => c.toUpperCase()), v: x.v }));
+  return items;
+}
+
+// ---------- League of Legends: <game folder>\Config\game.cfg. Riot writes down where the game is installed.
+function lolFile() {
+  const pd = process.env.PROGRAMDATA || 'C:\\ProgramData';
+  const yaml = read(path.join(pd, 'Riot Games', 'Metadata', 'league_of_legends.live', 'league_of_legends.live.product_settings.yaml')) || '';
+  const dir = /^\s*product_install_full_path:\s*"?([^"\r\n]+?)"?\s*$/m.exec(yaml)?.[1];
+  return newest([dir, 'C:\\Riot Games\\League of Legends'].filter(Boolean).map((d) => path.join(d, 'Config', 'game.cfg')));
+}
+function readLol(file) {
+  const ini = iniSections(read(file) || '');
+  const g = ini.General || {}, p = ini.Performance || {};
+  const items = [];
+  if (Number(g.Width)) push(items, 'Resolution', g.Width + ' x ' + g.Height);
+  push(items, 'Display mode', { 0: 'Fullscreen', 1: 'Windowed', 2: 'Borderless' }[g.WindowMode]);
+  push(items, 'V-Sync', g.WaitForVerticalSync != null ? onOff(g.WaitForVerticalSync) : null);
+  // (FrameCapType is only a number and its meaning isn't confirmed, so the FPS limit is not shown)
+  const Q = ['Very Low', 'Low', 'Medium', 'High', 'Very High'];
+  for (const [k, n] of [['Characters', 'CharacterQuality'], ['Environment', 'EnvironmentQuality'], ['Effects', 'EffectsQuality']]) if (p[n]) push(items, k, Q[p[n]]);
+  if (p.ShadowQuality) push(items, 'Shadows', p.ShadowQuality === '0' ? 'Off' : Q[p.ShadowQuality]);
+  push(items, 'Anti-aliasing', p.EnableFXAA != null ? (onOff(p.EnableFXAA) === 'On' ? 'FXAA' : 'Off') : null);
+  items.raw = [...rawList(g, (k) => /^(Width|Height|WindowMode|WaitForVerticalSync|HideEyeCandy|ShowGodray|EnableLightFx)$/.test(k)), ...rawList(p)];
+  return items;
+}
+
+// ---------- Rainbow Six Siege: Documents\My Games\Rainbow Six - Siege\<account>\GameSettings.ini
+function siegeFile() {
+  return newest(inDocs('My Games', 'Rainbow Six - Siege').flatMap(subDirs).map((d) => path.join(d, 'GameSettings.ini')));
+}
+function readSiege(file) {
+  const ini = iniSections(read(file) || '');
+  const d = ini.DISPLAY_SETTINGS || {}, x = ini.DISPLAY || {}, q = ini.CUSTOM_QUALITY || {};
+  const items = [];
+  if (Number(d.ResolutionWidth)) push(items, 'Resolution', d.ResolutionWidth + ' x ' + d.ResolutionHeight);
+  push(items, 'Display mode', { 0: 'Fullscreen', 1: 'Windowed', 2: 'Borderless' }[d.WindowMode]); // (explained in the file itself)
+  push(items, 'V-Sync', { 0: 'Off', 1: 'On', 2: 'On (every 2nd frame)' }[d.VSync]);
+  if (x.FPSLimit != null) push(items, 'Frame rate limit', Number(x.FPSLimit) >= 30 ? Math.round(Number(x.FPSLimit)) + ' FPS' : 'Off'); // ("below 30 = no limit")
+  push(items, 'NVIDIA Reflex', { 0: 'Off', 1: 'On', 2: 'On + Boost' }[x.NVReflex]);
+  const preset = ini.QUALITY?.OverallQualityLevelName || ini.QUALITY_SETTINGS?.QualityPresetName;
+  if (preset && preset !== 'Custom') push(items, 'Quality preset', preset);
+  else {
+    // the separate settings count only when the preset is "Custom"
+    const T = ['Low', 'Medium', 'High', 'Very High', 'Ultra'];
+    for (const [k, n, list] of [['Textures', 'Texture', T], ['Level of detail', 'Geometry', T], ['Shading', 'Lighting', T.slice(0, 3)], ['Shadows', 'Shadow', T.slice(0, 4)],
+      ['Reflections', 'Reflection', T.slice(0, 3)], ['Effects', 'VFX', T.slice(0, 3)], ['Texture filtering', 'TextureFiltering', ['Linear', '2x', '4x', '8x', '16x']],
+      ['Lens effects', 'LensEffects', ['Off', 'Bloom', 'Bloom + lens flare']], ['Zoom depth of field', 'DOF', ['Off', 'On']]]) if (q[n]) push(items, k, list[q[n]]);
+    if (q.AO) push(items, 'Ambient occlusion', q.AO === '0' ? 'Off' : 'On');
+  }
+  items.raw = [...rawList(d, (k) => /Resolution|Refresh|Window|VSync|Aspect|FOV|Buffered/.test(k)), ...rawList(x, (k) => /FPSLimit|^NVReflex$|FSR|DLSS/.test(k)), ...rawList(q)];
+  return items;
+}
+
+// ---------- Forza Horizon 4 / 5 / 6: an XML file named UserConfigSelections (no extension); the Microsoft Store version keeps it elsewhere
+const FORZA = {
+  4: [['ForzaHorizon4', 'User_PCLocalStorageDirectory', 'ConnectedStorage'], ['Packages', 'Microsoft.SunriseBaseGame_8wekyb3d8bbwe', 'TempState', 'scratch', 'User_PCLocalStorageDirectory', 'ConnectedStorage']],
+  5: [['ForzaHorizon5', 'User_SteamLocalStorageDirectory', 'ConnectedStorage'], ['Packages', 'Microsoft.624F8B84B80_8wekyb3d8bbwe', 'LocalCache', 'Local', 'User_GamingLocalStorageDirectory', 'ConnectedStorage']],
+  6: [['ForzaHorizon6', 'LocalStorage_Shared']],
+};
+const forzaFile = (n) => newest(FORZA[n].map((p) => path.join(LOCAL, ...p, 'ForzaUserConfigSelections', 'UserConfigSelections')));
+function readForza(file, n) {
+  const t = read(file) || '';
+  const o = {}; // <option id="VSync" value="1"/>: the choices in the menu
+  for (const m of t.matchAll(/<option\s+id="(\w+)"\s+value="([^"]*)"/g)) o[m[1]] = m[2];
+  const tag = (k, attr = 'value') => new RegExp('<' + k + '\\b[^>]*\\s' + attr + '="([^"]*)"').exec(t)?.[1];
+  const items = [];
+  if (Number(tag('ResolutionWidth'))) push(items, 'Resolution', tag('ResolutionWidth') + ' x ' + tag('ResolutionHeight'));
+  push(items, 'Display mode', { 0: 'Windowed', 1: 'Fullscreen' }[tag('Fullscreen')]);
+  push(items, 'V-Sync', o.VSync != null ? (o.VSync === '0' ? 'Off' : 'On') : null);
+  push(items, 'HDR', o.EnableHDR != null ? onOff(o.EnableHDR) : null);
+  // upscaling: only WHICH one is on (the numbers of Quality / Balanced… aren't confirmed)
+  const on = (re) => Object.entries(o).some(([k, v]) => re.test(k) && Number(v) > 0);
+  if (Object.keys(o).some((k) => /^(DLSS|FSR\d*|XeSS)Mode$/.test(k)))
+    push(items, 'Upscaling', on(/^DLSSMode$/) ? 'DLSS' : on(/^DLAA$/) ? 'DLAA' : on(/^FSR\d*Mode$/) ? 'FSR' : on(/^XeSSMode$/) ? 'XeSS' : 'Off');
+  if (o.DLSSGMode != null) push(items, 'Frame generation', Number(o.DLSSGMode) > 0 ? 'On' : 'Off');
+  push(items, 'NVIDIA Reflex', { 0: 'Off', 1: 'On', 2: 'On + Boost' }[o.REFLEXMode]);
+  if (Object.keys(o).some((k) => /^RT\w+Quality$/.test(k))) push(items, 'Ray tracing', on(/^RT\w+Quality$/) ? 'On' : 'Off');
+  if (n === 6) {
+    // Forza Horizon 6: the number = the place in that setting's list (two public projects that list both agree)
+    const L = ['Low', 'Medium', 'High', 'Ultra', 'Extreme'], V = ['Very Low', ...L];
+    for (const [k, id, list] of [['Car detail', 'CarLOD', L], ['Environment textures', 'EnvStreamingTex', L], ['Environment geometry', 'GeometryQuality', V],
+      ['Reflections', 'ReflectionQuality', V], ['Screen space reflections', 'SSRQuality', ['Off', ...L]]]) if (o[id]) push(items, k, list[o[id]]);
+  } else {
+    // Horizon 4 / 5: the lists aren't confirmed, but the game writes the word itself for some settings (dynamicValue="Medium")
+    const word = (k) => { const w = tag(k, 'dynamicValue'); return w && w !== 'Default' ? w.replace(/([a-z])([A-Z])/g, '$1 $2') : null; };
+    push(items, 'Shadows', word('CSMShadowResolution'));
+    push(items, 'Reflections', word('EnvMapFrequencyScale'));
+    push(items, 'Screen space reflections', o.SSRQuality === '0' ? 'Off' : word('SSRQuality'));
+  }
+  items.raw = rawList(o);
+  return items;
+}
+
 // ---------- which reader for which game (process name without ".exe", any case)
 function locate(proc) {
   const p = String(proc || '').replace(/\.exe$/i, '');
@@ -382,9 +559,16 @@ function locate(proc) {
   if (lp === 'gta5' || lp === 'playgtav') { const f = newest(inDocs('Rockstar Games', 'GTA V', 'settings.xml')); return f && { game: 'GTA V', file: f, reader: readGta }; }
   if (lp === 'rdr2') { const f = newest(inDocs('Rockstar Games', 'Red Dead Redemption 2', 'Settings', 'system.xml')); return f && { game: 'Red Dead Redemption 2', file: f, reader: readRdr2 }; }
   if (/^(cod|cod\d+|blackops\w*|modernwarfare\w*|bo\d|mw\d)/i.test(p)) { const f = codFile(); return f && { game: 'Call of Duty', file: f, reader: readCod }; }
-  if (/^r5apex/i.test(p)) { const f = newest([path.join(HOME, 'Saved Games', 'Respawn', 'Apex', 'local', 'videoconfig.txt')]); return f && { game: 'Apex Legends', file: f, reader: readApex }; }
+  if (/^r5apex/i.test(p)) { const f = newest(savedGames().map((d) => path.join(d, 'Respawn', 'Apex', 'local', 'videoconfig.txt'))); return f && { game: 'Apex Legends', file: f, reader: readApex }; }
   if (lp === 'rocketleague') { const f = newest(inDocs('My Games', 'Rocket League', 'TAGame', 'Config', 'TASystemSettings.ini')); return f && { game: 'Rocket League', file: f, reader: readRocketLeague }; }
   if (lp === 'cyberpunk2077') { const f = newest([path.join(LOCAL, 'CD Projekt Red', 'Cyberpunk 2077', 'UserSettings.json')]); return f && { game: 'Cyberpunk 2077', file: f, reader: readCyberpunk }; }
+  if (lp === 'javaw' || lp === 'minecraft') { const f = minecraftFile(); return f && { game: 'Minecraft', file: f, reader: readMinecraft }; }
+  const fc = /^fc(2[4-6])(_trial|_showcase)?$/.exec(lp);
+  if (fc) { const f = fcFile(fc[1]); return f && { game: 'EA SPORTS FC ' + fc[1], file: f, reader: readFc }; }
+  if (lp === 'league of legends') { const f = lolFile(); return f && { game: 'League of Legends', file: f, reader: readLol }; }
+  if (/^rainbowsix(_vulkan|_dx11|_dx12)?$/.test(lp)) { const f = siegeFile(); return f && { game: 'Rainbow Six Siege', file: f, reader: readSiege }; }
+  const fh = /^forzahorizon([456])$/.exec(lp);
+  if (fh) { const n = Number(fh[1]), f = forzaFile(n); return f && { game: 'Forza Horizon ' + n, file: f, reader: (file) => readForza(file, n) }; }
   // any other Unreal Engine game
   const ue = unrealFile(p);
   return ue && { game: p.replace(/(-Win64-Shipping|-WinGDK-Shipping)$/i, '').replace(/Client$/i, ''), file: ue, reader: readUnreal };
@@ -457,10 +641,13 @@ function keySettings(items) {
 const NAMES = { ...FROSTBITE, gta5: 'GTA V', gta5_enhanced: 'GTA V Enhanced', playgtav: 'GTA V', rdr2: 'Red Dead Redemption 2', rocketleague: 'Rocket League',
   r5apex: 'Apex Legends', r5apex_dx12: 'Apex Legends', cyberpunk2077: 'Cyberpunk 2077', cod: 'Call of Duty', 'fortniteclient-win64-shipping': 'Fortnite',
   valorant: 'VALORANT', 'valorant-win64-shipping': 'VALORANT', cs2: 'Counter-Strike 2', eldenring: 'ELDEN RING', minecraft: 'Minecraft', javaw: 'Minecraft',
+  fc24: 'EA SPORTS FC 24', fc25: 'EA SPORTS FC 25', fc26: 'EA SPORTS FC 26', 'league of legends': 'League of Legends',
+  rainbowsix: 'Rainbow Six Siege', rainbowsix_vulkan: 'Rainbow Six Siege', rainbowsix_dx11: 'Rainbow Six Siege', rainbowsix_dx12: 'Rainbow Six Siege',
+  forzahorizon4: 'Forza Horizon 4', forzahorizon5: 'Forza Horizon 5', forzahorizon6: 'Forza Horizon 6',
   'tslgame': 'PUBG', 'escapethebackrooms-win64-shipping': 'Escape the Backrooms', 'nba2k25': 'NBA 2K25', 'ror2': 'Risk of Rain 2', 'riskofrain2': 'Risk of Rain 2' };
 function friendlyName(proc) {
   const p = String(proc || '').replace(/\.exe$/i, '');
   return NAMES[p.toLowerCase()] || p.replace(/(-Win64-Shipping|-WinGDK-Shipping)$/i, '').replace(/Client$/i, '') || null;
 }
 
-module.exports = { readSettings, presentItems, keySettings, friendlyName };
+module.exports = { savedGames, savedGamesIn, readSettings, presentItems, keySettings, friendlyName };

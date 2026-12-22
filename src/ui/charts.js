@@ -8,10 +8,10 @@
     for (let i = 0; i < 8; i++) C.s[i] = v(`--s${i + 1}`);
     Object.assign(C, { ink: v('--ink'), ink2: v('--ink-2'), muted: v('--muted'), grid: v('--grid'), axis: v('--axis'), surface: v('--surface'), pop: v('--pop'), w: v('--w') });
     Chart.defaults.color = C.muted;
+    Chart.defaults.font.family = window.cpFont.family; // (Setup → Customize → Font)
+    Chart.defaults.font.size = Math.round(11 * window.cpFont.k * 10) / 10;
   }
   recolor();
-  Chart.defaults.font.family = 'Bahnschrift, "Segoe UI", system-ui, sans-serif';
-  Chart.defaults.font.size = 11;
   Chart.defaults.animation = false;
 
   function fmtDur(sec) {

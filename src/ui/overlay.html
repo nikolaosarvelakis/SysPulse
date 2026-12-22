@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <title>SysPulse overlay</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="overlay.css">
 </head>
 <body>
 <div id="grid" class="ov-grid"></div>
-<script src="theme-boot.js"></script><!-- (only for the list of app colours: the panel's stripe) -->
+<script src="theme-boot.js"></script><!-- (the list of app colours for the panel's stripe, and the font) -->
 <script src="overlay-items.js"></script>
 <script>
 (() => {
@@ -51,8 +52,8 @@
     grid.innerHTML = html.join('');
   }
 
-  window.cp.getSettings().then((s) => { settings = s; lastKey = ''; render(); });
-  window.cp.onSettings((s) => { settings = s; lastKey = ''; render(); });
+  window.cp.getSettings().then((s) => { settings = s; window.cpApplyFont(s.font); lastKey = ''; render(); });
+  window.cp.onSettings((s) => { settings = s; window.cpApplyFont(s.font); lastKey = ''; render(); });
   window.cp.onSample((s) => {
     lastSample = s;
     fpsHist.push(s.fps ? s.fps.fps : null);

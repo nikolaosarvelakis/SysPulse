@@ -13,12 +13,12 @@ processor or your graphics card is holding your games back.
 - **Live readings** — CPU / GPU temperatures, usage, clocks, power, RAM and VRAM, every second.
 - **FPS** — FPS, 1% low and frame time of the game you're playing.
 - **In-game overlay** — FPS, temperatures, latency… on your game, in 4 styles (Boxes, Line, Panel, Cards), on the screen and in the corner you want, moved a little with the arrows if you like. On a laptop it can show the battery too.
-- **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus and loading screens out of the average FPS, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
-- **Bottleneck** — is the processor or the graphics card the limit, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
-- **Fans, Drives, Laptop** — every fan, SSD health and temperature, battery charge and health, and about how much battery each app used.
+- **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus, loading screens and cutscenes out of the average FPS, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
+- **Bottleneck** — is the processor or the graphics card the limit, and by how much, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
+- **Fans, Drives, Laptop** — every fan, SSD health and temperature, how full each drive is, battery charge and health, and about how much battery each app used.
 - **Screen time** — how long the screen is on each day, with sleep apart, week by week, or jump to any date.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
-- **Your look** — four app colors (Standard, White, Reverse, Black) and ten accent colours, °C or °F, and help texts you can hide. Drag the boxes and the charts where you want them.
+- **Your look** — four app colors (Standard, White, Reverse, Black), ten accent colours and five fonts, °C or °F, and help texts you can hide. Drag the boxes and the charts where you want them.
 - **Updates** — tells you when a new version is out and what changed, and updates itself with one click (only what changed is downloaded). You can read what changed in every version, also after updating.
 
 It only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
@@ -37,9 +37,11 @@ ray tracing, frame generation, resolution), so you can see what changed between 
 - Rocket League
 - STAR WARS Battlefront
 - STAR WARS Battlefront II
+- EA SPORTS FC 26
 
 **Read the same way, not tested in-game yet:** GTA V (Legacy), Red Dead Redemption 2, Cyberpunk 2077,
-Call of Duty, Battlefield 2042, Battlefield V, Battlefield 1, Battlefield 4.
+Call of Duty, Battlefield 2042, Battlefield V, Battlefield 1, Battlefield 4, Minecraft (Java), EA SPORTS FC 25,
+EA SPORTS FC 24, League of Legends, Rainbow Six Siege, Forza Horizon 6, Forza Horizon 5, Forza Horizon 4.
 
 Other Unreal Engine games: partly (resolution, display mode, FPS limit, quality levels).
 Any other game: FPS, 1% low, latency and bottleneck still work — the graphics settings can be filled in by hand.
@@ -89,6 +91,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ### Setup
 ![Setup](docs/screenshots/12-setup.png)
+![Customize](docs/screenshots/12b-customize.png)
 
 ### On a laptop — battery
 ![Laptop](docs/screenshots/13-laptop.png)
@@ -99,7 +102,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ## App colors
 
-The pictures above show **Standard**. In **Setup → App → App color** you can also pick White, Reverse or Black.
+The pictures above show **Standard**. In **Setup → Customize → App color** you can also pick White, Reverse or Black.
 
 ### White
 ![White: Dashboard](docs/screenshots/15-white-dashboard.png)

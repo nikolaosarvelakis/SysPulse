@@ -45,6 +45,7 @@
         ...(() => { const gb = Math.round(80 + Math.random() * 19), cb = Math.round(45 + Math.random() * 25); return { gpuBusy: gb, cpuBusy: cb, bound: gb >= 85 ? 'gpu' : cb >= 85 ? 'cpu' : 'limit' }; })() },
       rec: { active: false },
       // demo laptop: an SSD that doesn't share its health (like the ASUS laptop test)
+      hdUsed: { d0: 46.5 },
       drives: /laptop/.test(location.search) ? [{ key: '/nvme/0', name: 'Micron 2400 MTFDKBA512QFM', smart: false, temp: null, health: null, writtenGB: null, readGB: null, used: 83, read: 0.1, write: Math.round(Math.max(0, Math.sin(k / 9) * 25) * 10) / 10 }] : [
         { key: '/nvme/0', name: 'Samsung SSD 990 PRO 2TB', temp: Math.round(ct * 0.55 + 14), warnTemp: 81, critTemp: 84, health: 99, writtenGB: 41230, readGB: 52310, used: 61, read: Math.round(Math.max(0, Math.sin(k / 7) * 900) * 10) / 10, write: Math.round(Math.max(0, Math.sin(k / 11) * 120) * 10) / 10 },
         { key: '/nvme/1', name: 'INTEL SSDPEKNW010T8', temp: 36, health: 91, writtenGB: 18800, readGB: 22000, used: 74, read: 0, write: 0 },
@@ -77,11 +78,12 @@
       rpm: [...s.board.fans.map((f) => f.rpm), s.gpu.fans[0].rpm], pct: [...s.board.fans.map((f) => f.pct), s.gpu.fans[0].pct] });
   }
   // a pause menu (pointer showing, high FPS), a loading screen and an Alt+Tab
-  rows.forEach((r) => { r.cur = 0; });
+  rows.forEach((r) => { r.cur = 0; r.id = 0; });
+  for (let i = 1100; i < 1190; i++) Object.assign(rows[i], { id: i - 1100, fps: 88 + (i % 6), low: 74 }); // (a cutscene: nothing touched)
   for (let i = 300; i < 360; i++) Object.assign(rows[i], { cur: 1, fps: 236 + (i % 5), low: 200, gl: 38 });
   for (let i = 900; i < 940; i++) Object.assign(rows[i], { fps: 9 + (i % 4), low: 4, gl: 8, dr: 420 });
   for (let i = 1400; i < 1430; i++) Object.assign(rows[i], { fg: 0, cur: 1 });
-  const menusOnce = () => { if (window.Menus && !session.summary.pauses) { session.summary.pauses = Menus.detect(rows); session.summary.play = Menus.play(rows, session.summary.pauses, null, null, session.summary); } };
+  const menusOnce = () => { if (window.Menus && !session.summary.pauses) { session.summary.pauses = Menus.detect(rows); Object.assign(session.summary, Menus.summary(rows, null, null, { ...session.summary })); } };
   const curve = (i, src) => {
     const bins = {};
     rows.forEach((r) => { const b = Math.round((src === 'gpu' ? r.gt : r.ct) / 2) * 2; (bins[b] = bins[b] || []).push(r.pct[i]); });
@@ -134,7 +136,7 @@
     status: async () => /laptop/.test(location.search) ? ({ lhm: true, admin: true, cpuTemp: true, boardFans: false, fps: { running: true, error: null }, hotkeys: { record: 'ok', overlay: 'ok' },
       static: { laptop: true, pcMaker: 'ASUSTeK COMPUTER INC.', pcModel: 'ASUS TUF Gaming F15 FX507ZV4', gpu: 'Intel(R) UHD Graphics, NVIDIA GeForce RTX 4060 Laptop GPU', drives: ['nvme'], ramMTs: 4800, ramType: 'DDR5', ramSticks: 2 },
       dataDir: 'C:\\Users\\you\\AppData\\Roaming\\SysPulse' })
-    : ({ lhm: true, admin: /admin/.test(location.search), cpuTemp: true, boardFans: true, fps: /admin/.test(location.search) ? { running: true, error: null } : { running: false, error: 'needs-admin' }, hotkeys: { record: 'ok', overlay: 'ok' }, static: { gpu: 'NVIDIA GeForce RTX 5070', cpu: 'AMD Ryzen 7 5800XT 8-Core Processor', board: 'Micro-Star International Co., Ltd. MPG X570 GAMING PRO CARBON WIFI (MS-7B93)', bios: '1.J0', biosDate: '2024-03-12', ramMTs: 3200, ramRatedMTs: 3200, ramType: 'DDR4', ramSticks: 2, drives: ['nvme', 'hdd', 'nvme'] }, dataDir: 'C:\\Users\\you\\AppData\\Roaming\\syspulse' }),
+    : ({ lhm: true, admin: /admin/.test(location.search), cpuTemp: true, boardFans: true, fps: /admin/.test(location.search) ? { running: true, error: null } : { running: false, error: 'needs-admin' }, hotkeys: { record: 'ok', overlay: 'ok' }, static: { gpu: 'NVIDIA GeForce RTX 5070', cpu: 'AMD Ryzen 7 5800XT 8-Core Processor', board: 'Micro-Star International Co., Ltd. MPG X570 GAMING PRO CARBON WIFI (MS-7B93)', bios: '1.J0', biosDate: '2024-03-12', ramMTs: 3200, ramRatedMTs: 3200, ramType: 'DDR4', ramSticks: 2, drives: ['nvme', 'hdd', 'nvme'], hardDisks: [{ n: 0, name: 'SAMSUNG HD103SI', gb: 1000 }] }, dataDir: 'C:\\Users\\you\\AppData\\Roaming\\syspulse' }),
     history: async () => history,
     specs: async () => Object.assign({ displays: [{ label: 'Odyssey G61SH', width: 2560, height: 1440, hz: 240, primary: true }, { label: '24G4HRE', width: 1920, height: 1080, hz: 200, primary: false }] }, {"os":{"name":"Microsoft Windows 11 Pro","version":"26H2","build":"26300.9974","installed":"2024-10-27"},"cpu":{"name":"AMD Ryzen 7 5800XT 8-Core Processor","cores":8,"threads":16,"baseMHz":3801,"l2KB":4096,"l3KB":32768,"socket":"AM4"},"gpus":[{"name":"NVIDIA GeForce RTX 5070","vramGB":11.9,"driver":"32.0.16.2140","driverDate":"2026-11-21","resolution":"1920 x 1080","refreshHz":200}],"ram":{"totalGB":16,"type":"DDR4","modules":[{"slot":"DIMM 1","sizeGB":8,"speed":3200,"configured":3200,"maker":"Unknown","part":"CMW16GX4M2C3200C16"},{"slot":"DIMM 1","sizeGB":8,"speed":3200,"configured":3200,"maker":"Unknown","part":"CMW16GX4M2C3200C16"}]},"board":{"maker":"Micro-Star International Co., Ltd.","model":"MPG X570 GAMING PRO CARBON WIFI (MS-7B93)","version":"1.0","bios":"1.Q2","biosVendor":"American Megatrends International, LLC.","biosDate":"2026-07-27"},"drives":[{"driver":"Standard NVM Express Controller","driverBy":"Microsoft","driverVersion":"10.0.26100.9974","driverDate":"2006-06-21","name":"Samsung SSD 990 PRO 2TB","sizeGB":1863,"type":"SSD","bus":"NVMe","firmware":"8B2QJXD7"},{"driver":"Standard SATA AHCI Controller","driverBy":"Microsoft","driverVersion":"10.0.26100.9974","driverDate":"2006-06-21","name":"SAMSUNG HD103SI","sizeGB":931.5,"type":null,"bus":"SATA","firmware":"1AG01118"},{"driver":"Standard NVM Express Controller","driverBy":"Microsoft","driverVersion":"10.0.26100.9974","driverDate":"2006-06-21","name":"INTEL SSDPEKNW010T8","sizeGB":953.9,"type":"SSD","bus":"NVMe","firmware":"002C"}],"monitors":[{"name":"24G4HRE","maker":"AOC","year":2025},{"name":"Odyssey G61SH","maker":"SAM","year":2245}],"network":[{"name":"Intel(R) Wi-Fi 6 AX200 160MHz","speedMbps":522},{"name":"Intel(R) I211 Gigabit Network Connection","speedMbps":null},{"name":"Bluetooth Device (Personal Area Network)","speedMbps":3}]}),
     fanCurves: async () => { const o = {}; fans.forEach((f, i) => (o[f.key] = [36, 40, 44, 48, 52, 56, 60, 64, 68].map((t) => ({ temp: t, pct: Math.min(100, Math.round(25 + Math.max(0, t - 40) * (2 + i * 0.4))) })))); o['/gpu/fan/0'] = [40, 46, 52, 58, 64].map((t) => ({ temp: t, pct: Math.max(0, (t - 44) * 3) })); return o; },
@@ -153,7 +155,7 @@
       const B = { demo: [78, 0, 22, 0, null, 6.9, null, null], d2: [95, 3, 2, 0, null, 10.4, 116, null], d3: [88, 4, 8, 0, null, 5.2, null, null],
         d5: [20, 12, 18, 50, 'faster than your 240 Hz screen', 3.1, 214, null], rl: [0, 1, 99, 0, 'V-Sync 240 Hz', 1.76, null, 239], rdr: [95, 5, 0, 0, null, 10.56, 114, null] };
       const S = (id, name, game, h, fps, low, tags, shots = 0) => ({ id, name, startedAt: t(h), size: 182296, game, tags, shots,
-        summary: { ...session.summary, ...(id === 'demo' ? {} : { pauses: undefined, play: undefined }), avgFps: fps, low1: low, bottleneck: B[id] ? { gpu: B[id][0], cpu: B[id][1], limit: B[id][2], fast: B[id][3], why: B[id][4] || null,
+        summary: { ...session.summary, ...(id === 'demo' ? {} : { pauses: undefined, play: undefined, scenes: undefined, playScenes: undefined, playBoth: undefined }), avgFps: fps, low1: low, bottleneck: B[id] ? { gpu: B[id][0], cpu: B[id][1], limit: B[id][2], fast: B[id][3], why: B[id][4] || null,
           gpuMs: B[id][5], cpuFps: B[id][6], limitFps: B[id][7], seconds: id === 'rl' ? 4000 : 1500, v: 3 } : undefined } });
       return [
         S('demo', session.name, 'Fortnite', 0, session.summary.avgFps, session.summary.low1, { ...demoAuto, ...demoTags }, demoShots.length),
@@ -173,7 +175,7 @@
     // other demo sessions: the same one on higher settings (fewer FPS, hotter, more power)
     getSession: async (id) => (menusOnce(), id !== 'demo') ? { ...session, id, name: 'Fortnite · 29 Nov, 18:02', startedAt: session.startedAt - 26 * 3600e3, size: 170000, gameName: 'Fortnite',
       autoTags: { quality: ['Epic', 'High'], upscaling: 'DLSS Quality', rt: 'On', fg: 'Off', res: '2560 x 1440' }, tags: {}, shots: [], games: demoGames, changes: [],
-      summary: { ...session.summary, pauses: undefined, play: undefined, avgFps: 96, low1: 64, low01: 51, duration: 1500 },
+      summary: { ...session.summary, pauses: undefined, play: undefined, scenes: undefined, playScenes: undefined, playBoth: undefined, avgFps: 96, low1: 64, low01: 51, duration: 1500 },
       samples: rows.slice(0, 1500).map((r) => ({ ...r, fps: Math.round(r.fps * 0.76), low: Math.round(r.low * 0.73), ft: r.ft / 0.76, gt: r.gt + 6, gh: r.gh + 7, ct: r.ct - 2, gp: 248, sp: r.sp + 34, tp: r.tp + 38, vr: 9900,
         lat: r.lat * 1.25, pcl: r.pcl * 1.3, gb: Math.min(99, r.gb + 8), cb: r.cb - 12, bn: 'gpu' })) }
     : ({ ...session, size: 182296,

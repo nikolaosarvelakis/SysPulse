@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { keySettings, friendlyName } = require('./gamesettings');
+const Menus = require('./menus');
 
 // The game of a session and its 5 key settings: worked out from the game's settings file (auto),
 // and anything you set yourself in the session wins (s.tags)
@@ -14,7 +15,22 @@ function gameInfo(s) {
   for (const k of Object.keys(own)) if (own[k] != null && own[k] !== '' && !(Array.isArray(own[k]) && !own[k].length)) tags[k] = own[k];
   return { game: g?.game || friendlyName(s.summary?.game), autoTags: auto, tags };
 }
+// Sessions recorded before scenes were recognised: worked out when they are read (their files stay as they were)
+function withScenes(s) {
+  if (!s?.summary || s.summary.scenes || !s.samples?.length) return s;
+  try { Object.assign(s.summary, Menus.summary(s.samples, null, null, s.summary, s.summary.pauses || []), { scenesLater: true }); } catch {}
+  return s;
+}
+const noScenes = ({ scenes, playScenes, playBoth, scenesLater, ...rest }) => rest;
 const SAFE = /^[\w.-]+$/;
+const EDITS = ['name', 'tags', 'shots']; // what you can change in a session
+
+// A session's own name until you give it one: "Fortnite · 22 Dec, 15:11" (not "FortniteClient-Win64-Shipping")
+function autoName(s) {
+  const when = new Date(s.startedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const game = s.games?.[s.summary?.game]?.game || s.summary?.game;
+  return game ? `${game} · ${when}` : `Session · ${when}`;
+}
 
 class Store {
   constructor(dir) {
@@ -103,10 +119,29 @@ class Store {
     if (!file) return null;
     try {
       const b = fs.readFileSync(file);
-      return JSON.parse((file.endsWith('.gz') ? zlib.gunzipSync(b) : b).toString('utf8'));
+      const s = withScenes(JSON.parse((file.endsWith('.gz') ? zlib.gunzipSync(b) : b).toString('utf8')));
+      const live = this._live(s.id); // (being recorded right now: what you changed in it is newer than its last copy)
+      if (live) for (const k of EDITS) if (live[k] !== undefined) s[k] = live[k];
+      // Cut off while recording (the PC lost power, SysPulse was closed by force): nobody is recording it any more.
+      // Its last copy is a normal session, up to 30 s shorter
+      if (s.live && !live) { s.live = false; if (!s.name) s.name = autoName(s); }
+      return s;
     } catch {
       return null;
     }
+  }
+  // The session being recorded right now (the recorder keeps it in memory and saves a copy every 30 s)
+  _live(id) {
+    const s = this.recorder?.session;
+    return s && s.id === id ? s : null;
+  }
+  // Save what you changed in a session (name, key settings, screenshots). While it is being recorded the change goes
+  // to the recorder's own session too: otherwise its next copy would bring the old one back.
+  _saveEdit(s) {
+    const live = this._live(s.id);
+    if (!live) return this.saveSession(s);
+    for (const k of EDITS) if (s[k] !== undefined) live[k] = s[k];
+    this.recorder.lastSave = 0; // (saved with the next second)
   }
   sessionIds() {
     const ids = new Set();
@@ -120,7 +155,7 @@ class Store {
   saveSession(session) {
     const js = path.join(this.sessionsDir, session.id + '.json');
     const file = js + '.gz';
-    const data = Buffer.from(JSON.stringify(session));
+    const data = Buffer.from(JSON.stringify(session.summary?.scenesLater ? { ...session, summary: noScenes(session.summary) } : session));
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, zlib.gzipSync(data, { level: 6 }));
     fs.renameSync(tmp, file);
@@ -251,7 +286,7 @@ class Store {
     delete s.gameName; delete s.autoTags; delete s.size;
     s.tags = { ...(s.tags || {}), ...tags };
     for (const k of Object.keys(s.tags)) if (s.tags[k] == null) delete s.tags[k]; // null = back to automatic
-    this.saveSession(s);
+    this._saveEdit(s);
     return gameInfo(s).tags;
   }
 
@@ -274,7 +309,7 @@ class Store {
       fs.copyFileSync(f, path.join(dir, name));
       s.shots.push(name);
     }
-    this.saveSession(s);
+    this._saveEdit(s);
     return s.shots;
   }
   shotData(id, name) {
@@ -290,7 +325,7 @@ class Store {
     delete s.gameName; delete s.autoTags; delete s.size;
     try { fs.unlinkSync(path.join(this._shotsDir(id), name)); } catch {}
     s.shots = (s.shots || []).filter((x) => x !== name);
-    this.saveSession(s);
+    this._saveEdit(s);
     return s.shots;
   }
 
@@ -299,9 +334,9 @@ class Store {
     if (!s) return false;
     delete s.gameName; delete s.autoTags; delete s.size;
     s.name = String(name).slice(0, 80);
-    this.saveSession(s);
+    this._saveEdit(s);
     return true;
   }
 }
 
-module.exports = { Store };
+module.exports = { Store, autoName };

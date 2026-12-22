@@ -1,6 +1,7 @@
 // Measures FPS with Intel PresentMon (it watches every frame Windows shows).
 // PresentMon needs administrator rights. Without them, FPS stays empty.
 const { spawn, spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
 
@@ -66,9 +67,13 @@ class Fps {
     const args = ['--output_stdout', '--no_console_stats', ...metrics, '--stop_existing_session',
       '--session_name', this.session, '--no_track_input',
       ...[...IGNORE].flatMap((n) => ['--exclude', n])];
-    this.proc = spawn(EXE, args, { windowsHide: true });
+    let proc;
+    try { proc = spawn(EXE, args, { windowsHide: true }); } catch (e) { return this._cantStart(e); }
+    this.proc = proc;
     this.running = true;
     this.error = null;
+    // (never started: PresentMon.exe is gone or blocked, e.g. by an antivirus. SysPulse goes on without FPS)
+    proc.on('error', (e) => { if (proc.pid == null && this.proc === proc) this._cantStart(e); });
     this.proc.stdout.on('data', (d) => this._onData(d));
     // (error messages get their OWN text decoder: before, they shared the FPS one and could garble the FPS lines)
     const errDec = new StringDecoder('utf8');
@@ -85,8 +90,19 @@ class Fps {
       if (/access denied/i.test(this.error || '')) this._fixAccessDenied();
       // v2 options not understood by this PresentMon / no FPS column in its output → use the old format next time
       if (!this.useV1 && (this.v2Failed || (/unrecogni|invalid|unknown|usage/i.test(this.error || '') && !this.cols))) this.useV1 = true;
-      if (!this.stopped) setTimeout(() => this.start(true), 3000);
+      this._again(3000);
     });
+  }
+
+  _cantStart(e) {
+    this.running = false;
+    this.proc = null;
+    this.error = fs.existsSync(EXE) ? `blocked (${e.code || e.message})` : 'missing';
+    this._again(30000); // (it may come back: the antivirus gave it back, SysPulse was extracted again)
+  }
+  _again(ms) {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => { if (!this.stopped && !this.proc) this.start(true); }, ms);
   }
 
   // close trace sessions left over from before (this run's earlier ones, and the old fixed names —

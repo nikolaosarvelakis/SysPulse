@@ -123,7 +123,7 @@ function waiting() {
     cpu: !!soon && !s.cpuTemp,
     fans: !!soon && !s.boardFans,
     drives: !!soon && !lastS?.drives?.length,
-    fps: base || fps.paused || ((!fps.running || !!fps.error) && fps.error !== 'needs-admin' && now - (fpsAt || now) < 15000),
+    fps: base || fps.paused || ((!fps.running || !!fps.error) && !/^(needs-admin|missing|blocked)/.test(fps.error || '') && now - (fpsAt || now) < 15000),
   };
 }
 function status() {
@@ -153,16 +153,18 @@ function gpuFromWindows() {
   }
 }
 function createSplash() {
+  const { appColor, accent, font, tempUnit } = store.settings;
   splash = new BrowserWindow({
     width: 560, height: 420, frame: false, resizable: false, show: false, center: true,
-    backgroundColor: '#000000', skipTaskbar: false, title: 'SysPulse', icon: ICON,
+    backgroundColor: appColor === 'white' ? '#e3e6eb' : appColor === 'reverse' || appColor === 'black' ? '#000000' : '#292a2e', // (as in splash.html)
+    skipTaskbar: false, title: 'SysPulse', icon: ICON,
     webPreferences: { preload: PRELOAD },
   });
   pinDetails(splash);
   // The sensors need a few seconds to give the names of the processor and graphics card: show the ones from the last
   // start right away (the very first time: the ones Windows knows). The first reading corrects them if a part changed.
   const parts = store.settings.lastParts || {};
-  splash.loadFile(path.join(UI, 'splash.html'), { query: { f: store.settings.tempUnit === 'F' ? '1' : '', cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
+  splash.loadFile(path.join(UI, 'splash.html'), { query: { app: appColor || '', accent: accent || '', font: font || '', f: tempUnit === 'F' ? '1' : '', cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
   const remember = (s) => {
     if (!s?.cpu?.name || !s?.gpu?.name) return;
     sensors.off('sample', remember);
@@ -348,7 +350,7 @@ function overlayBounds(w, h) {
 let panel = null;
 function togglePanel() {
   if (panel && !panel.isDestroyed()) return closePanel();
-  const d = screen.getPrimaryDisplay().workArea;
+  const d = overlayDisplay().workArea; // the same screen as the overlay (Overlay page → screen)
   const w = Math.min(980, d.width - 40), h = Math.min(760, d.height - 40);
   panel = new BrowserWindow({
     x: d.x + d.width - w - 24, y: d.y + Math.round((d.height - h) / 2), width: w, height: h,
@@ -544,12 +546,13 @@ function updateHere() {
   if (!app.isPackaged || path.basename(app.getAppPath()).toLowerCase() !== 'app') return null;
   let toolsHash = null;
   try { toolsHash = JSON.parse(require('fs').readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).toolsHash || null; } catch {}
-  return { electronMajor: Number(process.versions.electron.split('.')[0]), toolsHash };
+  // canFull: the whole folder can be swapped too (SysPulse.exe still has its name)
+  return { electronMajor: Number(process.versions.electron.split('.')[0]), toolsHash, canFull: path.basename(process.execPath).toLowerCase() === 'syspulse.exe' };
 }
 // Download + check + unzip while SysPulse runs, then close; a small script swaps the folders and opens it again
 async function installUpdate() {
   if (updateBusy) return { ok: false, why: 'Already updating' };
-  if (!updateHere() || !updateInfo?.quick) return { ok: false, why: 'This copy of SysPulse can only be updated by downloading it.' };
+  if (!updateHere() || !(updateInfo?.quick || updateInfo?.engine)) return { ok: false, why: 'This copy of SysPulse can only be updated by downloading it.' };
   updateBusy = true;
   const updates = require('./updates');
   try {
@@ -557,7 +560,8 @@ async function installUpdate() {
     send(mainWin, 'update:progress', { stage: 'restart', pct: 100 });
     // (opened again the way it was opened: same data folder; no second Windows question if it was already answered)
     const args = process.argv.slice(1).filter((a) => a === '--elevated' || a.startsWith('--data-dir='));
-    if (!(await updates.launchSwap({ resDir: resDir(), exe: process.execPath, args, pid: process.pid, keepTools: p.keepTools }))) {
+    const swap = { resDir: resDir(), exe: process.execPath, args, pid: process.pid };
+    if (!(await (p.full ? updates.launchSwapFull({ ...swap, root: p.root }) : updates.launchSwap({ ...swap, keepTools: p.keepTools })))) {
       require('fs').rmSync(p.stage, { recursive: true, force: true });
       throw new Error("couldn't start the update step");
     }
@@ -742,7 +746,16 @@ function setupIpc() {
   });
   ipcMain.handle('sessions:list', () => store.listSessions());
   ipcMain.handle('sessions:get', (_e, id) => store.getSession(id));
-  ipcMain.handle('sessions:delete', (_e, id) => store.trashSession(id)); // (Undo: sessions:restore, until SysPulse restarts)
+  ipcMain.handle('sessions:delete', (_e, id) => {
+    // still recording it: stop first, or its next copy would bring it back (Undo gives the whole session back)
+    if (recorder.active && recorder.state().id === id) {
+      recorder.stop();
+      recSound(false);
+      broadcast('rec', recorder.state());
+      updateTray();
+    }
+    return store.trashSession(id);
+  }); // (Undo: sessions:restore, until SysPulse restarts)
   ipcMain.handle('sessions:restore', (_e, id) => store.restoreSession(id));
   ipcMain.handle('sessions:rename', (_e, id, name) => store.renameSession(id, name));
   ipcMain.handle('sessions:folder', () => shell.openPath(store.sessionsDir));
@@ -804,7 +817,10 @@ function setupIpc() {
       require('fs').writeFileSync(tmp, html);
       try { await win.loadFile(tmp); } finally { require('fs').rmSync(tmp, { force: true }); }
       await new Promise((res) => setTimeout(res, 400)); // (fonts)
-      require('electron').clipboard.writeImage(await captureTall(win, W, H, VH, k));
+      const img = await captureTall(win, W, H, VH, k);
+      const { clipboard, ClipboardItem } = require('electron');
+      if (clipboard.writeImage) clipboard.writeImage(img); // (Electron before 44)
+      else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
       return true;
     } finally {
       win.destroy();
@@ -1133,7 +1149,7 @@ app.whenReady().then(async () => {
     sensors.once('sample', () => (gotSample = true));
     const check = setInterval(() => {
       const elapsed = Date.now() - t0;
-      if ((elapsed > 5600 && gotSample) || elapsed > 12000) {
+      if ((elapsed > 4900 && gotSample) || elapsed > 12000) {
         clearInterval(check);
         if (mainWin) {
           mainWin.show();

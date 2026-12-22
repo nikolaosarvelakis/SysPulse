@@ -2,6 +2,21 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-22 — Clearer Bottleneck, scenes left out of FPS, fonts, more games (v0.3.0)
+
+- **Bottleneck — clearer answer:** instead of two numbers like 47 / 53, it says which part holds you back and by how much, for 1080p, 1440p and 4K. **Bottleneck overall** follows the resolution you pick. Upgrade options are folded: **Show upgrades** opens them.
+- **Sessions — scenes left out:** cutscenes, corners, replays and videos no longer count in the average FPS and the lows. They are grey on the FPS chart, and each session has a switch in case one is wrong. On by default; turn it off in Setup → **Leave out scenes from sessions**.
+- **More games:** SysPulse now reads the graphics settings of EA SPORTS FC 26, FC 25 and FC 24, Minecraft (Java), League of Legends, Rainbow Six Siege and Forza Horizon 4, 5 and 6. Only FC 26 is checked against the game's own menu so far.
+- **Setup — Customize:** app color, accent colour and the new **Font** choice have their own box. Five fonts: Bahnschrift (as before), Figtree, Poppins, Inter and MiSans.
+- **New startup animation.**
+- **Drives:** hard disks are listed too, with their size and how full they are. Their temperature and health are not read, so they can sleep. Two SSDs of the same model now show as two drives.
+- **Overlay settings panel:** it opens on the screen you chose for the overlay.
+- **Fix — editing while recording:** a new name, tags or screenshots added while a session records are kept. Deleting the session being recorded stops the recording first.
+- **Fix — session cut off:** if SysPulse or the PC stopped during a recording, that session shows as finished, not as recording for ever.
+- **Fix — FPS counter missing or blocked:** SysPulse no longer crashes. It says what is wrong and tries again by itself.
+- **Fix — Documents on another drive:** game settings are found there too.
+- **Newer Electron (45):** the engine SysPulse runs on, with its security fixes. **Update now** can bring a newer engine too from this version on. It makes the download bigger, 143 MB.
+
 ## 2026-12-20 — Menus left out of FPS, chart zoom (v0.2.12)
 
 - **Sessions — menus left out:** the average FPS and the lows no longer count the seconds in a game's menu, on a loading screen or after Alt+Tab. Those parts are grey on the FPS chart. Each session has a **Count them** switch in case one is wrong. On by default; turn it off in Setup → **Leave out menus & loading from sessions**.

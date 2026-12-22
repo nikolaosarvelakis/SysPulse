@@ -5,6 +5,7 @@ const { percentile } = require('./fps');
 const { readSettings, presentItems, friendlyName } = require('./gamesettings');
 const Bound = require('./bound');
 const Menus = require('./menus');
+const { autoName } = require('./store');
 
 const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
@@ -56,6 +57,7 @@ function sinceLastDiff(prev, now) {
 class Recorder {
   constructor(store) {
     this.store = store;
+    store.recorder = this; // (so a change to the session being recorded reaches it, see store._saveEdit)
     this.session = null;
     this.frames = [];
     this.fcount = [];
@@ -152,6 +154,7 @@ class Recorder {
       ...(dt.length ? { dt } : {}), dr, dw,
       // for menus / loading / Alt+Tab (menus.js): the game not in front (fg 0), the mouse pointer showing (cur 1)
       ...(f && sample.fg && f.pid && sample.fg !== f.pid ? { fg: 0 } : {}), ...(f && sample.cur != null ? { cur: sample.cur } : {}),
+      ...(f && sample.idle != null ? { id: sample.idle } : {}), // seconds since the last key / mouse / controller input (never which one)
       // laptop: battery %, plugged in (1) or on battery (0), and W in (+) / out (−)
       ...(b ? { bp: b.pct ?? null, ba: b.ac ? 1 : 0, bw: b.rate ?? null } : {}),
       rpm, pct,
@@ -219,9 +222,7 @@ class Recorder {
       }
     }
     s.summary = this._summary();
-    const when = new Date(s.startedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const gameName = s.games?.[s.summary.game]?.game || s.summary.game; // "Fortnite", not "FortniteClient-Win64-Shipping"
-    s.name = gameName ? `${gameName} · ${when}` : `Session · ${when}`;
+    if (!s.name) s.name = autoName(s);
     this.store.saveSession(s);
     this.session = null;
     this.frames = [];
@@ -303,8 +304,8 @@ class Recorder {
       low01: p999 ? Math.round(1000 / p999) : null,
       frames: this.frames.length,
       curves,
-      // menus, loading screens and Alt+Tab (menus.js), and the FPS without them (used when Setup → "Leave out menus" is on)
-      ...(() => { const parts = Menus.detect(rows); return parts.length ? { pauses: parts, play: Menus.play(rows, parts, this.frames, this.fcount) } : {}; })(),
+      // menus, loading screens, Alt+Tab and scenes (menus.js), and the FPS without them (Setup → "Leave out…", and each session's switches)
+      ...Menus.summary(rows, this.frames, this.fcount),
     };
   }
 }

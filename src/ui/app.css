@@ -23,7 +23,7 @@
   /* the PC case drawing (Fans) */
   --cs-body: #141516; --cs-edge: #34363a; --cs-front: #18191b; --cs-edge2: #2a2c30; --cs-chip: #1e2023; --cs-chip2: #3a3d42; --cs-lbl: #5d5c57; --cs-mut: #898781;
   --cs-fan: #1b1c1f; --cs-fan2: #3c3f44; --cs-ring: #0f1012; --cs-ring2: #2e3135; --cs-blade: #8d939b; --cs-hub: #2a2d31; --cs-off: #4a4e54;
-  font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; /* Bahnschrift: built into Windows, sporty look */
+  font-family: var(--font, Bahnschrift, "Segoe UI", system-ui, sans-serif); font-size-adjust: var(--font-adj, none); /* Bahnschrift: built into Windows, sporty look (Setup → Customize → Font for others) */
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--page); color: var(--ink); font-size: 14px; }
@@ -100,6 +100,9 @@ svg { flex: none; }
 .card.bn-good { border-color: rgba(95, 211, 95, 0.3); background-image: linear-gradient(180deg, rgba(95, 211, 95, 0.06), transparent 70%); }
 .card.bn-good h2 { color: var(--good-t2); }
 .banner.bn-laptop { background: rgba(120, 180, 255, 0.07); border-color: rgba(120, 180, 255, 0.3); }
+.bn-uph { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; padding-right: 58px; } /* (room for the move and hide buttons, which show when the mouse is on the card) */
+.bn-uph.shut { margin-bottom: 0; }
+.bn-uph .bn-fold { margin-left: auto; }
 .bn-fold { padding: 3px 10px; font-size: 11px; margin-left: 8px; vertical-align: 2px; }
 /* "Your games": fits its card (columns share the width, text wraps instead of running out of the box) */
 .bn-gh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-right: 64px; }
@@ -148,8 +151,6 @@ svg { flex: none; }
 .bn-bar .bn-c { right: 50%; background: var(--s1); }
 .bn-bar .bn-g { left: 50%; background: var(--s2); }
 .bn-mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
-.bn-pct { position: absolute; left: 50%; bottom: -15px; transform: translateX(-50%); font-size: 10.5px; font-weight: 700; color: var(--muted); white-space: nowrap; letter-spacing: 0.02em; opacity: 0; transition: opacity 0.15s; }
-.bn-row:hover .bn-pct, .bn-row.on .bn-pct { opacity: 1; }
 .bn-rv { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .bn-cpu { color: color-mix(in srgb, var(--s1) 72%, var(--hi)); } .bn-gpu { color: color-mix(in srgb, var(--s2) 85%, var(--hi)); } .bn-ok { color: var(--good-t); }
 .bn-src { justify-self: end; font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 3px 9px; border-radius: 99px; background: rgba(var(--w), 0.07); color: var(--muted); }
@@ -373,7 +374,17 @@ td:first-child { color: var(--ink); }
 .ac-mini.black { --m-page: #000; --m-box: #000; --m-side: linear-gradient(#c9cbd0, #c9cbd0) 50% 12px / 14px 7px no-repeat #000; }
 .ac-mini.black i:not(:first-child) { border: 1px solid #4a4a4e; }
 /* accent colour picker in Setup */
+/* Setup → Customize → Font: each name in its own letters */
+.font-pick { display: flex; gap: 8px; flex: none; }
+.font-opt { width: 108px; display: grid; gap: 1px; line-height: 1.3; padding: 8px 10px 9px; border-radius: 12px; border: 1px solid rgba(var(--w), 0.14); background: rgba(var(--w), 0.04); color: var(--ink); text-align: left; cursor: pointer; font-size: 13px; font-weight: 600; font-size-adjust: cap-height 0.71; }
+.font-opt[hidden] { display: none; }
+.font-opt :is(b, span, i) { white-space: nowrap; }
+.font-opt b { font-size: 21px; line-height: 1.25; font-weight: 700; } /* the same number in every font, to compare them */
+.font-opt i { font-style: normal; font-size: 11px; font-weight: 400; color: var(--muted); }
+.font-opt:hover { background: rgba(var(--w), 0.08); }
+.font-opt.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .accent-pick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+body:not(.panel-mode) .field > .accent-pick { flex: none; }
 .accent-sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer;
   background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); display: grid; place-items: center; font-size: 14px; font-weight: 800; color: var(--t); }
 .accent-sw[data-accent="black"] { box-shadow: inset 0 0 0 1px rgba(var(--w), 0.35); }
@@ -547,7 +558,7 @@ tr.hideable:hover .hide-btn { opacity: 1; }
 @container (max-width: 640px) { .case-wrap { grid-template-columns: minmax(0, 620px); } }
 @container (min-width: 640.1px) and (max-width: 860px) { .case-wrap:not(.editing) { grid-template-columns: minmax(0, 1fr) 270px; column-gap: 22px; } }
 .case-svg .case-side { fill: rgba(var(--w), 0.02); stroke: rgba(var(--w), 0.14); stroke-dasharray: 5 5; }
-.case-svg { width: 100%; height: auto; display: block; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; }
+.case-svg { width: 100%; height: auto; display: block; font-family: var(--font, Bahnschrift, "Segoe UI", system-ui, sans-serif); }
 .case-body { fill: var(--cs-body); stroke: var(--cs-edge); stroke-width: 2; }
 .case-front { fill: var(--cs-front); stroke: var(--cs-edge2); }
 .case-mb { fill: rgba(var(--w), 0.025); stroke: rgba(var(--w), 0.07); stroke-dasharray: 4 4; }

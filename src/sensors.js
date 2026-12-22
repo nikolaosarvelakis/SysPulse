@@ -199,10 +199,11 @@ class Sensors extends EventEmitter {
       return left.length === 1 && gen.size === 1 ? left[0].name : null;
     };
     this.raw = { storage: stS, battery: s.filter((x) => x.hw === 'Battery'), memory: s.filter((x) => x.hw === 'Memory') }; // (for diag.json)
-    const drives = [...new Set(stS.map((x) => x.hn))].map((name) => {
-      const d = stS.filter((x) => x.hn === name);
+    // One entry per drive, told apart by the library's id (/nvme/1), not by name: two SSDs of the same model have the same name
+    const driveId = (x) => x.id.match(/^\/[^/]+\/\d+/)?.[0] || x.hn;
+    const drives = [...new Set(stS.map(driveId))].map((key) => {
+      const d = stS.filter((x) => driveId(x) === key), name = d[0].hn;
       const f = (t, re) => num(pick(d, (x) => x.t === t && re.test(x.n))?.v);
-      const key = (d[0].id.match(/^\/[^/]+\/\d+/) || [d[0].id])[0]; // e.g. /nvme/0
       const pctUsed = f('Level', /Percentage Used/i); // NVMe: how much of its rated life is used
       const remaining = f('Level', /^Life$|Remaining Life/i); // life left (the library works it out for NVMe; SATA SSDs report it)
       const mb = (v) => (v == null ? null : Math.round((v / 1048576) * 10) / 10);
@@ -228,6 +229,12 @@ class Sensors extends EventEmitter {
         write: mb(f('Throughput', /Write/i)),
       };
     });
+    // Same name twice: add the disk number Windows uses too (Task Manager's "Disk 1"), so you know which one is hot
+    const names = drives.map((d) => d.name);
+    for (const d of drives) {
+      const n = /\/(\d+)$/.exec(d.key)?.[1];
+      if (n != null && names.filter((x) => x === d.name).length > 1) d.name += ` (Disk\u00a0${n})`; // (kept on one line)
+    }
 
     // ---- Laptop battery: Windows (plugged in, %, time left) + the hardware library (rate, capacity, wear)
     let battery = null;
@@ -262,6 +269,7 @@ class Sensors extends EventEmitter {
       t: Date.now(),
       fg: j.fg || 0,
       cur: j.cur === 0 || j.cur === 1 ? j.cur : null, // mouse pointer showing (1) or hidden (0) — for telling menus from play
+      idle: j.idl >= 0 ? j.idl : null, // seconds since the last key / mouse / controller input — for telling scenes from play
       screen: j.scr ?? -1, // 0 off, 1 on, 2 dimmed, -1 not known
       cpu: { name: this.static.cpu || cpuS[0]?.hn || null, temp: cpuTemp, load: cpuLoad, power: cpuPower != null ? Math.round(cpuPower * 10) / 10 : null, clock: cpuClock },
       gpu,
@@ -270,6 +278,7 @@ class Sensors extends EventEmitter {
       power: { total: cpuPower == null && gpu.power == null ? null : Math.round((cpuPower || 0) + (gpu.power || 0)) },
       board: { name: this.static.board || null, fans: boardFans, temps: boardTemps },
       drives,
+      hdUsed: j.hd || null, // hard disks: { d0: 46.4 } = % full of Windows' disk 0
       battery,
     };
   }

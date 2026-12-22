@@ -51,6 +51,88 @@
     return out.filter((p) => p.b - p.a >= MIN_LEN).map((p) => ({ a: Math.round(p.a * 10) / 10, b: Math.round(p.b * 10) / 10, k: p.k }));
   }
 
+  // Scenes: the game is in front and drawing, but it is not you playing (cutscenes, corners, replays, films).
+  // Games don't announce these either. Three signs, each used only where it can be trusted:
+  //   cut   = sports games (EA FC, PES, NBA 2K…): the match runs at one steady FPS, and the close-ups (corners, replays,
+  //           celebrations) fall far below it with the graphics card at full. Only when the match itself is that steady.
+  //   idle  = no key, mouse or controller touched for a while. Only if this session saw you using them most of the time
+  //           (a controller SysPulse can't see would make everything look like a scene).
+  //   still = the graphics card has almost nothing to draw although the game normally works it hard: a film, or a loading screen
+  const SPORTS = /^(fc\d{2}|fifa|pes\d|efootball|nba2k|madden|nhl)/i;
+  const IDLE_MIN = 8; // s without touching anything
+  const STILL_MIN = 5;
+
+  // parts = the menus found by detect(): a second is only ever one of the two
+  function scenes(rows, parts) {
+    if (!rows?.length) return [];
+    const game = rows.filter((r) => r.fps != null && r.fg !== 0 && !inAny(r.t, parts || []));
+    if (game.length < 20) return [];
+    const mid = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
+    const med = mid(game.map((r) => r.fps));
+    const steady = SPORTS.test(game[game.length >> 1].app || '') && game.filter((r) => Math.abs(r.fps - med) <= med * 0.04).length >= game.length * 0.55;
+    const gls = game.filter((r) => r.gl != null).map((r) => r.gl);
+    const works = gls.length > 0 && mid(gls) >= 60;
+    // seconds since the last key / mouse / controller input (kept since this version)
+    const inp = game.filter((r) => r.id != null);
+    const seen = inp.length >= game.length * 0.9 && inp.filter((r) => r.id <= 2).length >= inp.length * 0.4;
+    // the pointer always showing = strategy, card or menu games: waiting there is part of playing
+    const ptr = game.filter((r) => r.cur != null);
+    const useIdle = seen && !(ptr.length && ptr.filter((r) => r.cur === 1).length > ptr.length * POINTER_GAME);
+
+    const out = [];
+    const add = (a, b, k, gap) => {
+      const last = out[out.length - 1];
+      if (last && last.k === k && a - last.b <= gap) last.b = Math.max(last.b, b);
+      else out.push({ a, b, k });
+    };
+    const low = (r) => r && r.fps < med * 0.75 && (r.gl == null || r.gl >= 80);
+    if (steady) {
+      // from the first second that leaves the match's FPS to the last one before it is back
+      const off = (r) => r && r.fps < med * 0.93;
+      for (let i = 0; i < game.length; i++) {
+        if (!low(game[i])) continue;
+        let a = i, b = i;
+        while (off(game[a - 1]) && i - a < EDGE) a--;
+        while (off(game[b + 1])) b++;
+        add(game[a].t, game[b].t + 1, 'cut', GAP + 1);
+        i = b;
+      }
+    }
+    const cuts = out.filter((p) => p.b - p.a >= 2);
+    out.length = 0;
+    if (works) for (const r of game) if (r.gl != null && r.gl < 25) add(r.t, r.t + 1, 'still', GAP);
+    const stills = out.filter((p) => p.b - p.a >= STILL_MIN);
+    out.length = 0;
+    if (useIdle) for (const r of game) if (r.id >= IDLE_MIN) add(Math.max(0, r.t - r.id), r.t + 1, 'idle', GAP);
+    const idles = [...out];
+
+    // one list, in order, without the menus and without overlaps
+    const all = [];
+    let t0 = null, k0 = null, end = 0;
+    const kindAt = (r) => (r.fps == null || r.fg === 0 || inAny(r.t, parts || []) ? null : inAny(r.t, cuts) ? 'cut' : inAny(r.t, stills) ? 'still' : inAny(r.t, idles) ? 'idle' : null);
+    for (const r of rows) {
+      const k = kindAt(r);
+      if (k !== k0) { if (k0) all.push({ a: t0, b: Math.min(end, r.t), k: k0 }); t0 = r.t; k0 = k; }
+      end = r.t + 1;
+    }
+    if (k0) all.push({ a: t0, b: end, k: k0 });
+    const r1 = (v) => Math.round(v * 10) / 10;
+    return all.filter((p) => p.b - p.a >= 1).map((p) => ({ a: r1(p.a), b: r1(p.b), k: p.k }));
+  }
+
+  // Everything a session's summary keeps about both: the parts, and the FPS without the menus (play), without the scenes
+  // (playScenes) and without either (playBoth)
+  function summary(rows, frames, fcount, base, pauses) {
+    const parts = pauses || detect(rows), sc = scenes(rows, parts);
+    const out = { scenes: sc };
+    if (parts.length && !pauses) { out.pauses = parts; out.play = play(rows, parts, frames, fcount, base); }
+    if (sc.length) {
+      out.playScenes = play(rows, sc, frames, fcount, base);
+      if (parts.length) out.playBoth = play(rows, [...parts, ...sc], frames, fcount, base);
+    }
+    return out;
+  }
+
   const inAny = (t, parts) => parts.some((p) => t >= p.a && t < p.b);
 
   // FPS without those parts. frames + fcount (frames of each second, recorder only) give exact 1% / 0.1% lows;
@@ -87,13 +169,28 @@
       out.avgFps = scale(base?.avgFps, mean(fps), mean(allFps));
       out.low1 = scale(base?.low1, k1, a1);
       out.low01 = base?.low01 != null && k1 != null && a1 ? Math.round((base.low01 * k1) / a1) : null;
+      // each second's 1% low covers the last 2000 frames (fps.js), so it still carries a part that ended a few seconds ago.
+      // Enough seconds clear of that: their lower quarter is the session's 1% low (typically within 3%, checked on 24 sessions
+      // where every frame was known)
+      const clean = [];
+      let since = Infinity;
+      rows.forEach((r, i) => {
+        if (r.fps == null) since = Infinity; // (no game: the 2000 frames start again)
+        else if (!keep[i]) since = 0;
+        else { since += r.fps; if (since >= 2000 && r.low != null) clean.push(r.low); }
+      });
+      if (clean.length >= 20) {
+        clean.sort((a, b) => a - b);
+        out.low1 = Math.min(Math.round(clean[Math.floor(clean.length * 0.25)]), out.avgFps ?? Infinity);
+        out.low01 = base?.low01 != null && base?.low1 ? Math.round((base.low01 * out.low1) / base.low1) : null;
+      }
       out.approx = true;
     }
     return out;
   }
 
-  const NAMES = { away: 'Alt+Tab', menu: 'Menu', load: 'Loading' };
-  const api = { detect, play, inAny, NAMES };
+  const NAMES = { away: 'Alt+Tab', menu: 'Menu', load: 'Loading', cut: 'Scene', idle: 'Scene', still: 'Video / loading' };
+  const api = { detect, scenes, summary, play, inAny, NAMES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Menus = api;
 })(typeof window !== 'undefined' ? window : globalThis);

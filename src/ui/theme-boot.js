@@ -31,6 +31,33 @@ window.cpApplyAppColor = function (id) {
 };
 try { window.cpApplyAppColor(localStorage.getItem('coolpulse:app')); } catch {}
 
+// Font (Setup → Customize): the app, its charts and the overlay. Saved in settings.font, and kept in localStorage too, like the colours.
+// [id, name, family, height of its capitals, the small text on its button]. The sizes were drawn for Bahnschrift (0.71): every other font is scaled to look as big.
+const CAP = 0.71, BASE_FONT = 'Bahnschrift, "Segoe UI", system-ui, sans-serif';
+window.CP_FONTS = [
+  ['bahnschrift', 'Bahnschrift', null, CAP, 'Default'],
+  ['figtree', 'Figtree', 'Figtree', 0.7, 'Spotify style'],
+  ['poppins', 'Poppins', 'Poppins', 0.7, 'Instagram style'],
+  ['inter', 'Inter', 'Inter', 0.727, 'Apple style'],
+  ['misans', 'MiSans', 'MiSans', 0.74, 'By Xiaomi'],
+];
+window.cpFont = { id: null, family: BASE_FONT, k: 1 };
+window.cpApplyFont = function (id) {
+  const f = window.CP_FONTS.find((x) => x[0] === id) || window.CP_FONTS[0];
+  if (f[0] === window.cpFont.id) return false;
+  window.cpFont = { id: f[0], family: f[2] ? f[2] + ', ' + BASE_FONT : BASE_FONT, k: CAP / f[3] };
+  const st = document.documentElement.style;
+  st.setProperty('--font', window.cpFont.family);
+  st.setProperty('--font-adj', f[2] ? 'cap-height ' + CAP : 'none');
+  try { localStorage.setItem('coolpulse:font', f[0]); } catch {}
+  return true;
+};
+// for text drawn on a chart
+window.cpCanvasFont = (weight, size) => `${weight} ${Math.round(size * window.cpFont.k * 10) / 10}px ${window.cpFont.family}`;
+// the font's files are read (a chart drawn before that would use another font)
+window.cpFontReady = () => Promise.race([Promise.all([400, 600, 700].map((w) => document.fonts.load(window.cpCanvasFont(w, 12)).catch(() => 0))), new Promise((r) => setTimeout(r, 600))]);
+try { window.cpApplyFont(new URLSearchParams(location.search).get('font') || localStorage.getItem('coolpulse:font')); } catch {}
+
 // Accent colour (switches, sliders, buttons… — not the left menu). Chosen in Setup, saved in settings.accent,
 // and kept in localStorage too so the right colour shows from the first frame.
 // [id, name, colour, text colour on top of it]

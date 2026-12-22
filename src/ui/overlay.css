@@ -6,7 +6,7 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .ov-grid {
   --cw: 104px; --ch: 40px; --gap: 4px;
   display: inline-grid; grid-template-columns: repeat(4, auto); grid-template-rows: repeat(4, auto); gap: var(--gap);
-  transform-origin: top left; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; color: #ffffff; /* same font as the app */
+  transform-origin: top left; font-family: var(--font, Bahnschrift, "Segoe UI", system-ui, sans-serif); font-size-adjust: var(--font-adj, none); color: #ffffff; /* same font as the app */
 }
 /* label and number sit next to each other, in the middle of the box */
 .ov-item {
@@ -37,7 +37,7 @@ html.ov-win, html.ov-win body { margin: 0; height: 100%; background: transparent
 .ov-grid.nobg .ov-item { background: transparent; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 1px 3px #000, 1px 1px 0 #000, -1px -1px 0 #000; }
 
 /* ---------- Style "Line": everything in one thin line, each part (GPU, CPU, FPS…) in its own colour */
-.ov-line, .ov-panel, .ov-cards { position: absolute; width: max-content; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; color: #fff;
+.ov-line, .ov-panel, .ov-cards { position: absolute; width: max-content; font-family: var(--font, Bahnschrift, "Segoe UI", system-ui, sans-serif); font-size-adjust: var(--font-adj, none); color: #fff;
   font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
 .ov-line { display: flex; align-items: center; gap: 12px; padding: 4px 11px; border-radius: 7px; background: rgba(0, 0, 0, var(--op, 0.8)); }
 .ln-g { display: flex; align-items: baseline; gap: 6px; }

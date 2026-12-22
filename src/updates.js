@@ -10,6 +10,10 @@
 //   2. unzip into resources\app-new and check it is the right version
 //   3. a small script waits for SysPulse to close, swaps app-new in (the old one back if anything fails)
 //      and opens SysPulse again. Settings and sessions are in %APPDATA%\SysPulse and are not touched.
+//
+// A newer Electron (the engine SysPulse runs on) can't come with the small files. Then the same button downloads the full
+// zip and swaps everything in SysPulse's folder ("full"). A version from before this can only do the small update: it gets
+// the app first (SysPulse-update-e<its Electron>.zip), and the app then offers the engine as one last step ("engine").
 const https = require('https');
 const fs = require('fs');
 const os = require('os');
@@ -60,6 +64,17 @@ function quickFiles(release, here) {
   return { files, toolsHash, needTools, size: files.reduce((s, x) => s + x.size, 0) };
 }
 
+// The Electron version a release is built with: the highest N of its SysPulse-update-e<N>.zip files
+const engineOf = (release) => Math.max(0, ...(release.assets || []).map((a) => Number((/^SysPulse-update-e(\d+)\.zip$/.exec(a.name) || [])[1] || 0)));
+// The full zip, for a newer Electron — or null when this SysPulse already has it, or the file can't be checked
+function fullFiles(release, here) {
+  if (!here?.canFull || !(engineOf(release) > here.electronMajor)) return null;
+  const a = (release.assets || []).find((x) => x.name === 'SysPulse-portable.zip');
+  const sha256 = (/^sha256:([0-9a-f]{64})$/.exec(a?.digest || '') || [])[1];
+  if (!sha256) return null;
+  return { full: true, electron: engineOf(release), files: [{ name: a.name, url: a.browser_download_url, size: a.size, sha256 }], size: a.size };
+}
+
 // Every version newer than yours, newest first, each with its own list of changes (the release notes)
 async function check(current, here) {
   const r = await getJson(`https://api.github.com/repos/${REPO}/releases?per_page=30`);
@@ -68,6 +83,7 @@ async function check(current, here) {
   }
   const pub = r.data.filter((x) => !x.draft && !x.prerelease).sort((a, b) => (newer(a.tag_name, b.tag_name) ? -1 : 1));
   const rel = pub.filter((x) => newer(x.tag_name, current));
+  const mine = pub.find((x) => !newer(x.tag_name, current) && !newer(current, x.tag_name));
   // (+ how big each version is: the quick update for this SysPulse, and the full zip)
   const sizeOf = (x, re) => (x.assets || []).find((a) => re.test(a.name))?.size || null;
   const one = (x) => ({ version: x.tag_name.replace(/^v/i, ''), name: x.name || x.tag_name, date: x.published_at, notes: String(x.body || '').slice(0, 5000), url: x.html_url,
@@ -78,8 +94,10 @@ async function check(current, here) {
     checkedAt: Date.now(),
     latest: rel[0] ? rel[0].tag_name.replace(/^v/i, '') : current,
     url: rel[0] ? rel[0].html_url : `https://github.com/${REPO}/releases/latest`,
-    quick: rel[0] ? quickFiles(rel[0], here) : null,
-    releases: rel.slice(0, 10).map(one),
+    quick: rel[0] ? fullFiles(rel[0], here) || quickFiles(rel[0], here) : null,
+    // you have the latest app, but still on the older Electron
+    engine: !rel[0] && mine ? fullFiles(mine, here) : null,
+    releases: rel.slice(0, 10).map(one).map((x) => (fullFiles(rel[0], here) ? { ...x, upd: null } : x)), // (with a newer Electron it is the full zip)
     // the version you have and the ones before it (newest first), for "What changed" after updating
     history: pub.filter((x) => !newer(x.tag_name, current)).slice(0, 15).map(one),
   };
@@ -137,8 +155,9 @@ const rmrf = (p) => { try { fs.rmSync(p, { recursive: true, force: true }); } ca
 // Steps 1 + 2: download and unzip into resources\app-new. Returns what step 3 needs.
 //   info = the result of check(); resDir = SysPulse's resources folder; onProgress({ stage, pct })
 async function prepare(info, resDir, onProgress) {
-  const q = info?.quick;
+  const q = info?.quick || info?.engine;
   if (!q) throw new Error('no quick update for this version');
+  if (q.full) return prepareFull(info, q, resDir, onProgress);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'syspulse-update-'));
   const stage = path.join(resDir, 'app-new');
   try {
@@ -168,10 +187,103 @@ async function prepare(info, resDir, onProgress) {
   }
 }
 
+// The same for the full zip: unpacked in SysPulse's own folder (syspulse-new), so the swap is only renaming.
+const NEW = 'syspulse-new', OLD = 'syspulse-old';
+const freeMB = (dir) => { try { const s = fs.statfsSync(dir); return (s.bavail * s.bsize) / 1048576; } catch { return Infinity; } };
+function unzipFull(zip, dir) { // (.NET: much faster than Expand-Archive for the ~150 MB zip)
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+      '$ErrorActionPreference="Stop"; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:SP_ZIP, $env:SP_DST)'],
+    { env: { ...process.env, SP_ZIP: zip, SP_DST: dir }, windowsHide: true, timeout: 600000 },
+    (err) => (err ? reject(new Error("couldn't unpack the update")) : resolve()));
+  });
+}
+async function prepareFull(info, q, resDir, onProgress) {
+  const dir = path.dirname(resDir), stage = path.join(dir, NEW), f = q.files[0], mb = f.size / 1048576;
+  // (unpacked it is a little over twice the zip)
+  if (freeMB(dir) < mb * 3) throw new Error(`not enough free space on the disk SysPulse is on (it needs about ${Math.ceil(mb * 3)} MB for a moment)`);
+  if (freeMB(os.tmpdir()) < mb * 1.5) throw new Error(`not enough free space for the download (it needs about ${Math.ceil(mb * 1.5)} MB)`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'syspulse-update-'));
+  try {
+    rmrf(stage);
+    fs.mkdirSync(stage, { recursive: true }); // (fails here, before the download, if the folder can't be written to)
+    let done = 0;
+    await download(f, path.join(tmp, f.name), (n) => { done += n; onProgress?.({ stage: 'download', pct: Math.min(100, Math.round((done / q.size) * 100)) }); });
+    onProgress?.({ stage: 'unzip', pct: 100 });
+    await unzipFull(path.join(tmp, f.name), stage);
+    const root = path.join(stage, 'SysPulse'), appDir = path.join(root, 'resources', 'app');
+    const pkg = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
+    if (pkg.version !== info.latest) throw new Error(`the update is version ${pkg.version}, not ${info.latest}`);
+    for (const x of [path.join(root, 'SysPulse.exe'), path.join(root, 'icudtl.dat'), path.join(appDir, pkg.main || 'src/main.js'), path.join(appDir, 'tools')]) if (!fs.existsSync(x)) throw new Error('the update is incomplete');
+    return { stage, full: true, root, version: pkg.version };
+  } catch (e) {
+    rmrf(stage);
+    throw e;
+  } finally {
+    rmrf(tmp);
+  }
+}
+
+// Step 3 for the full zip. Everything of SysPulse is moved to syspulse-old and the new files take its place (only names that
+// are in the new version, so other files in that folder stay as they are). If a move fails, all of it goes back. And if the new
+// SysPulse doesn't start (it deletes update-result.txt when it does), the old one comes back too.
+const GONE = ['libEGL.dll', 'libGLESv2.dll']; // files of Electron 33 that newer ones don't have
+function launchSwapFull({ resDir, exe, args = [], pid, root }) {
+  const dir = path.dirname(resDir);
+  return runAfter(`
+$ErrorActionPreference = 'Stop'
+$dir = ${psq(dir)}; $exe = ${psq(exe)}; $new = ${psq(root)}; $old = Join-Path $dir '${OLD}'
+$mark = Join-Path $dir 'resources\\update-result.txt'
+try { Wait-Process -Id ${Number(pid)} -Timeout 30 -ErrorAction Stop } catch {}
+function Move-One($from, $to) { if (Test-Path -LiteralPath $from -PathType Container) { [IO.Directory]::Move($from, $to) } else { [IO.File]::Move($from, $to) } }
+$script:done = @()
+function Undo-All {
+  for ($i = $script:done.Count - 1; $i -ge 0; $i--) {
+    $d = $script:done[$i]
+    for ($k = 0; $k -lt 20; $k++) { try { Move-One $d[1] $d[0]; break } catch { Start-Sleep -Milliseconds 500 } }
+  }
+  $script:done = @()
+}
+# (SysPulse.exe first: it is the one still in use if SysPulse hasn't closed yet)
+$names = @('SysPulse.exe') + @(Get-ChildItem -LiteralPath $new -Force | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'SysPulse.exe' }) + @(${GONE.map(psq).join(',')})
+$moved = $false
+$until = (Get-Date).AddSeconds(60)
+while (-not $moved -and (Get-Date) -lt $until) {
+  try {
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    [void][IO.Directory]::CreateDirectory($old)
+    foreach ($n in $names) {
+      $t = Join-Path $dir $n; $o = Join-Path $old $n; $s = Join-Path $new $n
+      if (Test-Path -LiteralPath $t) { Move-One $t $o; $script:done += ,@($t, $o) }
+      if (Test-Path -LiteralPath $s) { Move-One $s $t; $script:done += ,@($s, $t) }
+    }
+    $moved = $true
+  } catch { Undo-All; Start-Sleep -Milliseconds 700 }
+}
+function Set-Mark($r) { try { Set-Content -LiteralPath $mark -Value $r -Encoding ascii } catch {} }
+Set-Mark $(if ($moved) { 'ok' } else { 'failed' })
+try { ${startLine(args)} } catch {} # (a broken file: the check below brings the old one back)
+if ($moved) {
+  $idle = 0
+  for ($k = 0; $k -lt 90 -and $idle -lt 12; $k++) {
+    Start-Sleep -Seconds 1
+    if (-not (Test-Path -LiteralPath $mark)) { break }
+    if (Get-Process -Name SysPulse -ErrorAction SilentlyContinue) { $idle = 0 } else { $idle++ }
+  }
+  if ($idle -ge 12) { # it never opened: back to the old one
+    try { Remove-Item -LiteralPath $mark -Force } catch {}
+    Undo-All
+    Set-Mark 'failed'
+    ${startLine(args)}
+  }
+}
+`);
+}
+
 // Step 3: a small PowerShell script that runs after SysPulse closes. It swaps the folders, keeps the old
 // version if anything goes wrong, writes the result for the next start and opens SysPulse again.
 function launchSwap({ resDir, exe, args = [], pid, keepTools }) {
-  const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+  const q = psq;
   const ps = `
 $ErrorActionPreference = 'Stop'
 $res = ${q(resDir)}; $exe = ${q(exe)}; $keepTools = $${keepTools ? 'true' : 'false'}
@@ -199,14 +311,21 @@ if ($moved) {
   }
 }
 try { Set-Content -LiteralPath (Join-Path $res 'update-result.txt') -Value $result -Encoding ascii } catch {}
-${args.length ? `Start-Process -FilePath $exe -ArgumentList ${args.map((a) => q(`"${a}"`)).join(',')}` : 'Start-Process -FilePath $exe'}
+${startLine(args)}
 `;
+  return runAfter(ps);
+}
+
+// ---------- both swaps: text for PowerShell, the line that opens SysPulse again, and running the script on its own
+const psq = (s) => `'${String(s).replace(/'/g, "''")}'`;
+const startLine = (args) => (args.length ? `Start-Process -FilePath $exe -ArgumentList ${args.map((a) => psq(`"${a}"`)).join(',')}` : 'Start-Process -FilePath $exe');
+function runAfter(ps) {
   const file = path.join(os.tmpdir(), `syspulse-swap-${Date.now()}.ps1`);
   // (with a BOM, so Windows PowerShell reads folder names with Greek or other letters correctly)
   fs.writeFileSync(file, String.fromCharCode(0xfeff) + ps + 'Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue' + String.fromCharCode(13, 10), 'utf8');
   // Started through Start-Process, so it is not SysPulse's child and keeps running after SysPulse closes.
   // Resolves once it has started (true) or couldn't (false).
-  const argList = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', `"${file}"`].map(q).join(',');
+  const argList = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', `"${file}"`].map(psq).join(',');
   return new Promise((resolve) => {
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList ${argList}`],
       { stdio: 'ignore', windowsHide: true });
@@ -218,6 +337,8 @@ ${args.length ? `Start-Process -FilePath $exe -ArgumentList ${args.map((a) => q(
 // At start: tidy what an update left behind, and say how the last update went ('ok' / 'failed' / null)
 function afterStart(resDir) {
   for (const d of ['app-old', 'app-failed', 'app-new']) rmrf(path.join(resDir, d));
+  // (the old engine is big: deleted in the background, a little later)
+  setTimeout(() => { for (const d of [OLD, NEW]) fs.rm(path.join(path.dirname(resDir), d), { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 }, () => {}); }, 15000);
   const f = path.join(resDir, 'update-result.txt');
   try {
     const r = fs.readFileSync(f, 'utf8').trim();
@@ -226,4 +347,4 @@ function afterStart(resDir) {
   } catch { return null; }
 }
 
-module.exports = { check, newer, prepare, launchSwap, afterStart, REPO };
+module.exports = { check, newer, prepare, launchSwap, launchSwapFull, afterStart, REPO };
