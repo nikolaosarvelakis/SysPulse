@@ -92,6 +92,8 @@ let store, recorder, curves, screenTime;
 const sensors = new Sensors();
 const fps = new Fps();
 const history = [];
+const { HourStats, valuesOf } = require('./hourstats');
+const hour = new HourStats(); // min / max / average of the last hour
 let fpsStarted = false;
 let lastOverlaySize = null;
 
@@ -510,7 +512,8 @@ function onSample(sample) {
   const lite = { ...sample, fps: f ? { ...f, frames: undefined } : null, rec: recorder.state() };
   history.push(lite);
   if (history.length > HISTORY_MAX) history.shift();
-  broadcast('sample', lite);
+  hour.add(sample.t || Date.now(), valuesOf(sample));
+  broadcast('sample', { ...lite, hour: hour.get() });
   writeDiag(lite);
 }
 

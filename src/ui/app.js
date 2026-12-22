@@ -20,7 +20,7 @@
     sessionZoom: 1, // session charts: x1 / x2 / x4 (drag to move)
     sessionPan: 0, // where the zoomed part starts (0 = beginning, 1 - 1/zoom = end)
     sessionId: null,
-    sessionChart: 'temps',
+    sessionChart: 'fps',
   };
   let charts = [];
   let pageAC = new AbortController();
@@ -56,11 +56,11 @@
   // in-game settings: Keyboard shortcuts folded away unless you open them with the arrow (remembered)
   const hkFolded = () => state.settings.panelHkHidden !== false;
   let ovDisplaysSeen = null; // (the screens, kept so the Overlay page draws its screen step at once)
-  // CPU + GPU watts
-  const totalW = (r) => r.power?.total ?? (r.cpu.power == null && r.gpu.power == null ? null : (r.cpu.power || 0) + (r.gpu.power || 0));
+  // CPU + GPU watts (nothing without the processor's: the sum would be far too low)
+  const totalW = (r) => r.power?.total ?? (r.cpu.power == null ? null : r.cpu.power + (r.gpu.power || 0));
   // Whole PC = CPU + GPU (measured) + the rest (motherboard, RAM, drives, fans — estimated). Falls back to CPU + GPU.
   const systemW = (r) => r.power?.system ?? totalW(r);
-  const powerSub = (s) => (s.power?.system != null ? 'Whole PC, estimated' : 'CPU + GPU');
+  const powerSub = (s) => (s.power?.system != null ? 'Whole PC, estimated' : systemW(s) != null ? 'CPU + GPU' : s.cpu.temp == null ? 'Needs setup' : "Can't be read on this PC");
 
   // °C or °F (Setup → App). Everything is measured and saved in °C: only what you see changes
   const isF = () => state.settings?.tempUnit === 'F';
@@ -257,6 +257,13 @@
     return `<div class="banner"><div><b>Some sensors are not available yet:</b> ${missing.join(', ')}.<br>Open Setup to see how to turn them on.</div><button class="btn" data-go="setup">Open Setup</button></div>`;
   }
 
+  // [min, max, average] of the last hour (main.js, hourstats.js). Until its first message comes: from the live history.
+  function lastHour(key, get) {
+    if (state.hour) return state.hour[key] || null;
+    const v = state.history.map(get).filter((x) => x != null);
+    return v.length ? [Math.min(...v), Math.max(...v), v.reduce((a, b) => a + b, 0) / v.length] : null;
+  }
+
   // Fans that have been seen spinning (or have a duty value) in the live history
   function liveFans() {
     const map = new Map();
@@ -333,29 +340,29 @@
       hasMem && { label: 'GPU memory', color: S[3], get: (r) => r.gpu.memTemp },
     ].filter(Boolean);
     $('#page').innerHTML = `
-      <div class="page-head"><div><h1>Temperatures</h1><p>Every temperature sensor the app can read.</p></div><div class="grow"></div>${hiddenBar('temps')}</div>
+      <div class="page-head"><div><h1>Temperatures</h1><p>Every temperature sensor the app can read. Min and max are from the last hour.</p></div><div class="grow"></div>${hiddenBar('temps')}</div>
       ${setupBanner()}
       <div class="tiles" id="tiles"></div>
       ${chartsArea('temps', [
         ['c-temps', card('CPU & GPU temperature', `${TU()} over time`, 'cT', tSeries, true), { w: 'full', h: 'l' }],
-        ['c-board', '<div class="card"><h2>Motherboard sensors</h2><div class="sub hint">Read from the motherboard chip (needs administrator + PawnIO). Min / max since the app started. Hover a row to hide it.</div><div id="mbt"></div></div>', { w: 'full', fixedHeight: true }],
+        ['c-board', '<div class="card"><h2>Motherboard sensors</h2><div class="sub hint">Read from the motherboard chip (needs administrator + PawnIO). Min and max are from the last hour. Hover a row to hide it.</div><div id="mbt"></div></div>', { w: 'full', fixedHeight: true }],
       ])}`;
     const up = liveChart('cT', tSeries, { unit: '°', suggestedMin: 30, suggestedMax: 85 });
     const draw = () => {
       const s = last();
       if (!s) return;
-      const mm = (get) => {
-        const v = state.history.map(get).filter((x) => x != null);
-        return v.length ? `min ${Math.round(tv(Math.min(...v)))}° · max ${Math.round(tv(Math.max(...v)))}°` : '';
+      const mm = (key, get) => {
+        const h = lastHour(key, get);
+        return h ? `min ${Math.round(tv(h[0]))}° · max ${Math.round(tv(h[1]))}°` : '';
       };
       const T = (id, html) => [id, hx('temps', id, html)];
       if (!state.dragTile) $('#tiles').innerHTML = ordered('temps', [
-        T('cpu', tile('CPU', f0(tv(s.cpu.temp)), TU(), mm((r) => r.cpu.temp) || 'Needs setup', tempChip(s.cpu.temp, 'cpu'))),
-        T('gpu', tile('GPU core', f0(tv(s.gpu.temp)), TU(), mm((r) => r.gpu.temp), tempChip(s.gpu.temp, 'gpu'))),
-        hasHot && T('gpu-hot', tile('GPU hot spot', f0(tv(s.gpu.hotspot)), TU(), mm((r) => r.gpu.hotspot))),
-        hasMem && T('gpu-mem', tile('GPU memory', f0(tv(s.gpu.memTemp)), TU(), mm((r) => r.gpu.memTemp))),
+        T('cpu', tile('CPU', f0(tv(s.cpu.temp)), TU(), mm('cpu', (r) => r.cpu.temp) || 'Needs setup', tempChip(s.cpu.temp, 'cpu'))),
+        T('gpu', tile('GPU core', f0(tv(s.gpu.temp)), TU(), mm('gpu', (r) => r.gpu.temp), tempChip(s.gpu.temp, 'gpu'))),
+        hasHot && T('gpu-hot', tile('GPU hot spot', f0(tv(s.gpu.hotspot)), TU(), mm('hot', (r) => r.gpu.hotspot))),
+        hasMem && T('gpu-mem', tile('GPU memory', f0(tv(s.gpu.memTemp)), TU(), mm('mem', (r) => r.gpu.memTemp))),
         // (only when the RAM sticks have a sensor: just the number, no chart)
-        hasRam && T('ram', tile('RAM', f0(tv(s.ram.temp)), TU(), mm((r) => r.ram?.temp))),
+        hasRam && T('ram', tile('RAM', f0(tv(s.ram.temp)), TU(), mm('ram', (r) => r.ram?.temp))),
       ].filter(Boolean));
       const mbt = $('#mbt');
       if (!mbt) return;
@@ -363,8 +370,8 @@
       mbt.innerHTML = names.length
         ? `<table><tr><th>Sensor</th><th>Now</th><th>Min</th><th>Max</th></tr>${names
             .map((n) => {
-              const vals = state.history.map((r) => r.board.temps.find((t) => t.name === n)?.v).filter((x) => x != null);
-              return hx('temps', 'mb:' + n, `<tr class="mb-row"><td>${esc(n)}</td><td>${f0(tv(s.board.temps.find((t) => t.name === n)?.v))} ${TU()}</td><td>${f0(tv(Math.min(...vals)))} ${TU()}</td><td>${f0(tv(Math.max(...vals)))} ${TU()}</td></tr>`);
+              const h = lastHour('mb:' + n, (r) => r.board.temps.find((t) => t.name === n)?.v) || [];
+              return hx('temps', 'mb:' + n, `<tr class="mb-row"><td>${esc(n)}</td><td>${f0(tv(s.board.temps.find((t) => t.name === n)?.v))} ${TU()}</td><td>${f0(tv(h[0]))} ${TU()}</td><td>${f0(tv(h[1]))} ${TU()}</td></tr>`);
             })
             .join('')}</table>`
         : '<div class="empty">No motherboard sensors yet. See Setup.</div>';
@@ -511,13 +518,13 @@
         : fpsBroken() ? `<div class="banner"><div><b>FPS can't be measured.</b> ${fpsBroken()}</div><button class="btn" data-ext="${PM_PAGE}">Open download page</button></div>`
         : !s?.fps ? '<div class="banner"><div><b>No game detected.</b> Start a game and click into it — the FPS of the window in front is shown. Tip: use <b>Borderless / Windowed fullscreen</b> so the overlay can show on top.</div></div>' : '';
       if (!s) return;
-      const v = state.history.map((r) => r.fps?.fps).filter((x) => x != null);
+      const avg = lastHour('fps', (r) => r.fps?.fps);
       const T = (id, html) => [id, hx('fps', id, html)];
       if (!state.dragTile) $('#tiles').innerHTML = ordered('fps', [
         T('fps-now', tile('FPS now', s.fps ? s.fps.fps : '--', '', s.fps ? esc(s.fps.app) : '—', '', 'big')),
         T('fps-low', tile('1% low', s.fps?.low1 ?? '--', '', 'Last few seconds')),
         T('fps-ft', tile('Frame time', s.fps ? f1(s.fps.frametime) : '--', 'ms', s.fps ? `Worst ${f1(s.fps.maxFrametime)} ms` : '')),
-        T('fps-avg', tile('Average', v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : '--', '', 'Since the app started')),
+        T('fps-avg', tile('Average', avg ? Math.round(avg[2]) : '--', '', 'Last hour')),
       ]);
     };
     draw();
@@ -1008,16 +1015,17 @@
         for (const f of byGroup[g]) {
           const now = fanOf(s, f.key);
           const pct = now?.pct;
-          const isOn = f.maxRpm > 0;
+          const h = lastHour('fan:' + f.key, (r) => fanOf(r, f.key)?.rpm);
+          const isOn = f.maxRpm > 0 || h?.[1] > 0;
           rows.push(`<tr class="${isOn ? '' : 'dim'}"><td><i class="ce-sw" style="background:${colorOf(f)}"></i>${esc(f.name)}</td>
             <td>${isOn ? (now ? now.rpm : '--') + ' RPM' : 'Not connected'}</td>
             <td><div class="bar-cell"><div class="mini-bar"><i style="width:${pct ?? 0}%;background:${colorOf(f)}"></i></div>${pct != null ? pct + '%' : '--'}</div></td>
-            <td>${isOn ? `${f.minRpm} – ${f.maxRpm} RPM` : '—'}</td>
+            <td>${isOn && h ? `${h[0]} – ${h[1]} RPM` : '—'}</td>
             <td>${ctrlText(now?.mode, f.src)}</td></tr>`);
         }
       }
       if ($('#fanTable')) $('#fanTable').innerHTML = fans.length
-        ? `<table class="fan-table"><tr><th>Fan</th><th>Speed now</th><th>Duty now</th><th>Range since start</th><th>Controlled by</th></tr>${rows.join('')}</table>
+        ? `<table class="fan-table"><tr><th>Fan</th><th>Speed now</th><th>Duty now</th><th>Range, last hour</th><th>Controlled by</th></tr>${rows.join('')}</table>
            <div class="sub hint" style="margin-top:8px">Empty fan headers (0 RPM) are hidden. GPU fans stop at low temperature on purpose ("0 RPM mode"). Rename a fan with <b>Place fans</b>.</div>`
         : '<div class="empty">No fans found yet. Motherboard fans need administrator + PawnIO (see Setup).</div>';
       const modes = s.board.fans.map((f) => f.mode).filter((m) => m && m !== 'Undefined');
@@ -1047,6 +1055,19 @@
   };
 
   // ---------------- sessions
+  // Search: capitals, accents and spaces don't matter ("rdr2", "battlefield6", "2560x1440"), and letters typed
+  // with the Greek keyboard on count as the same keys ("γτα" = gta)
+  const GR_KEYS = { α: 'a', β: 'b', ψ: 'c', δ: 'd', ε: 'e', φ: 'f', γ: 'g', η: 'h', ι: 'i', ξ: 'j', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ο: 'o', π: 'p', ρ: 'r', σ: 's', τ: 't', θ: 'u', ω: 'v', ς: 'w', χ: 'x', υ: 'y', ζ: 'z' };
+  const plain = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/×/g, 'x');
+  const findWords = (t) => plain(t).split(/\s+/).filter(Boolean);
+  function sessionHas(s, words, date) {
+    const hay = plain([s.game, s.name, s.summary?.game, date, String(tagLine(s.tags) || '').replace(/<[^>]*>/g, ' ')].join(' '));
+    const squeeze = (t) => t.replace(/[^\p{L}\p{N}]+/gu, '');
+    const tight = [s.game, s.name, s.summary?.game, s.tags?.res].map((t) => squeeze(plain(t))).join('|');
+    // (a short number is a whole number: "21 dec" is not PES2021, "battlefield 1" is not 1440p)
+    const has = (w) => /^\d{1,2}$/.test(w) ? new RegExp(`(^|\\D)${w}(?!\\d)`).test(hay) : hay.includes(w) || (squeeze(w).length > 2 && tight.includes(squeeze(w)));
+    return words.every((w) => has(w) || (/[α-ω]/.test(w) && has(w.replace(/[α-ω]/g, (c) => GR_KEYS[c] || c))));
+  }
   pages.sessions = async () => {
     if (state.savedCards) return savedCardsView();
     if (state.compare) return compareView(state.compare);
@@ -1060,8 +1081,8 @@
     const when = (s) => new Date(s.startedAt).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
     // Latest first: every session, newest on top, whatever the game
     // (the bar: this session's average FPS next to the fastest one in the list)
-    const topFps = Math.max(0, ...list.map((s) => s.summary?.avgFps || 0));
-    const fullRow = (s) => {
+    const topOf = (l) => Math.max(0, ...l.map((s) => s.summary?.avgFps || 0));
+    const fullRow = (s, topFps) => {
       const m = s.summary || {};
       const tl = tagLine(s.tags);
       return `<button class="session-row" data-id="${esc(s.id)}">
@@ -1084,9 +1105,13 @@
         <div class="c">›</div>
         <div class="fpsb gr-tags">${m.avgFps && best ? `<i style="width:${Math.max(2, Math.round((m.avgFps / best) * 100))}%" title="The longest bar is the fastest session of this game (${best} FPS)"></i>` : ''}<div class="tagline">${tagLine(s.tags) || '<span class="fd">No graphics settings saved</span>'}</div></div></button>`;
     };
+    // the search box: only the sessions with every word you typed, in the game, the name, the date or the graphics settings
+    if (list.length < 2) state.sessFind = '';
+    const bodyOf = (list) => {
     let body;
-    if (!list.length) body = '<div class="card"><div class="empty">No sessions yet. Press <b>Start recording</b>, play for a while, then press it again.</div></div>';
-    else if (!byGame) body = list.map(fullRow).join('');
+    if (!list.length && state.sessFind) body = `<div class="card"><div class="empty">No session matches "${esc(state.sessFind.trim())}".</div></div>`;
+    else if (!list.length) body = '<div class="card"><div class="empty">No sessions yet. Press <b>Start recording</b>, play for a while, then press it again.</div></div>';
+    else if (!byGame) { const top = topOf(list); body = list.map((s) => fullRow(s, top)).join(''); }
     else {
       const groups = new Map();
       for (const s of list) {
@@ -1102,10 +1127,15 @@
           <div class="gc-list ${more > 0 ? 'scrolls' : ''}">${ss.map((s) => gameRow(s, best)).join('')}</div>
           ${more > 0 ? `<div class="gc-more">↓ ${more} older — scroll the list</div>` : ''}</div>`, { w: 'half', fixedHeight: true }];
       }));
+      if (state.sessFind && !/data-cid=/.test(body)) body = '<div class="card"><div class="empty">This game is hidden. Bring it back with <b>Show hidden</b>, above.</div></div>';
     }
+    return body;
+    };
+    const found = () => { const q = findWords(state.sessFind); return q.length ? list.filter((s) => sessionHas(s, q, when(s))) : list; };
+    const countText = (n) => (findWords(state.sessFind).length ? `${n} of ${list.length} sessions` : `${fmtSize(total)} total`);
     $('#page').innerHTML = `
-      <div class="page-head"><div><h1>Sessions</h1><p>Press <b>Start recording</b> (top right) or <span class="kbd">${esc(hk().record)}</span> in a game${state.settings.recSound !== false ? ' (you hear a beep)' : ''}. When you stop, the whole session is saved here with its charts.</p></div>
-      <div class="grow"></div>${list.length ? `<span class="sz-total">${fmtSize(total)} total</span>` : ''}
+      <div class="page-head"><div><div class="h-row"><h1>Sessions</h1>${list.length > 1 ? `<label class="sess-find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input type="search" id="sessFind" placeholder="Search a game" aria-label="Search your sessions" maxlength="60" autocomplete="off" spellcheck="false" value="${esc(state.sessFind || '')}"></label>` : ''}</div><p>Press <b>Start recording</b> (top right) or <span class="kbd">${esc(hk().record)}</span> in a game${state.settings.recSound !== false ? ' (you hear a beep)' : ''}. When you stop, the whole session is saved here with its charts.</p></div>
+      <div class="grow"></div>${list.length ? `<span class="sz-total" id="sessCount">${countText(found().length)}</span>` : ''}
         ${byGame ? hiddenBar('sessions') : ''}
         <div class="seg" id="viewSeg" title="How to list the sessions"><button data-v="latest" class="${byGame ? '' : 'on'}">Latest first</button><button data-v="game" class="${byGame ? 'on' : ''}">By game</button></div>
         ${list.length > 1 ? `<button class="btn ${picking ? 'primary' : ''}" id="cmpBtn" title="Pick two sessions and see them side by side">Compare</button>` : ''}
@@ -1113,11 +1143,15 @@
         ${list.length > 1 || savedCards().length ? `<button class="btn sv-go" id="savedGo" title="The comparison cards you saved: open one to change it">Saved cards${savedCards().length ? ` (${savedCards().length})` : ''}</button>` : ''}</div>
       ${picking ? `<div class="banner pick-banner"><div><b>Compare: pick ${state.pick.length ? 'one more session' : 'two sessions'}</b> (${state.pick.length} of 2) — e.g. the same game on High and on Ultra, or DLSS Quality and Balanced.</div><button class="btn" id="pickCancel">Cancel</button></div>`
         : '<div class="sub hint" style="margin:-8px 0 12px">Sessions shorter than 20 seconds are not kept.</div>'}
-      <div class="session-list ${picking ? 'picking' : ''}">${body}</div>`;
+      <div class="session-list ${picking ? 'picking' : ''}"></div>`;
     $('#openFolder').onclick = () => cp.openSessionsFolder();
     if ($('#savedGo')) $('#savedGo').onclick = () => { state.pick = null; state.savedCards = true; render(); };
     if ($('#cmpBtn')) $('#cmpBtn').onclick = () => { state.pick = picking ? null : []; state.newCard = false; render(); };
     if ($('#pickCancel')) $('#pickCancel').onclick = () => { state.pick = null; if (state.newCard) { state.newCard = false; state.savedCards = true; } render(); };
+    const drawList = () => {
+    const show = found();
+    $('.session-list').innerHTML = bodyOf(show);
+    if ($('#sessCount')) $('#sessCount').textContent = countText(show.length);
     if (picking) $$('.session-row').forEach((b) => b.classList.toggle('picked', state.pick.includes(b.dataset.id)));
     // each game's list is exactly as tall as its first N sessions (rows can be 1 or 2 lines tall)
     $$('.gc-list.scrolls').forEach((l) => {
@@ -1130,19 +1164,26 @@
         if (more) more.classList.toggle('done', end);
       };
     });
+    $$('.session-row').forEach((b) => (b.onclick = () => openRow(b.dataset.id)));
+    };
     $('#viewSeg').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       cp.setSettings({ sessionsView: b.dataset.v }).then((s) => { state.settings = s; render(); });
     };
-    $$('.session-row').forEach((b) => (b.onclick = () => {
-      const id = b.dataset.id;
+    const openRow = (id) => {
       if (!picking) { state.sessionId = id; state.sessionBack = null; return render(); }
       // compare mode: click to pick / un-pick; the second pick opens the comparison
       state.pick = state.pick.includes(id) ? state.pick.filter((x) => x !== id) : [...state.pick, id];
       if (state.pick.length === 2) { state.compare = state.pick; state.pick = null; state.compareSwap = false; state.compareCard = !!state.newCard; state.cardId = null; }
       render();
-    }));
+    };
+    const box = $('#sessFind');
+    if (box) {
+      box.oninput = () => { state.sessFind = box.value; drawList(); };
+      box.onkeydown = (e) => { if (e.key === 'Escape' && box.value) { e.stopPropagation(); box.value = state.sessFind = ''; drawList(); } };
+    }
+    drawList();
     onTick = null;
   };
 
@@ -1775,8 +1816,8 @@
   }
 
   const SESSION_CHARTS = [
-    { id: 'temps', name: 'Temperatures', sub: '°C over the whole session', unit: '°', sugMin: 30, series: [['CPU', 'ct'], ['GPU core', 'gt'], ['GPU hot spot', 'gh']] },
     { id: 'fps', name: 'FPS', sub: 'Average FPS each second and the 1% low', unit: '', sugMin: 0, series: [['FPS', 'fps'], ['1% low', 'low', true]] },
+    { id: 'temps', name: 'Temperatures', sub: '°C over the whole session', unit: '°', sugMin: 30, series: [['CPU', 'ct'], ['GPU core', 'gt'], ['GPU hot spot', 'gh']] },
     { id: 'graphics', name: 'Graphics', panel: true }, // the game's graphics settings + your screenshots (not a chart)
     { id: 'usage', name: 'Usage', sub: 'CPU, GPU and RAM, %', unit: '%', min: 0, max: 100, series: [['CPU', 'cl'], ['GPU', 'gl'], ['RAM', 'rl']] },
     { id: 'vram', name: 'VRAM', sub: 'GB used — near the top, the game may stutter', unit: ' GB', sugMin: 0, vram: true, series: [['VRAM used', 'vrg']] },
@@ -1812,7 +1853,7 @@
     const b = boundShare(rows);
     if (!b) return tile('Bottleneck', '--', '', 'Not recorded (older session)');
     const others = BOUND_KEYS.filter((k) => k !== b.main && b[k] > 0).map((k) => `${BOUND_NAME[k]} ${b[k]}%`).join(' · ');
-    return tile('Bottleneck', boundShort(b.main), `${b[b.main]}%`, `${BOUND_NAME[b.main]}${boundHint(b.main, why)} of the time${others ? ' · ' + others : ''}`, boundChip(b.cpu));
+    return tile('Bottleneck', boundShort(b.main), `${b[b.main]}%`, `${BOUND_NAME[b.main]} ${b[b.main]}% of the time${boundHint(b.main, why)}${others ? ' · ' + others : ''}`, boundChip(b.cpu));
   }
 
   // Setup → "Leave out menus & loading": a session's FPS numbers without them (menus.js, worked out when it was recorded).
@@ -1829,7 +1870,10 @@
     if (!p) return s;
     return { ...s, summary: { ...s.summary, fps: p.fps, avgFps: p.avgFps, low1: p.low1, low01: p.low01 } };
   }
-  const getSession = (id) => cp.getSession(id).then(playView);
+  // Older sessions recorded without the processor's watts (no PawnIO) have a total that is far too low: not shown
+  const honestPower = (s) => (s?.samples?.length && !s.samples.some((r) => r.cp != null) && s.samples.some((r) => r.sp != null || r.tp != null)
+    ? { ...s, samples: s.samples.map((r) => ({ ...r, sp: null, tp: null })) } : s);
+  const getSession = (id) => cp.getSession(id).then((s) => playView(honestPower(s)));
   const listSessions = () => cp.listSessions().then((l) => l.map(playView));
 
   async function sessionDetail(id) {
@@ -1857,7 +1901,10 @@
       if (c.arr) return rows.some((r) => (r[c.arr] || []).some((v) => v != null));
       return c.series.some(([, k]) => rows.some((r) => r[k] != null));
     };
-    if (!SESSION_CHARTS.find((c) => c.id === state.sessionChart)) state.sessionChart = 'temps';
+    // FPS first; a session without FPS opens on its temperatures (only that one: the next opens on FPS again)
+    if (state.chartNoFps || !SESSION_CHARTS.find((c) => c.id === state.sessionChart)) state.sessionChart = 'fps';
+    state.chartNoFps = state.sessionChart === 'fps' && !has(SESSION_CHARTS.find((c) => c.id === 'fps'));
+    if (state.chartNoFps) state.sessionChart = 'temps';
 
     $('#page').innerHTML = `
       <button class="back" id="back">‹ ${state.sessionBack === 'bottleneck' ? 'Bottleneck' : 'All sessions'}</button>
@@ -1942,7 +1989,7 @@
       inp.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
       inp.onblur = () => done(true);
     };
-    $$('.chart-list button').forEach((b) => (b.onclick = () => { state.sessionChart = b.dataset.c; $$('.chart-list button').forEach((x) => x.classList.toggle('on', x === b)); drawSessionChart(); }));
+    $$('.chart-list button').forEach((b) => (b.onclick = () => { state.sessionChart = b.dataset.c; state.chartNoFps = false; $$('.chart-list button').forEach((x) => x.classList.toggle('on', x === b)); drawSessionChart(); }));
 
     // ---- Graphics settings of each game in this session (read from the game's own settings file + measured by PresentMon)
     const games = Object.values(s.games || {}).sort((a, b) => (b.app === m.game) - (a.app === m.game));
@@ -2109,12 +2156,12 @@
     // Setup → Leave out menus: under the FPS charts, what was left out and a switch for this session (in case it got it wrong)
     const menuRow = () => {
       const total = (parts) => { const by = {}; for (const x of parts) by[Menus.NAMES[x.k]] = (by[Menus.NAMES[x.k]] || 0) + (x.b - x.a); return Object.entries(by).map(([k, sec]) => `${k} ${fmtDur(Math.round(sec))}`).join(' · '); };
-      const row = (id, parts, kept, p, look, tip) => `<div class="menu-row"><div><b>${kept ? 'Counted in the FPS' : 'Left out of the FPS'}:</b> ${total(parts)} <span class="fd">(${look})</span>
+      const row = (id, parts, kept, p, look, tip) => `<div class="menu-row"><div><i class="mr-sw ${id === 'menuKeep' ? 'menu' : 'scene'}"></i><b>${kept ? 'Counted in the FPS' : 'Left out of the FPS'}:</b> ${total(parts)}${look ? ` <span class="fd">(${look})</span>` : ''}
           <div class="fd">${kept ? `Without ${id === 'menuKeep' ? 'them' : 'these scenes'}: ` : 'Now: '}${p.avgFps} FPS average, 1% low ${p.low1}${p.approx ? ' (approx.)' : ''}. ${tip}</div></div>
         <label class="switch" title="Leave these parts out of this session's FPS"><input type="checkbox" id="${id}" ${kept ? '' : 'checked'}><span></span></label><span class="fd">Leave out</span></div>`;
       const now = playOf(s), a = skipsMenus(s), b = skipsScenes(s);
-      return (state.settings.skipMenus !== false && m.play ? row('menuKeep', m.pauses || [], !a, a ? now : (b && m.playBoth) || m.play, 'grey on the chart', 'Wrong? Use the switch.') : '')
-        + (m.playScenes ? row('sceneKeep', m.scenes, !b, b ? now : (a && m.playBoth) || m.playScenes, b ? 'grey on the chart' : 'striped on the chart', 'Cutscenes, corners, replays and videos. Wrong? Use the switch.') : '');
+      return (state.settings.skipMenus !== false && m.play ? row('menuKeep', m.pauses || [], !a, a ? now : (b && m.playBoth) || m.play, '', 'Wrong? Use the switch.') : '')
+        + (m.playScenes ? row('sceneKeep', m.scenes, !b, b ? now : (a && m.playBoth) || m.playScenes, b ? '' : 'striped on the chart', 'Cutscenes, corners, replays and videos. Wrong? Use the switch.') : '');
     };
     // (true / false per session: settings are merged, so a removed key would stay on)
     const menuKeepSwitch = () => {
@@ -2206,11 +2253,12 @@
         gets = getters.map((_, i) => (p) => p.v[i]);
       }
       // Menus, loading screens, Alt+Tab (Setup → Leave out menus): grey bands on the FPS charts, with their name on top
-      // Scenes (cutscenes, corners, replays): striped while they count, grey when left out
+      // Scenes (cutscenes, corners, replays): striped while they count, a bluish grey when left out (the menus are a plain grey)
       const fpsChart = c.id === 'fps' || c.id === 'frametime';
       const menuParts = fpsChart && state.settings.skipMenus !== false ? m.pauses || [] : [], sceneParts = fpsChart ? m.scenes || [] : [];
       const parts = [...menuParts, ...sceneParts], menuChart = parts.length > 0;
       const out = [...(skipsMenus(s) ? menuParts : []), ...(skipsScenes(s) ? sceneParts : [])]; // the parts that don't count now
+      const GREY = { menu: '172, 170, 167', scene: '118, 131, 154' }, greyOf = (p) => (sceneParts.includes(p) ? GREY.scene : GREY.menu);
       const menuBands = {
         id: 'menuBands',
         beforeDatasetsDraw(chart) {
@@ -2224,18 +2272,18 @@
             if (sceneParts.includes(p) && !out.includes(p)) {
               ctx.save();
               ctx.beginPath(); ctx.rect(x0, a.top, x1 - x0, a.bottom - a.top); ctx.clip();
-              ctx.fillStyle = 'rgba(150, 150, 158, 0.08)'; ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top);
-              ctx.strokeStyle = 'rgba(150, 150, 158, 0.28)'; ctx.lineWidth = 1; ctx.beginPath();
+              ctx.fillStyle = `rgba(${GREY.scene}, 0.08)`; ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top);
+              ctx.strokeStyle = `rgba(${GREY.scene}, 0.36)`; ctx.lineWidth = 1; ctx.beginPath();
               const h = a.bottom - a.top;
               for (let q = Math.floor((x0 - h) / 9) * 9; q < x1; q += 9) { ctx.moveTo(q, a.bottom); ctx.lineTo(q + h, a.top); }
               ctx.stroke(); ctx.restore();
             } else {
-              ctx.fillStyle = 'rgba(150, 150, 158, 0.22)';
+              ctx.fillStyle = `rgba(${greyOf(p)}, 0.26)`;
               ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top);
             }
             ctx.font = window.cpCanvasFont(600, 11);
             if (x1 - x0 > Math.max(46, ctx.measureText(Menus.NAMES[p.k] || '').width + 8)) {
-              ctx.fillStyle = 'rgba(200, 200, 206, 0.75)'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+              ctx.fillStyle = document.documentElement.dataset.app === 'white' ? 'rgba(60, 63, 70, 0.8)' : 'rgba(200, 200, 206, 0.75)'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
               ctx.fillText(Menus.NAMES[p.k] || '', (x0 + x1) / 2, a.top + 6);
             }
           }
@@ -2278,7 +2326,7 @@
       if (c.id === 'battery') colorUpDown(ch.data.datasets[0]);
       if (out.length) ch.data.datasets.forEach((ds) => {
         const base = ds.borderColor;
-        ds.segment = { ...(ds.segment || {}), borderColor: (cx) => (Menus.inAny((cx.p0.parsed.x + cx.p1.parsed.x) / 2, out) ? 'rgba(150, 150, 158, 0.55)' : base) };
+        ds.segment = { ...(ds.segment || {}), borderColor: (cx) => { const p = out.find((q) => Menus.inAny(cx.p0.parsed.x, [q]) || Menus.inAny(cx.p1.parsed.x, [q])); return p ? `rgba(${greyOf(p)}, 0.65)` : base; } };
       });
       setData(ch, pts, getX, gets);
       charts.push(ch);
@@ -2862,8 +2910,10 @@
   const GPU_EXP = 0.85; // the card's time per frame grows a bit slower than the number of pixels
   const BAL_LO = 0.42, BAL_HI = 0.58; // the bar within 8% of its middle = "Balanced — good"
   // the balance bar starts from its middle: to the left = the processor limits, to the right = the graphics card limits.
-  // The green zone in the middle is "balanced" (BAL_LO - BAL_HI).
-  const BAR_ZONE = `<i class="bn-zone" style="left:${BAL_LO * 100}%;width:${(BAL_HI - BAL_LO) * 100}%"></i>`;
+  // Each half goes from 0 to 100% "holds you back", so the bar is as long as the % next to it. The green zone in the middle
+  // is "balanced": up to BAL_PCT % (the same as BAL_LO - BAL_HI: 0.58 = one part gives 28% fewer FPS than the other).
+  const BAL_PCT = (2 - 1 / BAL_HI) * 100;
+  const BAR_ZONE = `<i class="bn-zone" style="left:${50 - BAL_PCT / 2}%;width:${BAL_PCT}%"></i>`;
   const resOf = (s) => {
     const m = /(\d{3,5})\s*x\s*(\d{3,5})/i.exec(s?.tags?.res || '');
     return m ? { w: +m[1], h: +m[2], px: +m[1] * +m[2] } : null;
@@ -2974,27 +3024,39 @@
       }
       return { rc, per: [], x: null, src: 'Unknown', n: () => 0 };
     });
+    // How much each part holds you back, on average in these games. In some games it can be the processor and in others the
+    // card: the row shows the average of all the games (7% processor and 6% card = 1%, balanced), each part's own % is on hover
+    for (const r of rows) {
+      if (r.x == null) continue;
+      const h = r.per.length ? null : r.gpuFps && !r.atTarget ? heldBack(r.gpuFps, r.cpuFps, target, 'table') : null;
+      const pctOf = (part) => (r.per.length ? r.per.reduce((a, y) => a + (y.p.held?.part === part ? y.p.held.pct : 0), 0) / r.per.length : h?.part === part ? h.pct : 0);
+      r.cpu = pctOf('cpu'); r.gpu = pctOf('gpu');
+      r.net = Math.abs(r.cpu - r.gpu);
+      const share = 1 / (2 - r.net / 100); // (the same scale as BAL_LO - BAL_HI)
+      r.x = r.cpu > r.gpu ? share : 1 - share;
+    }
     const verdictOf = (r) => (r.x == null ? 'unknown' : (r.per.length && r.per.every((y) => y.p.verdict === 'limit')) || r.atTarget ? 'limit' : r.x > BAL_HI ? 'cpu' : r.x < BAL_LO ? 'gpu' : 'balanced');
-    const heldPct = (r, part) => r.per.reduce((a, y) => a + (y.p.held?.part === part ? y.p.held.pct : 0), 0) / (r.per.length || 1);
-    const heldOf = (r, part) => {
+    // both = the average of all the games (the bar, the row's text); otherwise only this part's own share (on hover)
+    const heldOf = (r, part, both) => {
       if (!r.per.length) {
         const h = r.gpuFps ? heldBack(r.gpuFps, r.cpuFps, target, 'table') : null;
         return h && h.part === part && !r.atTarget ? heldTxt(part, h.pct, 'about') : '';
       }
-      const hit = r.per.filter((y) => y.p.held?.part === part && (y.p.held.pct >= 0.5 || y.p.held.sure === 'least')); // (0% but 'least' = not known: then the average is a 'least' too)
+      const hit = r.per.filter((y) => y.p.held && (both || y.p.held.part === part) && (y.p.held.pct >= 0.5 || y.p.held.sure === 'least')); // (0% but 'least' = not known: then the average is a 'least' too)
       const kinds = new Set(hit.map((y) => (y.measured || y.p.held.sure !== 'yes' ? y.p.held.sure : 'about'))); // (worked out for another resolution = about)
-      return heldTxt(part, hit.reduce((a, y) => a + y.p.held.pct, 0) / r.per.length, kinds.has('least') ? 'least' : kinds.has('about') ? 'about' : 'yes');
+      return heldTxt(part, both ? r.net : r[part], kinds.has('least') ? 'least' : kinds.has('about') ? 'about' : 'yes');
     };
     const VERDICT = { cpuLittle: '<b class="bn-cpu">Processor</b>', cpu: '<b class="bn-cpu">Processor</b>', gpu: '<b class="bn-gpu">Graphics card</b>', balanced: '<b class="bn-ok">Balanced</b>', limit: `<b class="bn-ok">${balanceMode ? 'At the games\' FPS limit' : `Reaches your ${target} FPS`}</b>`, unknown: '<span class="fd">Not known for these parts</span>' };
     const bar = (r) => {
       let v = verdictOf(r);
       // just outside the green zone: the processor limits only a little
       if (v === 'cpu' && r.x <= 0.7) v = 'cpuLittle';
-      const cpuW = r.x == null ? 50 : Math.round(r.x * 100);
       // who holds you back, and how much (balanced: the part slightly behind)
       const part = v === 'limit' || v === 'unknown' ? null : r.x > 0.5 ? 'cpu' : 'gpu';
-      const held = part ? heldOf(r, part) : '', partName = part === 'cpu' ? 'processor' : 'graphics card', otherName = part === 'cpu' ? 'graphics card' : 'processor';
-      const tip = held ? `Your ${partName} costs you ${held} of the FPS your ${otherName} could give${upTo(` (counted up to your ${target} FPS)`)}${r.per.length > 1 ? ', on average in these games' : ''}.` : '';
+      const held = part ? heldOf(r, part, true) : '', partName = part === 'cpu' ? 'processor' : 'graphics card', otherName = part === 'cpu' ? 'graphics card' : 'processor';
+      // hover: when it is the processor in some games and the card in others, what each of them costs on its own
+      const own = part ? heldOf(r, part) : '', other = part ? heldOf(r, part === 'cpu' ? 'gpu' : 'cpu') : '';
+      const tip = own && other ? `In some games your processor is the slower part, in others your graphics card${upTo(` (counted up to your ${target} FPS)`)}.\nProcessor: ${part === 'cpu' ? own : other} behind on average\nGraphics card: ${part === 'cpu' ? other : own} behind on average` : held ? `Your ${partName} costs you ${held} of the FPS your ${otherName} could give${upTo(` (counted up to your ${target} FPS)`)}${r.per.length > 1 ? ', on average in these games' : ''}.` : '';
       // how many of the games say the same (hover: what each of the others says)
       const count = r.n(v === 'cpuLittle' ? 'cpu' : v), all = `${r.per.length} game${r.per.length > 1 ? 's' : ''}`;
       const detail = r.per.length ? [['limit', balanceMode ? 'At the game\'s FPS limit' : 'Reaches your target'], ['cpu', 'Processor limits'], ['gpu', 'Graphics card limits'], ['balanced', 'Balanced']].filter(([k]) => r.n(k)).map(([k, l]) => `${l}: ${r.n(k)} of ${all}`).join('\n') : '';
@@ -3002,14 +3064,14 @@
         : r.gpuFps ? `about ${Math.round(Math.min(r.gpuFps, r.cpuFps, target))}${upTo(` of your ${target}`)} FPS` : '';
       return `<button class="bn-row ${state.bnRes === r.rc.id ? 'on' : ''}" data-bnres="${r.rc.id}"><span class="bn-rl">${r.rc.label}${r.rc.id === played && withRes.length ? '<span class="bn-you">you play most</span>' : ''}</span>
         <span class="bn-barw"${tip ? ` title="${esc(tip)}"` : ''}>
-          <span class="bn-bar">${BAR_ZONE}${r.x == null ? '' : cpuW > 50 ? `<i class="bn-c" style="width:${cpuW - 50}%"></i>` : `<i class="bn-g" style="width:${50 - cpuW}%"></i>`}</span><i class="bn-mid"></i></span>
+          <span class="bn-bar">${BAR_ZONE}${part ? `<i class="bn-${part === 'cpu' ? 'c' : 'g'}" style="width:${(r.net / 2).toFixed(1)}%"></i>` : ''}</span><i class="bn-mid"></i></span>
         <span class="bn-rv"${tip || detail ? ` title="${esc([tip, detail].filter(Boolean).join('\n'))}"` : ''}><span>${VERDICT[v]}${held && v !== 'balanced' ? ` holds you back <b class="bn-${part}">${held}</b>` : ''}</span><span class="fd">${[held && v === 'balanced' ? `${partName} ${held} behind` : '', games].filter(Boolean).join(' · ')}</span></span><span class="bn-src ${r.src.replace(/\s/g, '-').toLowerCase()}">${r.src}</span><svg class="bn-go" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>`;
     };
 
     // what holds THIS system back (at the resolution you play): only that part is suggested, in price tiers
     const sel = rows.find((r) => r.rc.id === state.bnRes) || rows[1];
     const selPart = sel.x > 0.5 ? 'cpu' : 'gpu';
-    const judged = { v: verdictOf(sel), part: selPart, held: heldOf(sel, selPart), pct: heldPct(sel, selPart), games: sel.per.length, src: sel.src, goal: balanceMode ? 'their FPS limit' : `your ${target} FPS` };
+    const judged = { v: verdictOf(sel), part: selPart, held: heldOf(sel, selPart, true), pct: sel.net || 0, games: sel.per.length, src: sel.src, goal: balanceMode ? 'their FPS limit' : `your ${target} FPS` };
     const lag = { cpu: 0, gpu: 0 };
     for (const y of sel.per) if ((y.p.verdict === 'cpu' || y.p.verdict === 'gpu') && y.p.fps < target * 0.9) lag[y.p.verdict] += 1;
     if (!sel.per.length && sel.x != null) lag[sel.x > 0.5 ? 'cpu' : 'gpu'] = 1;
@@ -3181,7 +3243,7 @@
         ...(measured ? [['c-bn-games', measured, { w: 'full', fixedHeight: true }]] : []),
         ['c-bn-live', liveCard, { w: 'full', h: 'm' }],
       ], { noResize: true })}
-      <details class="bn-how"><summary>How this is worked out</summary><div>"Holds you back 18%" = you get 18% fewer FPS than your other part could give. "At least" and "up to" = your processor was never the limit in that session, so SysPulse knows only the least it can do. Measured = your sessions. From your sessions = the card's time per frame (it changes with the number of pixels) and the processor's FPS where it was the limit. Estimate = average benchmark results for your parts, not your games. Everything is counted only up to your target: your screen's Hz, or a game's own FPS limit.</div></details>`;
+      <details class="bn-how"><summary>How this is worked out</summary><div>"Holds you back 18%" = you get 18% fewer FPS than your other part could give. "At least" and "up to" = your processor was never the limit in that session, so SysPulse knows only the least it can do. The bar shows the same %: to the left the processor, to the right the graphics card. When it is one part in some games and the other part in others, it shows the average of all of them (hover it to see each part); inside the green zone the PC is balanced. Measured = your sessions. From your sessions = the card's time per frame (it changes with the number of pixels) and the processor's FPS where it was the limit. Estimate = average benchmark results for your parts, not your games. Everything is counted only up to your target: your screen's Hz, or a game's own FPS limit.</div></details>`;
     const upLive = liveChart('cBn', [{ label: 'CPU busy', color: S[0], get: (r) => r.fps?.cpuBusy }, { label: 'GPU busy', color: S[1], get: (r) => r.fps?.gpuBusy }], { unit: '%', min: 0, max: 100 });
     const cpuShort = cpuName.replace(/\s+\d+-Core Processor|\(R\)|\(TM\)|^AMD |^Intel /gi, '').trim();
     const drawTiles = () => {
@@ -4321,7 +4383,7 @@
         <div class="field"><div><div class="fl">Leave out menus & loading from sessions</div><div class="fd">In your sessions, the average FPS and the lows don't count the seconds in a game's menu, on a loading screen or after Alt+Tab. They show grey on the FPS chart, and each session has a switch in case one is wrong. Sessions recorded from now on.</div></div><label class="switch"><input type="checkbox" id="skipMenus" ${state.settings.skipMenus !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Leave out scenes from sessions</div><div class="fd">Cutscenes, corners, replays and videos: the game plays, not you, and the FPS can be very different. With this on, the average FPS and the lows don't count them. They show grey on the FPS chart, and each session has its own switch in case one is wrong.
           To find them it looks at the FPS, at the graphics card, and at how many seconds ago you last touched the keyboard, mouse or controller (never which key).</div></div><label class="switch"><input type="checkbox" id="skipScenes" ${state.settings.skipScenes !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Keep running when I close the window</div><div class="fd">SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the fan icon there to open it again.</div></div><label class="switch"><input type="checkbox" id="tray" ${state.settings.closeToTray !== false ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">Keep running when I close the window</div><div class="fd">SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the SysPulse icon there to open it again.</div></div><label class="switch"><input type="checkbox" id="tray" ${state.settings.closeToTray !== false ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Start with Windows</div><div class="fd" id="autoFd">When you sign in to Windows, SysPulse starts by itself in the background (overlay + the icon next to the clock, no window). Off unless you turn it on.</div></div><label class="switch"><input type="checkbox" id="autoStart" ${state.settings.autostart === true ? 'checked' : ''}><span></span></label></div>
         <div class="field"><div><div class="fl">Ask for administrator rights only once</div><div class="fd" id="admFd">Windows asks "Do you want to allow…?" every time SysPulse opens. Turn this on and SysPulse opens with administrator rights without asking — from the taskbar, the desktop icon or SysPulse.exe. Off unless you turn it on.
           <br><b>Only on your own PC:</b> a program that can change files in the SysPulse folder could then also start as administrator.</div></div><label class="switch"><input type="checkbox" id="adminOnce" ${state.settings.adminOnce === true ? 'checked' : ''}><span></span></label></div>
@@ -4477,7 +4539,7 @@
     const nav = e.target.closest('#nav button[data-page]');
     if (nav) {
       state.sessionBack = null;
-      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.compareCard = false; state.pick = null; state.savedCards = false; state.newCard = false; }
+      if (nav.dataset.page === 'sessions' && state.page === 'sessions') { state.sessionId = null; state.compare = null; state.compareCard = false; state.pick = null; state.savedCards = false; state.newCard = false; state.sessFind = ''; }
       state.page = nav.dataset.page;
       return render();
     }
@@ -4740,7 +4802,7 @@
       if (stoppedFromButton) {
         state.page = 'sessions';
         state.sessionId = r.saved.id;
-        state.sessionChart = 'temps';
+        state.sessionChart = 'fps';
         render();
       } else if (state.page === 'sessions' && !state.sessionId) render();
       toast(`Session saved: <b>${esc(r.saved.name)}</b>`);
@@ -4752,6 +4814,7 @@
 
   // ---------------- live data
   cp.onSample((s) => {
+    if (s.hour) { state.hour = s.hour; delete s.hour; }
     state.history.push(s);
     if (state.history.length > 600) state.history.shift();
     if (s.rec) state.rec = { ...state.rec, ...s.rec };

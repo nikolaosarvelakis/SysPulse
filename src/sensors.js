@@ -275,7 +275,8 @@ class Sensors extends EventEmitter {
       gpu,
       ram,
       // CPU + GPU power. The rest of the PC (board, RAM, fans, drives) adds roughly 30–60 W more.
-      power: { total: cpuPower == null && gpu.power == null ? null : Math.round((cpuPower || 0) + (gpu.power || 0)) },
+      // Without the processor's watts (no PawnIO) there is no total: it would come out far too low
+      power: { total: cpuPower == null ? null : Math.round(cpuPower + (gpu.power || 0)) },
       board: { name: this.static.board || null, fans: boardFans, temps: boardTemps },
       drives,
       hdUsed: j.hd || null, // hard disks: { d0: 46.4 } = % full of Windows' disk 0

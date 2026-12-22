@@ -17,11 +17,33 @@ function gameInfo(s) {
 }
 // Sessions recorded before scenes were recognised: worked out when they are read (their files stay as they were)
 function withScenes(s) {
-  if (!s?.summary || s.summary.scenes || !s.samples?.length) return s;
+  if (!s?.summary || !s.samples?.length) return s;
+  if (s.summary.scenes) return withMenus(s);
   try { Object.assign(s.summary, Menus.summary(s.samples, null, null, s.summary, s.summary.pauses || []), { scenesLater: true }); } catch {}
   return s;
 }
-const noScenes = ({ scenes, playScenes, playBoth, scenesLater, ...rest }) => rest;
+// Sessions recorded with the earlier menu rules (menus.js RULE): the menus are worked out again too, also only when read.
+// menusWas keeps what the file has, so saving a new name doesn't change it
+const PARTS = ['pauses', 'play', 'scenes', 'playScenes', 'playBoth'];
+function withMenus(s) {
+  const m = s.summary;
+  if (m.menusRule >= Menus.RULE || !s.samples.some((r) => r.cur != null)) return s;
+  try {
+    if (JSON.stringify(Menus.detect(s.samples)) === JSON.stringify(m.pauses || [])) return s;
+    const now = Menus.summary(s.samples, null, null, m), was = {};
+    for (const k of PARTS) if (k in m) { was[k] = m[k]; delete m[k]; }
+    Object.assign(m, now, { menusWas: was });
+  } catch {}
+  return s;
+}
+const noScenes = ({ scenes, playScenes, playBoth, scenesLater, menusRule, ...rest }) => rest;
+const asSaved = (m) => {
+  if (m?.scenesLater) return noScenes(m);
+  if (!m?.menusWas) return m;
+  const { menusWas, menusRule, ...rest } = m;
+  for (const k of PARTS) delete rest[k];
+  return { ...rest, ...menusWas };
+};
 const SAFE = /^[\w.-]+$/;
 const EDITS = ['name', 'tags', 'shots']; // what you can change in a session
 
@@ -38,7 +60,7 @@ class Store {
     this.sessionsDir = path.join(dir, 'sessions');
     fs.mkdirSync(this.sessionsDir, { recursive: true });
     this.settingsFile = path.join(dir, 'settings.json');
-    const saved = this._read(this.settingsFile, {});
+    const saved = this._readSettings();
     this.settings = {
       splash: true,
       fanNames: {}, // header key -> your own name
@@ -94,6 +116,32 @@ class Store {
     }
   }
 
+  // settings.json, and a copy of it from the last start that worked (settings.backup.json).
+  // If settings.json is broken (the PC lost power while Windows was writing it), the copy is used.
+  _readSettings() {
+    const copy = path.join(this.dir, 'settings.backup.json');
+    const good = (file) => { const x = this._read(file, null); return x && typeof x === 'object' && !Array.isArray(x) ? x : null; };
+    const now = good(this.settingsFile);
+    if (now) {
+      try { this._writeSafe(copy, JSON.stringify(now, null, 2)); } catch {}
+      return now;
+    }
+    return good(copy) || {};
+  }
+
+  // Writes the new file next to the old one, waits until it is really on the disk, then swaps them:
+  // whatever happens in between, one whole file is always there
+  _writeSafe(file, text) {
+    const tmp = file + '.tmp';
+    try {
+      const h = fs.openSync(tmp, 'w');
+      try { fs.writeFileSync(h, text); fs.fsyncSync(h); } finally { fs.closeSync(h); }
+      fs.renameSync(tmp, file);
+    } catch { // (another program, e.g. an antivirus, holds the file for a moment: write it the simple way)
+      fs.writeFileSync(file, text);
+    }
+  }
+
   setSettings(patch) {
     const merge = (a, b) => {
       for (const k in b) {
@@ -103,7 +151,7 @@ class Store {
       return a;
     };
     this.settings = merge({ ...this.settings }, patch);
-    fs.writeFileSync(this.settingsFile, JSON.stringify(this.settings, null, 2));
+    this._writeSafe(this.settingsFile, JSON.stringify(this.settings, null, 2));
     return this.settings;
   }
 
@@ -155,7 +203,7 @@ class Store {
   saveSession(session) {
     const js = path.join(this.sessionsDir, session.id + '.json');
     const file = js + '.gz';
-    const data = Buffer.from(JSON.stringify(session.summary?.scenesLater ? { ...session, summary: noScenes(session.summary) } : session));
+    const data = Buffer.from(JSON.stringify(session.summary ? { ...session, summary: asSaved(session.summary) } : session));
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, zlib.gzipSync(data, { level: 6 }));
     fs.renameSync(tmp, file);

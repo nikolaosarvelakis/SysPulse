@@ -3,11 +3,13 @@
 //   away = the game was not the window in front (Alt+Tab, SysPulse or another app on top) — certain
 //   menu = the mouse pointer was showing while the game was in front. Games that always show the pointer
 //          (strategy games, MOBAs) are recognised: then the pointer is not used.
+//          Also FPS far above the usual with the graphics card half idle: pause menus run uncapped and light. Some games
+//          (Red Dead Redemption 2) draw their own pointer, so for Windows it never shows and this is the only sign.
 //   load = graphics card almost idle, very low FPS and the drives reading a lot
-// Sessions recorded before the pointer was saved: no FPS between game seconds = another app in front (away),
-// and FPS far above the usual with the graphics card half idle = a pause menu (they run uncapped and light).
+// Sessions recorded before the pointer was saved: no FPS between game seconds = another app in front (away).
 // Used by the recorder (main) and by the window (sessions), so both work out the same parts.
 (function (root) {
+  const RULE = 2; // goes up when the menu rules change: store.js works the menus of earlier sessions out again (2: high FPS, short menu at the end)
   const MIN_LEN = 3; // s: shorter parts are ignored (a quick look at the map is not a menu)
   const GAP = 2; // s: two parts this close are one
   const EDGE = 3; // seconds at most added to each side of a menu (the climb into it and out of it)
@@ -15,7 +17,7 @@
 
   function kindOf(r, usePointer, old) {
     if (r.fg === 0 || (r.fps == null && r.t >= old.from && r.t <= old.to)) return 'away';
-    if (old.med && r.fps != null && r.fps >= old.med * 1.8 && r.gl != null && r.gl < 70) return 'menu';
+    if (r.fps != null && r.fps >= old.med * 1.8 && r.gl != null && r.gl < 70) return 'menu';
     if (usePointer && r.cur === 1) return 'menu';
     if (r.gl != null && r.gl < 25 && (r.fps == null || r.fps < 25) && (r.dr || 0) > 40) return 'load';
     return null;
@@ -30,7 +32,7 @@
     const fpsRows = rows.filter((r) => r.fps != null);
     if (!fpsRows.length) return [];
     const sorted = fpsRows.map((r) => r.fps).sort((a, b) => a - b);
-    const old = { from: fpsRows[0].t, to: fpsRows[fpsRows.length - 1].t, med: withPtr.length ? 0 : sorted[sorted.length >> 1] };
+    const old = { from: fpsRows[0].t, to: fpsRows[fpsRows.length - 1].t, med: sorted[sorted.length >> 1] };
     const out = [];
     for (const r of rows) {
       const k = kindOf(r, usePointer, old);
@@ -41,14 +43,16 @@
     }
     // a menu's edges: the second or two where the FPS is still climbing into it (or falling out of it) belong to it too
     const med = sorted[sorted.length >> 1], high = (r) => r && r.fps != null && r.fps > med * 1.25;
+    // long enough, or the very end: opening the menu (or leaving the game) to stop the recording takes only a second or two
+    const lastT = rows[rows.length - 1].t, counts = (p) => p.b - p.a >= MIN_LEN || (p.k !== 'load' && p.b > lastT);
     for (const p of out) {
-      if (p.k !== 'menu' || p.b - p.a < MIN_LEN) continue;
+      if (p.k !== 'menu' || !counts(p)) continue;
       let i = rows.findIndex((r) => r.t >= p.a);
       for (let n = 0; n < EDGE && high(rows[i - 1]); n++, i--) p.a = rows[i - 1].t;
       let j = rows.findIndex((r) => r.t >= p.b);
       for (let n = 0; j >= 0 && n < EDGE && high(rows[j]); n++, j++) p.b = rows[j].t + 1;
     }
-    return out.filter((p) => p.b - p.a >= MIN_LEN).map((p) => ({ a: Math.round(p.a * 10) / 10, b: Math.round(p.b * 10) / 10, k: p.k }));
+    return out.filter(counts).map((p) => ({ a: Math.round(p.a * 10) / 10, b: Math.round(p.b * 10) / 10, k: p.k }));
   }
 
   // Scenes: the game is in front and drawing, but it is not you playing (cutscenes, corners, replays, films).
@@ -124,7 +128,7 @@
   // (playScenes) and without either (playBoth)
   function summary(rows, frames, fcount, base, pauses) {
     const parts = pauses || detect(rows), sc = scenes(rows, parts);
-    const out = { scenes: sc };
+    const out = { scenes: sc, menusRule: RULE };
     if (parts.length && !pauses) { out.pauses = parts; out.play = play(rows, parts, frames, fcount, base); }
     if (sc.length) {
       out.playScenes = play(rows, sc, frames, fcount, base);
@@ -190,7 +194,7 @@
   }
 
   const NAMES = { away: 'Alt+Tab', menu: 'Menu', load: 'Loading', cut: 'Scene', idle: 'Scene', still: 'Video / loading' };
-  const api = { detect, scenes, summary, play, inAny, NAMES };
+  const api = { detect, scenes, summary, play, inAny, NAMES, RULE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Menus = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,7 +13,7 @@ processor or your graphics card is holding your games back.
 - **Live readings** — CPU / GPU temperatures, usage, clocks, power, RAM and VRAM, every second.
 - **FPS** — FPS, 1% low and frame time of the game you're playing.
 - **In-game overlay** — FPS, temperatures, latency… on your game, in 4 styles (Boxes, Line, Panel, Cards), on the screen and in the corner you want, moved a little with the arrows if you like. On a laptop it can show the battery too.
-- **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus, loading screens and cutscenes out of the average FPS, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
+- **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus, loading screens and cutscenes out of the average FPS, find a game with the search box, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
 - **Bottleneck** — is the processor or the graphics card the limit, and by how much, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, how full each drive is, battery charge and health, and about how much battery each app used.
 - **Screen time** — how long the screen is on each day, with sleep apart, week by week, or jump to any date.
@@ -123,7 +123,7 @@ The pictures above show **Standard**. In **Setup → Customize → App color** y
 
 - Windows 10 / 11, 64-bit.
 - SysPulse asks for **administrator rights** when it starts: FPS, CPU temperature, fans and drives need them. To be asked only once, turn on **Setup → Ask for administrator rights only once**.
-- CPU temperature and motherboard fans also need the free **[PawnIO](https://pawnio.eu)** driver — the Setup page shows how.
+- The processor's temperature, watts and clock speed, the RAM temperature and the motherboard sensors (fans, temperatures) also need the free **[PawnIO](https://pawnio.eu)** driver — the Setup page shows how. Everything else works without it.
 - The app isn't code-signed, so Windows may warn the first time: **More info → Run anyway**.
 - Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`.
 

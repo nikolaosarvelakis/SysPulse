@@ -2,6 +2,17 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-22 — Search in Sessions, min and max of the last hour (v0.3.1)
+
+- **Sessions — search:** a search box next to the title. Type a game (gta, battlefield), a date (21 dec), a resolution or a setting (dlss quality) and only those sessions stay. It works in **By game** and **Compare** too.
+- **Sessions — FPS first:** a session opens on its FPS chart, and FPS is the first chart in the list.
+- **Sessions — menus:** more menus are found and left out of the average FPS, also in games that draw their own mouse pointer (Red Dead Redemption 2) and when you stop the recording right after opening the menu. Menus are grey on the chart, scenes a bluish grey.
+- **Temperatures, FPS and Fans:** min, max and average now cover the last hour. Before, they covered only the last 10 minutes.
+- **Bottleneck:** the bars are as long as the % next to them and show one side, the average of your games. Point at a bar to see each part.
+- **Fix — settings:** if the PC loses power while SysPulse saves its settings, they are no longer lost.
+- **Fix — power of the whole PC:** without the PawnIO driver it showed far too few watts, because the processor was missing. Now it shows nothing until the processor can be read.
+- **Fix — texts:** the Bottleneck box of a session and the Keep running text in Setup say the right thing.
+
 ## 2026-12-22 — Clearer Bottleneck, scenes left out of FPS, fonts, more games (v0.3.0)
 
 - **Bottleneck — clearer answer:** instead of two numbers like 47 / 53, it says which part holds you back and by how much, for 1080p, 1440p and 4K. **Bottleneck overall** follows the resolution you pick. Upgrade options are folded: **Show upgrades** opens them.

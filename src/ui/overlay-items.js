@@ -66,7 +66,7 @@
     { id: 'cpuPower', name: 'CPU power', k: 'CPU', get: (s) => ({ v: r0(s.cpu.power), u: 'W' }) },
     { id: 'gpuPower', name: 'GPU power', k: 'GPU', get: (s) => ({ v: r0(s.gpu.power), u: 'W' }) },
     // whole PC (≈: CPU + GPU measured + the rest estimated)
-    { id: 'totalPower', name: 'Power usage (whole PC ≈)', k: 'POWER', get: (s) => ({ v: r0(s.power?.system ?? s.power?.total ?? ((s.cpu.power || 0) + (s.gpu.power || 0))), u: 'W' }) },
+    { id: 'totalPower', name: 'Power usage (whole PC ≈)', k: 'POWER', get: (s) => ({ v: r0(s.power?.system ?? s.power?.total), u: 'W' }) },
     { id: 'cpuClock', name: 'CPU clock', k: 'CPU', get: (s) => ({ v: r0(s.cpu.clock), u: 'MHz' }) },
     { id: 'gpuClock', name: 'GPU clock', k: 'GPU', get: (s) => ({ v: r0(s.gpu.clock), u: 'MHz' }) },
     { id: 'ram', name: 'RAM', k: 'RAM', get: (s) => ({ v: r1(s.ram.used), u: 'GB' }) },
