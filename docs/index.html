@@ -127,18 +127,22 @@ button.shot { display: block; width: 100%; padding: 0; position: relative; curso
 /* the season */
 .form { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; align-items: end; height: 150px; margin-top: 40px; }
 .form button { height: 100%; display: flex; align-items: flex-end; }
-.form i { display: block; width: 100%; background: var(--chip); transition: background-color .15s; position: relative; }
+.form i { display: block; width: 100%; background: var(--chip); transition: background-color .2s; position: relative; }
+.form i::after { content: ''; position: absolute; inset: 0; background: var(--away); transform: scaleY(0); transform-origin: 0 100%; transition: transform .5s cubic-bezier(.16,1,.3,1), background-color .4s; }
 @media (hover: hover) { .form button:not([aria-pressed=true]):hover i { background: var(--soft); } }
-.form button[aria-pressed=true] i { background: var(--away); }
+.form button[aria-pressed=true] i::after { transform: none; }
 .axis { display: flex; justify-content: space-between; color: var(--soft); font-size: 14px; padding-top: 8px; }
 .season { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0; margin-top: 34px; border-top: 2px solid var(--text); }
-.rows { max-height: 620px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.rows button { display: grid; grid-template-columns: 66px 78px 1fr 34px; gap: 10px; width: 100%; padding: 13px 16px 13px 12px; border-bottom: 1px solid var(--line); align-items: baseline; font-size: 15.5px; line-height: 1.35; }
+.rows { position: relative; max-height: 620px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.rows button { display: grid; grid-template-columns: 66px 78px 1fr 34px; gap: 10px; width: 100%; padding: 13px 16px 13px 12px; border-bottom: 1px solid var(--line); align-items: baseline; font-size: 15.5px; line-height: 1.35; position: relative; transition: color .25s, background-color .2s; }
+.rows .pick { position: absolute; left: 0; right: 0; top: 0; background: var(--away); transition: transform .5s cubic-bezier(.16,1,.3,1), height .5s cubic-bezier(.16,1,.3,1), background-color .4s; } /* the colored block slides to the version you pick */
+.rows :is(.d, .c) { transition: color .25s; }
 .rows .d, .rows .c { color: var(--soft); font-variant-numeric: tabular-nums; } .rows .c { text-align: right; } .rows .vv { font-weight: 800; font-variant-numeric: tabular-nums; }
 @media (hover: hover) { .rows button:not([aria-pressed=true]):hover { background: var(--panel); } }
-.rows button[aria-pressed=true] { background: var(--away); color: var(--away-ink); } .rows button[aria-pressed=true] :is(.d, .c) { color: inherit; }
+.rows button[aria-pressed=true] { color: var(--away-ink); } .rows button[aria-pressed=true] :is(.d, .c) { color: inherit; }
 .report { background: var(--panel); padding: 34px 38px 38px; max-height: 620px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; transition: background-color .4s; }
 .report .r-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 20px; } .report .num { font-size: 66px; line-height: 1; } .report h3 { font-size: 25px; margin-top: 12px; font-stretch: 104%; }
+.tk { display: inline-block; position: relative; clip-path: inset(-.02em -.1em); } .tk i { display: inline-block; font-style: normal; } .tk .old { position: absolute; left: 0; top: 0; }
 .report h4 { font-size: 16px; font-weight: 800; color: var(--mark); margin-top: 24px; }
 .report li { margin-top: 8px; } .report ul { list-style: none; padding: 0; color: var(--soft); font-size: 16px; } .report li b { color: var(--text); font-weight: 650; }
 
@@ -174,7 +178,7 @@ button.shot { display: block; width: 100%; padding: 0; position: relative; curso
   .third { grid-template-columns: auto 1fr; } .third .btn { grid-column: 1 / -1; min-height: 62px; justify-content: center; }
   .squad { gap: 24px; } .pitch { min-height: 540px; } .pl { font-size: 12.5px; } .card .info { grid-template-columns: 1fr; gap: 12px; } .bench { flex-wrap: wrap; }
   /* versions: one list, the report opens under the version you tap */
-  .rows { max-height: none; overflow: visible; } .rows button { min-height: 52px; }
+  .rows { max-height: none; overflow: visible; } .rows button { min-height: 52px; } .rows .pick { display: none; } .rows button[aria-pressed=true] { background: var(--away); }
   .rows .report { max-height: none; overflow: visible; border-bottom: 1px solid var(--line); padding: 24px 26px 30px; } .rows .report .r-top, .rows .report h3 { display: none; } .rows .report h4:first-of-type { margin-top: 0; }
   .rows:not(.all) > button:nth-of-type(n+9) { display: none; }
   .more { display: flex; justify-content: center; align-items: center; width: 100%; min-height: 56px; background: var(--home); color: var(--home-ink); font-weight: 750; } .more[hidden] { display: none; }
@@ -202,7 +206,7 @@ button.shot { display: block; width: 100%; padding: 0; position: relative; curso
 }
 @media (max-width: 480px) { .bug .v { display: none; } }
 @media (max-width: 380px) { .brand { padding: 0 8px 0 14px; font-size: 17px; } .menu { padding: 0 12px; } .bug .btn { padding: 0 12px; } .pl { font-size: 12px; } .fix { columns: 1; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
@@ -398,9 +402,14 @@ async function show(src, alt) {
   if (!calm) { $$('.shot .next').forEach((x) => x.remove()); base.after(n); try { await n.animate({ opacity: [0, 1] }, { duration: 320, easing: 'ease-out' }).finished; } catch {} if (want !== src) return; }
   base.src = src; try { await base.decode(); } catch {} n.remove();
 }
+// texts come in one after the other (dir 1: from below, -1: from above)
+const rise = (els, dir = 1) => { if (!calm) els.forEach((e, k) => e.animate({ opacity: [0, 1], transform: [`translateY(${dir * 14}px)`, 'none'] }, { duration: 420, delay: Math.min(k, 9) * 28, easing: OUT, fill: 'backwards' })); };
+let shown = '';
 function player() {
   $$('[data-p]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === page.id));
   show(imgFor(page), `The ${page.name} page of SysPulse`); $('#pName').textContent = page.name; $('#pSay').textContent = page.say; $('#pHas').innerHTML = page.has.map((t) => `<li>${t}</li>`).join('');
+  if (shown && shown !== page.id) rise([$('#pName'), $('#pSay'), ...$$('#pHas li')]);
+  shown = page.id;
 }
 $$('[data-p]').forEach((b) => (b.onclick = () => { page = PAGES.find((p) => p.id === b.dataset.p); player(); }));
 // (a finger or the mouse on a player already loads its picture)
@@ -411,32 +420,95 @@ addEventListener('theme', player);
 const N = LOG.reduce((n, x) => n + x.items.length, 0), most = Math.max(...LOG.map((x) => x.items.length));
 $('#tot').textContent = `${LOG.length} versions and ${N} changes since the first one on 28 November 2026. Pick one to read its match report.`;
 $('#form').innerHTML = LOG.map((x, i) => `<button data-i="${i}" aria-label="${verName(x)}, ${x.items.length} changes"><i style="height:${x.items.length / most * 100}%"></i></button>`).reverse().join('');
-$('#rows').innerHTML = LOG.map((x, i) => `<button data-i="${i}"><span class="vv">${x.v || 'Early'}</span><span class="d">${day(x.date)}</span><span>${x.title}</span><span class="c">${x.items.length}</span></button>`).join('');
+$('#rows').innerHTML = '<i class="pick"></i>' + LOG.map((x, i) => `<button data-i="${i}"><span class="vv">${x.v || 'Early'}</span><span class="d">${day(x.date)}</span><span>${x.title}</span><span class="c">${x.items.length}</span></button>`).join('');
 const narrow = matchMedia('(max-width: 1000px)'); // (then the report opens inside the list, under its version)
 let open = 0;
-function showAll() { $('#rows').classList.add('all'); $('#more').hidden = true; }
-function report(i, scroll) {
-  const r = $(`#rows [data-i="${i}"]`), box = $('#rows'), y = r.getBoundingClientRect().top; // (where it is before anything moves)
+const box = $('#rows'), rep = $('#report');
+rep.innerHTML = '<div class="r-top"><span class="num"></span><span class="on"></span></div><h3></h3><div class="r-in"></div>';
+function showAll() { const more = $$('#rows > button').slice(8); box.classList.add('all'); $('#more').hidden = true; rise(more); }
+// the version number: only the digits that change turn over
+function tick(el, to, dir) {
+  const from = el.dataset.t || ''; el.dataset.t = to;
+  if (calm || !from || from === to) { el.textContent = to; return; }
+  const parts = (t) => (/^\d/.test(from) && /^\d/.test(to) ? [...t] : [t]), a = parts(from), b = parts(to), runs = [];
+  el.textContent = '';
+  for (let k = 0; k < Math.max(a.length, b.length); k++) {
+    if (a[k] === b[k]) { el.append(b[k]); continue; }
+    const c = document.createElement('span'); c.className = 'tk'; c.innerHTML = `<i>${b[k] ?? ''}</i><i class="old" aria-hidden="true">${a[k] ?? ''}</i>`; el.append(c);
+    const time = { duration: 460 + k * 30, easing: OUT, fill: 'both' };
+    runs.push(c.firstChild.animate({ transform: [`translateY(${dir * 105}%)`, 'none'] }, time), c.lastChild.animate({ transform: ['none', `translateY(${dir * -105}%)`] }, time));
+  }
+  const last = el.lastChild; Promise.all(runs.map((r) => r.finished)).then(() => { if (el.lastChild === last) el.textContent = to; }, () => {});
+}
+// the report opens or closes in height (small screens)
+function fold(el, on, from) {
+  el.getAnimations().forEach((x) => x.cancel());
+  const c = getComputedStyle(el), full = { height: (from ?? el.offsetHeight) + 'px', paddingTop: c.paddingTop, paddingBottom: c.paddingBottom }, shut = { height: '0px', paddingTop: '0px', paddingBottom: '0px' };
+  const run = el.animate(on ? [shut, full] : [full, shut], { duration: 460, easing: OUT }); el.style.overflow = 'hidden';
+  return run.finished.then(() => { el.style.overflow = ''; return true; }, () => false);
+}
+// while things open and close, the version you tapped stays under your finger (until you scroll yourself)
+let grip = 0;
+function hold(r, y) {
+  const id = ++grip, end = performance.now() + (calm ? 0 : 520);
+  const step = () => { if (id !== grip) return; const d = r.getBoundingClientRect().top - y; if (Math.abs(d) > .5) scrollBy({ top: d, behavior: 'instant' }); if (performance.now() < end) requestAnimationFrame(step); };
+  step();
+}
+['touchmove', 'wheel'].forEach((e) => addEventListener(e, () => grip++, { passive: true }));
+let turn = 0, closing = false; // (closing: it was tapped again and is on its way shut)
+function report(i, scroll, first) {
+  const r = $(`#rows [data-i="${i}"]`), y = r.getBoundingClientRect().top, same = i === open && !first; // (y: where it is before anything moves)
+  const dir = i > open ? -1 : 1, soft = !calm && !first, id = ++turn; // (a newer version comes from below, an older one from above)
   open = i;
   const x = LOG[i], by = {}; x.items.forEach((t, k) => (by[x.areas?.[k] || 'New'] ??= []).push(t));
+  const text = Object.entries(by).map(([a, l]) => `<h4>${a}</h4><ul>${l.map((t) => `<li>${t}</li>`).join('')}</ul>`).join('');
   $$('#form button, #rows button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.i === i));
-  $('#report').innerHTML = `<div class="r-top"><span class="num">${x.v || 'Early'}</span><span>${day(x.date, 1)}</span></div><h3>${x.title}</h3>` + Object.entries(by).map(([a, l]) => `<h4>${a}</h4><ul>${l.map((t) => `<li>${t}</li>`).join('')}</ul>`).join('');
-  $('#report').scrollTop = 0;
-  if (!narrow.matches) { box.after($('#report')); $('#report').hidden = false; if (scroll) box.scrollTop = r.offsetTop - box.offsetTop - 120; return; }
-  if (i > 7) showAll();
-  r.after($('#report')); $('#report').hidden = false;
-  // the version you tapped stays under your finger, also when a longer report above it closes
-  if (scroll) scrollTo(0, scrollY + r.getBoundingClientRect().top - 76); else scrollBy({ top: r.getBoundingClientRect().top - y, behavior: 'instant' });
+  const say = () => { $('h3', rep).textContent = x.title; $('.on', rep).textContent = day(x.date, 1); $('.r-in', rep).innerHTML = text; };
+  const lines = () => [...$$('h3, .on', rep), ...$$('h4, li', rep)];
+  if (!narrow.matches) {
+    if (rep.parentNode === box) { box.after(rep); } rep.hidden = false; rep.getAnimations().forEach((a) => a.cancel()); rep.style.overflow = '';
+    block();
+    if (scroll) box.scrollTo({ top: r.offsetTop - 120, behavior: soft ? 'smooth' : 'instant' });
+    if (same && $('h3', rep).textContent === x.title) return;
+    tick($('.num', rep), x.v || 'Early', dir);
+    const old = $$('h3, .on, .r-in', rep);
+    if (!soft) { old.forEach((e) => e.getAnimations().forEach((a) => a.cancel())); say(); rep.scrollTop = 0; return; }
+    // the old text leaves, then the new one comes in; after quick clicks only the last version is written
+    Promise.all(old.map((e) => e.animate({ opacity: 0, transform: `translateY(${dir * -8}px)` }, { duration: 130, easing: 'ease-in', fill: 'forwards' }).finished)).then(() => {
+      if (id !== turn) return;
+      old.forEach((e) => e.getAnimations().forEach((a) => a.cancel())); say(); rep.scrollTop = 0; rise(lines(), dir);
+    }, () => {});
+    return;
+  }
+  if (i > 7 && !box.classList.contains('all')) showAll();
+  const inList = rep.parentNode === box && !rep.hidden && !closing; closing = false;
+  if (inList && same) { if (scroll) scrollTo(0, scrollY + r.getBoundingClientRect().top - 76); return; }
+  if (inList && soft && !scroll) { // the report that was open closes in its own place
+    const h = rep.offsetHeight, gone = rep.cloneNode(true); gone.removeAttribute('id'); gone.removeAttribute('aria-live'); gone.setAttribute('aria-hidden', 'true');
+    rep.before(gone); fold(gone, false, h).then(() => gone.remove());
+  }
+  $$('h3, .on, .r-in', rep).forEach((e) => e.getAnimations().forEach((a) => a.cancel()));
+  rep.getAnimations().forEach((a) => a.cancel()); $('.num', rep).textContent = $('.num', rep).dataset.t = x.v || 'Early';
+  say(); r.after(rep); rep.hidden = false; rep.scrollTop = 0;
+  if (soft) { fold(rep, true); rise($$('h4, li', rep)); }
+  if (scroll) scrollTo(0, scrollY + r.getBoundingClientRect().top - 76); else if (!first) hold(r, y);
 }
+// the colored block behind the chosen version (large screens)
+function block() { const r = $(`#rows [data-i="${open}"]`), p = $('.pick', box); p.style.height = r.offsetHeight + 'px'; p.style.transform = `translateY(${r.offsetTop}px)`; }
+new ResizeObserver(() => { if (!narrow.matches) block(); }).observe($('#rows [data-i="0"]'));
 $('#more').textContent = `Show all ${LOG.length} versions`; $('#more').onclick = showAll;
-narrow.addEventListener('change', () => report(open));
+narrow.addEventListener('change', () => { $$('#rows .report').forEach((x) => x !== rep && x.remove()); report(open, false, true); });
 $('#form').onclick = (e) => { const b = e.target.closest('button'); if (b) report(+b.dataset.i, true); };
 $('#rows').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (narrow.matches && +b.dataset.i === open && !$('#report').hidden) { $('#report').hidden = true; b.setAttribute('aria-pressed', false); return; } // tap again: close
+  if (narrow.matches && +b.dataset.i === open && !rep.hidden && !closing) { // tap again: close
+    b.setAttribute('aria-pressed', false); const id = ++turn; closing = true;
+    if (calm) rep.hidden = true; else fold(rep, false, rep.offsetHeight).then((ok) => { if (ok && id === turn) rep.hidden = true; });
+    return;
+  }
   report(+b.dataset.i);
 };
-report(0);
+report(0, false, true);
 $('#axA').textContent = day(LOG.at(-1).date); $('#axB').textContent = day(LOG[0].date);
 $$('[data-ver]').forEach((e) => (e.textContent = (e.tagName === 'A' ? '' : '\u00a0') + LOG[0].v));
 $('#gT').innerHTML = GAMES.tested.map((g) => `<li>${g}</li>`).join(''); $('#gR').innerHTML = GAMES.read.map((g) => `<li>${g}</li>`).join('');
