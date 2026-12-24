@@ -200,7 +200,7 @@ footer .in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 30px;
   html, body { overflow-anchor: none; }
   .season, .two, .ft .in, .away-game { grid-template-columns: minmax(0, 1fr); } .away-game { gap: 40px; } .phones { max-width: 760px; } .ft .in { gap: 34px; } .kit-row { grid-template-columns: 1fr 1fr; }
   .third { grid-template-columns: auto 1fr; } .third .get { grid-column: 1 / -1; padding: 24px 34px 26px; }
-  .squad { gap: 24px; } .pitch { min-height: 540px; } .pl { font-size: 12.5px; } .card .info { grid-template-columns: 1fr; gap: 12px; } .bench { flex-wrap: wrap; }
+  .squad { gap: 24px; } .pitch { min-height: 540px; } .pl { font-size: 12.5px; } .card .info { grid-template-columns: 1fr; gap: 12px; } .bench { flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; } .bench > span { flex: 0 0 100%; } .bench .pl { min-width: 0; min-height: 46px; padding: 0; gap: 8px; } .bench .pl svg { width: 38px; height: 38px; padding: 8px; } .bench .pl[aria-pressed=true] svg { scale: 1.1; }
   /* versions: one list, the report opens under the version you tap */
   .rows button { min-height: 52px; } .rows .pick { display: none; } .rows button[aria-pressed=true] { background: var(--away); }
   .rows .report { position: static; min-height: 0; border-bottom: 1px solid var(--line); padding: 24px 26px 30px; } .rows .report .r-top, .rows .report h3 { display: none; } .rows .report h4:first-of-type { margin-top: 0; }
@@ -223,7 +223,7 @@ footer .in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 30px;
   .squad { display: block; margin-top: 26px; } .pitch { min-height: 430px; } .card { display: block; margin-top: 18px; } .card .shot { scroll-margin-bottom: 74px; }
   .card .info { display: block; } .card .info > div { padding: 14px 0 16px; } .card ul { padding-top: 0; }
   .card h3 { font-size: 26px; } .card .info p { margin-top: 4px; }
-  .pl { font-size: 13px; min-width: 52px; } .pl svg { width: 42px; height: 42px; padding: 9px; } .bench .pl svg { width: 42px; height: 42px; }
+  .pl { font-size: 13px; min-width: 52px; } .pl svg { width: 42px; height: 42px; padding: 9px; } .bench .pl { min-width: 0; }
   .phones { grid-template-columns: 1fr 1fr; gap: 26px 10px; } .phones .mid { order: -1; grid-column: 1 / -1; justify-self: center; width: min(270px, 78vw); } .phones .ph { border-radius: 20px; } .phones .mid .ph { border-radius: 30px; }
   .ft { margin-top: 72px; } .ft .in { padding-top: 54px; padding-bottom: 54px; }
   .form { gap: 3px; height: 110px; } .rows button { grid-template-columns: 50px 58px 1fr 24px; gap: 8px; padding: 14px 10px; } .rows .report { padding: 20px 14px 26px; }
@@ -231,6 +231,7 @@ footer .in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 30px;
   .end { margin-top: 80px; } .end .in { flex-direction: column; align-items: stretch; gap: 26px; } .end .btn { justify-content: center; }
   .kit-row { gap: 12px; } .kit .mini { height: 60px; font-size: 26px; } .kit .nm { flex-direction: column; gap: 0; padding: 10px 12px; }
 }
+@media (max-width: 380px), (min-width: 681px) and (max-width: 850px) { .bench .pl { gap: 6px; font-size: 12px; } .bench .pl svg { width: 32px; height: 32px; padding: 7px; } }
 @media (max-width: 480px) { .bug .v { display: none; } }
 @media (max-width: 380px) { .brand { padding: 0 8px 0 14px; font-size: 17px; } .menu { padding: 0 12px; } .bug .btn { padding: 0 12px; } .pl { font-size: 12px; } .fix { columns: 1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } html { scroll-behavior: auto; } }
@@ -261,7 +262,7 @@ footer .in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 30px;
     <p class="lead">The back line looks after your hardware. The midfield tells you what is working hard. Up front, your FPS. Click a player to see what it does.</p>
     <div class="squad">
       <div><div class="pitch" id="pitch"><svg viewBox="0 0 500 700" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M22 22H478V678H22ZM22 350H478M120 22V122H380V22M120 678V578H380V678M190 22V62H310V22M190 678V638H310V678"/><ellipse vector-effect="non-scaling-stroke" cx="250" cy="350" rx="70" ry="66"/></svg></div>
-      <div class="bench" id="bench">On the bench</div></div>
+      <div class="bench" id="bench"><span>On the bench</span></div></div>
       <div class="card" aria-live="polite"><button class="shot" id="shot"><img id="pImg" src="site/05-bottleneck.webp" width="1900" height="1239" alt=""><span>Enlarge</span></button><div class="info"><div><h3 id="pName"></h3><p id="pSay"></p></div><ul id="pHas"></ul></div></div>
     </div>
   </div></section>
