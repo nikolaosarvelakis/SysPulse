@@ -5,22 +5,27 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * The way to the user's PC, and to nothing else. The QR on the PC gives its addresses and the sha256 of its certificate.
  * Any other computer fails while the connection is being made, before the key or any data is sent.
+ * There may be more than one PC ("pcs"); all requests go to the chosen one ("cur").
  */
 final class Link {
     static final class Reply { int status; byte[] body; }
@@ -29,36 +34,98 @@ final class Link {
     private static final class Pc {
         final List<String> hosts = new ArrayList<>();
         int port;
-        String pin = "", key = "";
+        String pin = "", key = "", name = "";
+        String id() { return pin.substring(0, 16); }
         SSLSocketFactory tls;
     }
 
     private final SharedPreferences saved;
     private volatile Pc pc, next; // next: scanned, but the PC has not accepted us yet
 
+    private static final Object LOCK = new Object(); // the widgets ask with a Link of their own: the list is always read again before it changes
+
     Link(SharedPreferences saved) {
         this.saved = saved;
-        try {
-            if (!saved.getString("key", "").isEmpty()) {
+        synchronized (LOCK) {
+            if (saved.contains("key")) try { // the first versions knew only one PC
                 Pc p = make(new JSONArray(saved.getString("hosts", "[]")), saved.getInt("port", 0), saved.getString("pin", ""));
-                p.key = saved.getString("key", "");
-                pc = p;
-            }
-        } catch (Exception e) { pc = null; }
+                p.key = saved.getString("key", ""); put(p);
+                saved.edit().putString("cur", p.id()).putString("widget-" + p.id(), saved.getString("widget", "{}")).commit();
+            } catch (Exception e) { /* it was not whole */ } finally { saved.edit().remove("key").remove("hosts").remove("port").remove("pin").remove("widget").commit(); }
+            pc = find(saved.getString("cur", ""));
+        }
+    }
+
+    // ---- the PCs this phone knows
+    private JSONArray list() { try { return new JSONArray(saved.getString("pcs", "[]")); } catch (Exception e) { return new JSONArray(); } }
+    private Pc find(String id) {
+        JSONArray l = list();
+        for (int i = 0; i < l.length(); i++) try {
+            JSONObject o = l.getJSONObject(i);
+            if (!o.getString("pin").startsWith(id) || id.length() != 16) continue;
+            Pc p = make(o.getJSONArray("hosts"), o.getInt("port"), o.getString("pin")); p.key = o.getString("key"); p.name = o.optString("name"); return p;
+        } catch (Exception e) { /* not this one */ }
+        return null;
+    }
+    private static JSONObject json(Pc p) throws Exception {
+        JSONArray h; synchronized (p.hosts) { h = new JSONArray(p.hosts); }
+        return new JSONObject().put("hosts", h).put("port", p.port).put("pin", p.pin).put("key", p.key).put("name", p.name);
+    }
+    /** Adds it, or writes it again where it was. */
+    private void put(Pc p) throws Exception {
+        JSONArray l = list(), out = new JSONArray(); boolean was = false;
+        for (int i = 0; i < l.length(); i++) { JSONObject o = l.getJSONObject(i); boolean same = p.pin.equals(o.optString("pin")); out.put(same ? json(p) : o); was |= same; }
+        if (!was) out.put(json(p));
+        saved.edit().putString("pcs", out.toString()).commit();
+    }
+    private void drop(String pin) {
+        JSONArray l = list(), out = new JSONArray();
+        for (int i = 0; i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (o != null && !pin.equals(o.optString("pin"))) out.put(o); }
+        saved.edit().putString("pcs", out.toString()).commit();
     }
 
     boolean ready() { return pc != null; }
 
-    /** This phone was removed on the PC, or its user disconnected it. */
-    void forget() { pc = null; next = null; saved.edit().remove("key").remove("hosts").remove("port").remove("pin").apply(); }
+    /** Which PC the numbers on this phone belong to; empty when there is none. */
+    String id() { Pc p = pc; return p == null ? "" : p.id(); }
+    /** For the pages: [{ id, name, on }], never a key. */
+    String devices() {
+        JSONArray l = list(), out = new JSONArray(); String cur = id();
+        for (int i = 0; i < l.length(); i++) try { JSONObject o = l.getJSONObject(i); String id = o.getString("pin").substring(0, 16); out.put(new JSONObject().put("id", id).put("name", o.optString("name")).put("on", id.equals(cur))); } catch (Exception e) { /* skip it */ }
+        return out.toString();
+    }
+    boolean choose(String id) {
+        synchronized (LOCK) { Pc p = find(id); if (p == null) return false; pc = p; next = null; saved.edit().putString("cur", id).commit(); return true; }
+    }
+    /** What the PC calls itself. A PC that lost its settings comes back as a new one with the same name and place: the old one goes. */
+    void name(String name) {
+        synchronized (LOCK) {
+            Pc p = pc; if (p == null || name == null || name.isEmpty()) return;
+            p.name = name.length() > 40 ? name.substring(0, 40) : name; keep(p);
+            JSONArray l = list();
+            for (int i = 0; i < l.length(); i++) {
+                JSONObject o = l.optJSONObject(i); JSONArray h = o == null ? null : o.optJSONArray("hosts");
+                if (h == null || p.pin.equals(o.optString("pin")) || !p.name.equals(o.optString("name")) || o.optInt("port") != p.port) continue;
+                for (int j = 0; j < h.length(); j++) if (p.hosts.contains(h.optString(j))) { drop(o.optString("pin")); break; }
+            }
+        }
+    }
+
+    /** This phone was removed on the PC, or its user disconnected it. The other PCs stay. */
+    void forget() { synchronized (LOCK) { Pc p = pc; pc = null; next = null; if (p != null) drop(p.pin); } }
 
     void scanned(JSONArray hosts, int port, String pin) throws Exception { next = make(hosts, port, pin); }
 
-    /** The PC took the code from the QR and gave us a key. */
+    /** The PC took the code from the QR and gave us a key. It becomes the chosen one. */
     void accepted(String key) {
-        Pc p = next;
-        if (p == null || key == null || !key.matches("[\\w-]{16,100}")) return;
-        p.key = key; pc = p; next = null; keep();
+        synchronized (LOCK) {
+            Pc p = next;
+            if (p == null || key == null || !key.matches("[\\w-]{16,100}")) return;
+            Pc was = find(p.id()); if (was != null) p.name = was.name;
+            p.key = key; next = null;
+            try { put(p); } catch (Exception e) { return; }
+            pc = p; saved.edit().putString("cur", p.id()).commit();
+        }
     }
 
     /** The PC tells where else it can be found, for when the router gives it another address. */
@@ -67,14 +134,11 @@ final class Link {
         if (p == null) return;
         List<String> all = clean(hosts);
         synchronized (p.hosts) { String works = p.hosts.get(0); all.remove(works); all.add(0, works); p.hosts.clear(); p.hosts.addAll(all); } // the one that just worked stays first
-        keep();
+        keep(p);
     }
 
-    private void keep() {
-        Pc p = pc;
-        JSONArray h; synchronized (p.hosts) { h = new JSONArray(p.hosts); }
-        saved.edit().putString("hosts", h.toString()).putInt("port", p.port).putString("pin", p.pin).putString("key", p.key).apply();
-    }
+    /** Only when it is still in the list: it may have been removed while it was being asked. */
+    private void keep(Pc p) { synchronized (LOCK) { if (find(p.id()) != null) try { put(p); } catch (Exception e) { /* the old one stays */ } } }
 
     private static List<String> clean(JSONArray hosts) throws Exception {
         List<String> out = new ArrayList<>();
@@ -115,7 +179,9 @@ final class Link {
         if (p == null || !path.startsWith("/api/")) throw new IOException("no PC");
         List<String> hosts; synchronized (p.hosts) { hosts = new ArrayList<>(p.hosts); }
         IOException last = null;
-        for (String host : hosts) {
+        for (int n = 0; n < hosts.size(); n++) {
+            if (n == 1) { List<String> open = answering(hosts.subList(1, hosts.size()), p.port); hosts = new ArrayList<>(hosts.subList(0, 1)); hosts.addAll(open); if (open.isEmpty()) break; } // left home, or the PC is off
+            String host = hosts.get(n);
             HttpsURLConnection c = (HttpsURLConnection) new URL("https", host, p.port, path).openConnection();
             boolean there = false;
             try {
@@ -124,15 +190,15 @@ final class Link {
                 c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(2500); c.setReadTimeout(20000);
                 c.setRequestMethod(method);
-                Pc known = pairing ? pc : p; // when we scan again, the PC replaces the old key instead of listing the phone twice
-                if (known != null && known.pin.equals(p.pin) && !known.key.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + known.key);
+                Pc known = pairing ? find(p.id()) : p; // when we scan again, the PC replaces the old key instead of listing the phone twice
+                if (known != null && !known.key.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + known.key);
                 if (body != null) { c.setDoOutput(true); c.setFixedLengthStreamingMode(body.length); } // before connecting, or it refuses
                 c.connect(); there = true;
                 if (body != null) c.getOutputStream().write(body);
                 Reply r = new Reply();
                 r.status = c.getResponseCode();
                 r.body = read(r.status < 400 ? c.getInputStream() : c.getErrorStream());
-                if (!host.equals(hosts.get(0))) { synchronized (p.hosts) { p.hosts.remove(host); p.hosts.add(0, host); } if (p == pc) keep(); } // try it first from now on
+                if (!host.equals(hosts.get(0))) { synchronized (p.hosts) { p.hosts.remove(host); p.hosts.add(0, host); } if (!pairing) keep(p); } // try it first from now on
                 return r;
             } catch (IOException e) {
                 last = e; c.disconnect();
@@ -140,6 +206,24 @@ final class Link {
             }
         }
         throw last == null ? new IOException("nowhere to ask") : last;
+    }
+
+    /** Knocks on all these addresses at the same time, so it takes one wait and not one for each. Sends nothing. First the one that answered first. */
+    private static List<String> answering(List<String> hosts, int port) {
+        List<String> open = new ArrayList<>(); CountDownLatch left = new CountDownLatch(hosts.size());
+        for (String h : hosts) {
+            Thread t = new Thread(() -> {
+                try (Socket s = new Socket()) { s.connect(new InetSocketAddress(h, port), 2500); synchronized (open) { open.add(h); open.notifyAll(); } }
+                catch (Exception e) { /* not there */ } finally { left.countDown(); synchronized (open) { open.notifyAll(); } }
+            });
+            t.setDaemon(true); t.start();
+        }
+        long end = System.nanoTime() + 3_000_000_000L;
+        synchronized (open) {
+            try { for (long ms; open.isEmpty() && left.getCount() > 0 && (ms = (end - System.nanoTime()) / 1_000_000) > 0;) open.wait(ms); if (!open.isEmpty() && left.getCount() > 0) open.wait(150); } // (a moment for the others: one of them may be another computer)
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            return new ArrayList<>(open);
+        }
     }
 
     static byte[] read(InputStream in) throws IOException {

@@ -67,15 +67,15 @@ final class Widgets {
         final BroadcastReceiver.PendingResult wait = r.goAsync(); final Context app = c.getApplicationContext();
         new Thread(() -> { try { ask(app); } catch (Exception e) { /* the PC is off or somewhere else: the last numbers stay */ } finally { wait.finish(); } }).start();
     }
-    private static void ask(Context c) throws Exception {
-        Link.Reply a = new Link(saved(c)).ask("GET", "/api/widget", null);
-        if (a.status == 200) put(c, new String(a.body, StandardCharsets.UTF_8), null);
+    static void ask(Context c) throws Exception {
+        Link l = new Link(saved(c)); String id = l.id(); Link.Reply a = l.ask("GET", "/api/widget", null);
+        if (a.status == 200) put(c, id, new String(a.body, StandardCharsets.UTF_8), null);
     }
 
-    /** New numbers, from the app or from the alarm. look: the colours of the app, null keeps the ones we have. */
-    static void put(Context c, String json, String look) throws Exception {
+    /** New numbers of the PC with this id, from the app or from the alarm. Each PC keeps its own, and the chosen one is drawn. look: the colours of the app, null keeps the ones we have. */
+    static void put(Context c, String id, String json, String look) throws Exception {
         JSONObject o = new JSONObject(json); o.put("at", System.currentTimeMillis());
-        saved(c).edit().putString("widget", o.toString()).commit();
+        saved(c).edit().putString("widget-" + id, o.toString()).commit();
         if (look != null) look(c, look); else draw(c);
     }
     static void look(Context c, String look) throws Exception { saved(c).edit().putString("widgetLook", new JSONObject(look).toString()).commit(); draw(c); }
@@ -83,14 +83,15 @@ final class Widgets {
     // ---- drawing
     static void draw(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
-        JSONObject d = read(c, "widget"), look = read(c, "widgetLook");
+        JSONObject d = read(c, chosen(c)), look = read(c, "widgetLook");
         for (Class<?> k : KINDS) for (int id : ids(c, k)) m.updateAppWidget(id, view(c, k, d, look, m.getAppWidgetOptions(id)));
     }
+    private static String chosen(Context c) { return "widget-" + saved(c).getString("cur", ""); }
     private static JSONObject read(Context c, String key) { try { return new JSONObject(saved(c).getString(key, "{}")); } catch (Exception e) { return new JSONObject(); } }
     private static int color(JSONObject look, String key, int def) { try { return Color.parseColor(look.getString(key)); } catch (Exception e) { return def; } }
 
     /** How it will look, for the question Android asks before it adds one. */
-    static Bundle preview(Context c, Class<?> k) { Bundle b = new Bundle(); b.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, view(c, k, read(c, "widget"), read(c, "widgetLook"), new Bundle())); return b; }
+    static Bundle preview(Context c, Class<?> k) { Bundle b = new Bundle(); b.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, view(c, k, read(c, chosen(c)), read(c, "widgetLook"), new Bundle())); return b; }
     private static RemoteViews view(Context c, Class<?> k, JSONObject d, JSONObject looks, Bundle size) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         JSONObject own = looks.optJSONObject(k == Screen.class ? "screen" : k == Apps.class ? "apps" : k == Cpu.class ? "cpu" : "gpu"), look = own == null ? looks : own;

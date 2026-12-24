@@ -18,7 +18,7 @@ processor or your graphics card is holding your games back.
 - **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus, loading screens and cutscenes out of the average FPS, find a game with the search box, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
 - **Bottleneck** — is the processor or the graphics card the limit, and by how much, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, how full each drive is, battery charge and health, and about how much battery each app used.
-- **On your phone** — averages and records, sessions, screen time, fans, parts and your Wrapped, over your own Wi-Fi, with widgets for the home screen. An Android app, or the browser (iPhone too). It only reads, and your numbers never go to the internet.
+- **On your phone** — averages and records, sessions, screen time, fans, parts and your Wrapped, over your own Wi-Fi, with widgets for the home screen. With more than one PC you choose which one it shows. An Android app, or the browser (iPhone too). It only reads, and your numbers never go to the internet.
 - **Wrapped** — your most played games, highest FPS, temperatures and hours of a month, a year or the dates you pick, in cards you can keep or copy as a picture.
 - **Screen time** — how long the screen is on each day, with sleep apart, and which apps and games you had in front, week by week, or jump to any date.
 - **Desktop widget** — screen time, apps and temperatures on your Windows desktop, behind your windows.
@@ -93,6 +93,7 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ### On your phone
 ![Averages, widgets and sessions on a phone](docs/screenshots/30-phone.png)
+![The first screen of the phone app, and choosing between two PCs](docs/screenshots/31-phone-devices.png)
 
 ### Specs
 ![Specs](docs/screenshots/10-specs.png)

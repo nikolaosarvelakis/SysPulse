@@ -57,7 +57,6 @@ public final class Main extends Activity {
     private String asked = ""; // syspulse://pair?u=… from the browser, until the pages take it
     private Link link;
     private Pages pages;
-    private AtomicFile state;
     private PermissionRequest camera;
     private volatile boolean alive; // the pages have started
     private final Runnable check = () -> { if (!alive && pages.giveUp()) show(); };
@@ -65,7 +64,7 @@ public final class Main extends Activity {
     @Override protected void onCreate(Bundle old) {
         super.onCreate(old);
         saved = getSharedPreferences("app", MODE_PRIVATE);
-        link = new Link(saved); pages = new Pages(this, saved); state = new AtomicFile(new File(getFilesDir(), "state.json"));
+        link = new Link(saved); pages = new Pages(this, saved); states();
         frame = new FrameLayout(this);
         frame.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -81,6 +80,15 @@ public final class Main extends Activity {
         asked = linkOf(getIntent());
         open();
         paint(saved.getInt("side", Color.BLACK), saved.getBoolean("light", false));
+    }
+
+    /** What the pages keep of the chosen PC: each PC has a file of its own. */
+    private AtomicFile state() { return new AtomicFile(new File(getFilesDir(), "state-" + link.id() + ".json")); }
+    private void states() {
+        File one = new File(getFilesDir(), "state.json"); // of the first versions, that knew only one PC
+        if (one.exists() && (link.id().isEmpty() || !one.renameTo(state().getBaseFile()))) one.delete();
+        String known = link.devices(); File[] all = getFilesDir().listFiles((d, n) -> n.startsWith("state-"));
+        if (all != null) for (File f : all) if (!f.getName().matches("state-[0-9a-f]{16}\\.json.*") || !known.contains(f.getName().substring(6, 22))) f.delete(); // of PCs that were removed
     }
 
     /** The colour around the pages (behind the clock and the buttons of the phone) follows the App color. */
@@ -170,10 +178,11 @@ public final class Main extends Activity {
     /** What the pages may ask from the phone. */
     private final class Bridge {
         @JavascriptInterface public String load() {
-            try { return new String(state.readFully(), StandardCharsets.UTF_8); } catch (Exception e) { return ""; }
+            try { return new String(state().readFully(), StandardCharsets.UTF_8); } catch (Exception e) { return ""; }
         }
         @JavascriptInterface public synchronized boolean save(String json) {
-            FileOutputStream o = null;
+            if (!link.ready()) return false;
+            AtomicFile state = state(); FileOutputStream o = null;
             try { o = state.startWrite(); o.write(json.getBytes(StandardCharsets.UTF_8)); state.finishWrite(o); return true; }
             catch (Exception e) { if (o != null) state.failWrite(o); return false; }
         }
@@ -181,7 +190,7 @@ public final class Main extends Activity {
         @JavascriptInterface public boolean scanned(String hosts, int port, String pin) {
             try { link.scanned(new JSONArray(hosts), port, pin); return true; } catch (Exception e) { return false; }
         }
-        @JavascriptInterface public void accepted(String key) { link.accepted(key); }
+        @JavascriptInterface public synchronized void accepted(String key) { link.accepted(key); Widgets.draw(Main.this); refresh(); }
         @JavascriptInterface public void hosts(String hosts) { try { link.hosts(new JSONArray(hosts)); } catch (Exception e) { /* keep the old ones */ } }
         /** Asks the PC. The answer arrives in nativeDone(id, status, text); status 0 means the PC was not found. */
         @JavascriptInterface public void ask(String id, String path, String body) {
@@ -211,8 +220,16 @@ public final class Main extends Activity {
         @JavascriptInterface public void update(String id, String apk) {
             work.execute(() -> { try { Update.run(Main.this, link, new JSONObject(apk)); answer(id, 200, ""); } catch (Exception e) { answer(id, 0, String.valueOf(e.getMessage())); } });
         }
+        /** The PCs this phone knows, and which one it shows. The widgets change with it: first its last numbers, then the new ones. */
+        @JavascriptInterface public String devices() { return link.devices(); }
+        @JavascriptInterface public synchronized boolean choose(String id) {
+            if (!link.choose(id)) return false;
+            Widgets.draw(Main.this); refresh(); return true;
+        }
+        @JavascriptInterface public void name(String name) { link.name(name); }
+        private void refresh() { if (Widgets.any(Main.this)) work.execute(() -> { try { Widgets.ask(Main.this); } catch (Exception e) { /* that PC is off: its last numbers stay */ } }); }
         @JavascriptInterface public void unlink() { link.forget(); }
-        @JavascriptInterface public void forget() { link.forget(); saved.edit().remove("widget").commit(); Widgets.draw(Main.this); }
+        @JavascriptInterface public void forget() { String id = link.id(); link.forget(); saved.edit().remove("widget-" + id).commit(); states(); Widgets.draw(Main.this); }
         @JavascriptInterface public String link() { String u = asked; asked = ""; return u; }
         @JavascriptInterface public void bars(String side, boolean light) {
             int c;
@@ -221,9 +238,11 @@ public final class Main extends Activity {
             runOnUiThread(() -> { if (!isDestroyed()) paint(c, light); });
         }
         /** The boxes on the home screen (Widgets.java). */
-        @JavascriptInterface public void widget(String json, String look) { try { Widgets.put(Main.this, json, look); } catch (Exception e) { /* the last ones stay */ } }
+        @JavascriptInterface public void widget(String json, String look) { try { Widgets.put(Main.this, link.id(), json, look); } catch (Exception e) { /* the last ones stay */ } }
         @JavascriptInterface public void widgetLook(String look) { try { Widgets.look(Main.this, look); } catch (Exception e) { /* the last one stays */ } }
-        @JavascriptInterface public boolean share(String png) { return Share.send(Main.this, png); }
+        @JavascriptInterface public boolean shareReady(String png) { return Share.ready(Main.this, png); }
+        @JavascriptInterface public boolean shareNow() { return Share.now(Main.this); }
+        @JavascriptInterface public boolean share(String png) { return Share.ready(Main.this, png) && Share.now(Main.this); }
         @JavascriptInterface public boolean pin(String id) {
             Class<?> k = Widgets.kind(id); AppWidgetManager m = getSystemService(AppWidgetManager.class);
             if (k != null && Widgets.added(Main.this).contains(id)) return true; // (it is there already: never a second one)

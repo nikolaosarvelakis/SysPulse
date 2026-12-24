@@ -21,11 +21,20 @@ public final class Share extends ContentProvider {
     private static final String TITLE = "SysPulse Wrapped.png";
     private static File file(Context c) { return new File(c.getCacheDir(), "wrapped.png"); }
 
-    static boolean send(Activity a, String png) {
+    /** Keeps the picture, before anyone asks to send it. */
+    static synchronized boolean ready(Activity a, String png) {
         try {
             byte[] b = Base64.decode(png, Base64.DEFAULT);
             if (b.length < 8 || b[0] != (byte) 0x89 || b[1] != 'P') return false;
-            try (FileOutputStream o = new FileOutputStream(file(a))) { o.write(b); }
+            File f = file(a), part = new File(a.getCacheDir(), "wrapped.part"); // (whole or not at all: another app may still be reading the one before)
+            try (FileOutputStream o = new FileOutputStream(part)) { o.write(b); }
+            return part.renameTo(f);
+        } catch (Exception e) { return false; }
+    }
+
+    static boolean now(Activity a) {
+        try {
+            if (!file(a).isFile()) return false;
             // (a new address every time, or the apps show the picture before it)
             Uri u = Uri.parse("content://io.syspulse.phone.share/" + System.currentTimeMillis() + ".png");
             Intent i = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);

@@ -831,7 +831,8 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 .phone-box { margin-bottom: 14px; }
 .ph-t { margin: 6px 0; color: var(--ink-2); line-height: 1.5; max-width: 62ch; }
 .ph-row { display: flex; gap: 24px; align-items: center; margin-top: 6px; }
-.ph-qr { width: 250px; height: 250px; flex: none; border-radius: 16px; display: block; }
+/* the bigger the squares, the easier the phone reads them: 8 pixels each where they fit */
+.ph-qr { width: min(calc(var(--n, 49) * 8px), 100vh - 300px); min-width: 250px; aspect-ratio: 1; flex: none; border-radius: 16px; display: block; }
 .ph-no { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink-2); }
 .ph-steps { margin: 0 0 10px; padding-left: 20px; color: var(--ink-2); line-height: 1.5; } .ph-steps li { padding: 3px 0; } .ph-steps b { color: var(--ink); }
 #phoneBody h3 { margin: 18px 0 2px; font-size: 14px; }

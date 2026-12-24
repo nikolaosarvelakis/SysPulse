@@ -5,7 +5,8 @@ const ICONS = {
   now: '<path d="M4 13h7V4H4zm9 7h7V11h-7zM4 20h7v-5H4zm9-16v5h7V4z"/>', sessions: '<path d="M5 4h14v16H5zM9 8h6m-6 4h6m-6 4h4"/>',
   screen: '<path d="M12 4a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 8v4.5l3 2"/>', specs: '<path d="M7 7h10v10H7zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4"/>',
   fans: '<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-2 7m0 4c4 0 7 1 7 4s-5 2-7-2m-4 0c0 4-1 7-4 7s-2-5 2-7m0-4c-4 0-7-1-7-4s5-2 7 2"/>',
-  gear: '<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>',
+  pc: '<path d="M4 5h16v11H4zM9 20h6m-3-4v4"/>', lap: '<path d="M6 6h12v9H6zM3 18.5h18"/>', plus: '<path d="M12 6v12M6 12h12"/>',
+  wifi: '<path d="M3 9.5a13 13 0 0 1 18 0M6.3 13a8.3 8.3 0 0 1 11.4 0M9.5 16.4a3.7 3.7 0 0 1 5 0M12 19.6v.1"/>', gear: '<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>',
   undo: '<path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', edit: '<path d="M4 20h4L19.5 8.5l-4-4L4 16zM13 7l4 4"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>', down: '<path d="M12 5v14m-5-5 5 5 5-5"/>', open: '<path d="m6 9 6 6 6-6"/>',
   find: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', ok: '<path d="m5 13 4.5 4.5L19 7"/>', warn: '<path d="M12 5v9m0 4.5v.1"/>',
@@ -284,12 +285,12 @@ async function askAll() {
   if (r.body.same) { data.at = r.body.at; } else { const had = data; data = r.body;
     if (had && data.up < 90) { if (!data.specs && had.specs) { data.specs = had.specs; data.rev = ''; } if (had.fans.list.length > data.fans.list.length) { data.fans = had.fans; data.rev = ''; } }
     const ids = new Set(data.sessions.map((s) => s.id)); for (const k in details) if (!ids.has(k)) delete details[k]; applyLook(); first ? start() : paint(); }
-  keep(); if (sheet?.id && !details[sheet.id]) openSession(sheet.id, true);
+  aboutDevice(); keep(); if (sheet?.id && !details[sheet.id]) openSession(sheet.id, true);
   bring(); news(); homeBoxes();
 }
 // the widgets on the home screen get what is new right away, in the colours of the app
 async function homeBoxes() {
-  if (!native?.widget) return; const r = await Link.ask('/api/widget'); if (r.status !== 200) return;
+  if (!native?.widget) return; const r = await Link.ask('/api/widget'); if (r.status !== 200 || Link.leaving) return;
   native.widget(r.text, JSON.stringify(widgetLooks()));
 }
 // how the widgets look: like the app, or your own choice for each one. bg: background, a: how solid it is (0 to 100), text: auto, light or dark
@@ -317,7 +318,7 @@ async function getSession(id) { const r = await Link.json('/api/session?id=' + e
 async function news(now) { // the PC may have newer pages than this app, or a newer app
   if (!native || (!now && Date.now() - asked < 3 * 36e5)) return; asked = Date.now();
   const r = await Link.ask('/api/app'); if (r.status !== 200) { asked = 0; return; }
-  const info = JSON.parse(r.text); native.hosts(JSON.stringify(info.hosts));
+  const info = JSON.parse(r.text); if (Link.leaving) return; native.hosts(JSON.stringify(info.hosts)); Link.named(info.name, info.hosts); devBtn();
   offer('pc', info.apk); openLook();
   const got = await new Promise((ok) => { const id = String(++callNo); calls.set(id, ok); native.fetchPages(id, r.text); });
   if (upd) { // (you went to the settings of Android to allow it, and it closed the app: go on from there)
@@ -464,23 +465,61 @@ function settingsHtml() {
     ${mine ? '<button class="btn" data-act="pcLook">Use the look of the PC</button>' : ''}
     ${native ? widgetsHtml() : ''}
     <h1 style="margin-top:28px">Connection</h1><p class="sub">${online ? 'Connected to your PC.' : 'The PC is not found right now.'} ${data?.at ? `Last refreshed ${when(data.at).toLowerCase()}, ${time(data.at)}.` : ''}</p>
-    <div class="card" style="margin-top:0"><p>The phone reads from SysPulse on your PC over your own Wi-Fi. It cannot change anything there, and your numbers never go to the internet.${native?.newest ? ' The app only asks GitHub if there is a newer version of itself.' : ''}</p>${native ? '<button class="btn" data-act="scan">Scan a new code</button>' : ''}<button class="btn" data-act="forget">Disconnect this phone</button></div>`;
+    ${native?.devices ? `<div class="card devs" style="margin-top:0"><h2>Choose device</h2><p class="sub">The app and the widgets show the PC you choose.</p>${deviceRows()}<button class="btn" data-act="scan">Add another PC</button></div>` : ''}
+    <div class="card"${native?.devices ? '' : ' style="margin-top:0"'}><p>The phone reads from SysPulse on your PC over your own Wi-Fi. It cannot change anything there, and your numbers never go to the internet.${native?.newest ? ' The app only asks GitHub if there is a newer version of itself.' : ''}</p>${native && !native.devices ? '<button class="btn" data-act="scan">Scan a new code</button>' : ''}<button class="btn" data-act="forget">${forgetWords()}</button></div>`;
+}
+const forgetWords = () => { const l = Link.devices(); return l.length > 1 ? `Remove ${esc(devName(l.find((d) => d.on) || l[0]))} from this phone` : 'Disconnect this phone'; };
+
+// ---------- more than one PC: which one the phone shows. The widgets follow it (the app does that part)
+const devName = (d) => d.name || 'My PC';
+function aboutDevice() { // its parts, so you know which is which
+  const d = Link.devices().find((x) => x.on), s = data?.specs; if (!d) return;
+  const all = mem('devices') || {}, about = { parts: [s?.cpu?.name, s?.gpus?.[0]?.name].filter(Boolean).map((n) => clean(n).replace(/^(AMD|Intel|NVIDIA)\s+/i, '').replace(/^GeForce\s+/i, '')).join(', ') || all[d.id]?.parts || '', lap: !!data?.laptop };
+  if (JSON.stringify(all[d.id]) !== JSON.stringify(about)) { const known = Link.devices().map((x) => x.id); all[d.id] = about; for (const k in all) if (!known.includes(k)) delete all[k]; mem('devices', all); }
+}
+function deviceRows() {
+  const about = mem('devices') || {};
+  return Link.devices().map((d) => `<button class="row devrow" data-dev="${esc(d.id)}" aria-pressed="${d.on}"><span class="devic">${icon(about[d.id]?.lap ? 'lap' : 'pc')}</span><span class="t"><b>${esc(devName(d))}</b>${about[d.id]?.parts ? `<span>${esc(about[d.id].parts)}</span>` : ''}</span>${d.on ? icon('ok') : ''}</button>`).join('');
+}
+// the name at the top opens the list, when there is something to choose
+function devBtn() {
+  const l = Link.devices(), d = l.find((x) => x.on), b = $('#dev'), on = l.length > 1 && !!d; b.disabled = !on; $('.top').classList.toggle('many', on);
+  $('small', b).textContent = on ? devName(d) : ''; if (on) { b.setAttribute('aria-label', `Choose device, now ${devName(d)}`); b.setAttribute('aria-expanded', !$('#devs').hidden); } else { b.removeAttribute('aria-label'); b.removeAttribute('aria-expanded'); devMenu(false); }
+}
+function devMenu(on) {
+  const m = $('#devs'); if (on === !m.hidden) return; m.hidden = !on; $('#dev').setAttribute('aria-expanded', on);
+  if (on) m.innerHTML = `<div><h2>Choose device</h2>${deviceRows()}<button class="row devrow" data-act="scan"><span class="devic">${icon('plus')}</span><span class="t"><b>Add another PC</b></span></button></div>`;
+}
+function showDevice(id) {
+  const d = Link.devices().find((x) => x.id === id); if (!d) return; devMenu(false); if (d.on && $('.page')) return;
+  keep(); if (!Link.choose(id)) return; stopCamera(); try { sessionStorage.setItem('syspulse:now', `This is ${devName(d)} now.`); } catch {} location.reload();
 }
 
 // ---------- the first time: connecting
 let camera = null;
 const stopCamera = () => { camera?.getTracks().forEach((t) => t.stop()); camera = null; };
-function first(html) { const f = $('#first'); f.hidden = false; f.innerHTML = `<div>${html}</div>`; off(); }
+function first(html, look = '') {
+  const f = $('#first'); f.hidden = false; f.className = 'first ' + look; f.innerHTML = `<div>${html}</div>`; off();
+  const c = hex(getComputedStyle(f).backgroundColor); if (c[0] === '#') native?.bars(c, document.documentElement.dataset.app === 'white'); // (one colour up to the edges; applyLook() brings the bars back)
+}
 const joining = () => !!(camera || arrived.qr); // a new code is being scanned or waits for an answer: nothing else may cover it
 function locked() { // this phone was removed on the PC, or its key is gone
   if (joining()) return; // (that was the old connection; after Cancel it is asked again)
-  online = false; try { localStorage.removeItem('syspulse:key'); } catch {} if (native) native.unlink(); welcome('This phone was disconnected on the PC. Scan a new code to connect again.');
+  online = false; try { localStorage.removeItem('syspulse:key'); } catch {} if (native) native.unlink(); welcome('This phone was removed on the PC. Scan a new code to connect it again.');
 }
+// the PC with its code, the phone that reads it, and the waves of our mark from one to the other
+const HELLO = `<svg class="hello" viewBox="0 0 349 372" fill="none" aria-hidden="true"><defs><path id="hq" stroke="#101114" stroke-width="1.04" d="M0 0.5h7M9 0.5h3M13 0.5h1M18 0.5h7M0 1.5h1M6 1.5h1M11 1.5h2M18 1.5h1M24 1.5h1M0 2.5h1M2 2.5h3M6 2.5h1M9 2.5h3M16 2.5h1M18 2.5h1M20 2.5h3M24 2.5h1M0 3.5h1M2 3.5h3M6 3.5h1M8 3.5h1M10 3.5h2M13 3.5h1M15 3.5h2M18 3.5h1M20 3.5h3M24 3.5h1M0 4.5h1M2 4.5h3M6 4.5h1M8 4.5h1M10 4.5h1M12 4.5h1M18 4.5h1M20 4.5h3M24 4.5h1M0 5.5h1M6 5.5h1M9 5.5h2M16 5.5h1M18 5.5h1M24 5.5h1M0 6.5h7M8 6.5h1M10 6.5h1M12 6.5h1M14 6.5h1M16 6.5h1M18 6.5h7M9 7.5h1M12 7.5h1M14 7.5h1M16 7.5h1M0 8.5h2M5 8.5h3M9 8.5h2M12 8.5h4M20 8.5h2M2 9.5h1M4 9.5h1M8 9.5h1M10 9.5h1M14 9.5h2M17 9.5h1M19 9.5h5M1 10.5h2M4 10.5h4M9 10.5h1M11 10.5h6M19 10.5h3M23 10.5h2M1 11.5h4M10 11.5h2M14 11.5h2M17 11.5h2M21 11.5h1M24 11.5h1M5 12.5h2M8 12.5h3M12 12.5h1M15 12.5h1M18 12.5h1M24 12.5h1M0 13.5h2M7 13.5h2M10 13.5h1M12 13.5h1M15 13.5h3M19 13.5h1M23 13.5h1M0 14.5h1M4 14.5h1M6 14.5h2M9 14.5h2M12 14.5h1M14 14.5h2M18 14.5h4M23 14.5h2M0 15.5h1M2 15.5h4M9 15.5h3M17 15.5h1M19 15.5h1M21 15.5h2M24 15.5h1M0 16.5h1M3 16.5h2M6 16.5h2M10 16.5h1M13 16.5h2M16 16.5h5M22 16.5h1M8 17.5h2M11 17.5h1M14 17.5h1M16 17.5h1M20 17.5h1M0 18.5h7M8 18.5h1M10 18.5h2M14 18.5h1M16 18.5h1M18 18.5h1M20 18.5h1M24 18.5h1M0 19.5h1M6 19.5h1M8 19.5h3M14 19.5h3M20 19.5h1M0 20.5h1M2 20.5h3M6 20.5h1M12 20.5h2M15 20.5h6M22 20.5h1M0 21.5h1M2 21.5h3M6 21.5h1M9 21.5h3M13 21.5h6M23 21.5h2M0 22.5h1M2 22.5h3M6 22.5h1M12 22.5h3M17 22.5h1M21 22.5h2M24 22.5h1M0 23.5h1M6 23.5h1M8 23.5h1M15 23.5h2M18 23.5h3M24 23.5h1M0 24.5h7M8 24.5h2M11 24.5h2M16 24.5h3M21 24.5h1M24 24.5h1"/></defs>
+  <rect x="6" y="8" width="262" height="172" rx="16" fill="#0c0d0f" stroke="#5b5d64" stroke-width="2"/><rect x="18" y="20" width="238" height="148" rx="7" fill="#26272b"/><path d="M63 20v148H25a7 7 0 0 1-7-7V27a7 7 0 0 1 7-7z" fill="#000"/><rect x="27" y="34" width="22" height="5" rx="2.5" fill="#4a4c53"/><rect x="27" y="48" width="22" height="5" rx="2.5" fill="#4a4c53"/><rect x="27" y="62" width="22" height="5" rx="2.5" fill="#4a4c53"/><rect x="27" y="76" width="22" height="5" rx="2.5" fill="#4a4c53"/><rect x="27" y="90" width="26" height="5" rx="2.5" fill="var(--accent)"/>
+  <rect x="76" y="32" width="74" height="7" rx="3.5" fill="#d9d8d3"/><g transform="translate(76 52)"><rect width="96" height="96" rx="8.6" fill="#f4f3ef"/><g transform="translate(11.52 11.52) scale(2.9184)"><use href="#hq"/></g></g><path d="M187 60.5h53M187 72.5h41M187 84.5h47" stroke="#777980" stroke-width="5" stroke-linecap="round"/><path d="M112 180h50l6 26h-62z" fill="#1c1d21"/><rect x="88" y="204" width="98" height="7" rx="3.5" fill="#5b5d64"/>
+  <g class="waves" stroke-width="7" stroke-linecap="round"><path pathLength="1" d="M18 296c36 0 40-58 76-58s42 92 78 92 26-34 42-34" stroke="#b15cff"/><path pathLength="1" d="M18 304h204" stroke="#ffd21f"/><path pathLength="1" d="M18 296c30 0 34-82 70-82s44 82 78 82h56" stroke="#6fd3ff"/></g>
+  <rect x="214" y="118" width="124" height="246" rx="25" fill="#0c0d0f" stroke="#8b8d95" stroke-width="2.5"/><rect x="221" y="125" width="110" height="232" rx="19" fill="#17181b"/><rect x="258" y="132" width="36" height="8" rx="4" fill="#000"/><g transform="translate(247 206)"><rect width="58" height="58" rx="5.2" fill="#f4f3ef"/><g transform="translate(6.96 6.96) scale(1.7632)"><use href="#hq"/></g></g>
+  <path class="aim" d="M236 214v-9a10 10 0 0 1 10-10h9M297 195h9a10 10 0 0 1 10 10v9M316 256v9a10 10 0 0 1-10 10h-9M255 275h-9a10 10 0 0 1-10-10v-9" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round"/></svg>`;
 function welcome(note = '') {
-  first(`<img src="icon.png" width="76" height="76" alt=""><h1>${note ? 'Connect again' : 'Connect to your PC'}</h1><p>${note || 'See your records, sessions, screen time, fans and parts on the phone.'}</p>
-    <ol><li>Put the phone on the same Wi-Fi as the PC.</li><li>On the PC open SysPulse, <b>Setup</b>, <b>SysPulse on your phone</b> and turn it on.</li><li>${native ? 'Scan the code you see there.' : 'Scan the code you see there with the camera of the phone.'}</li></ol>
-    ${native ? '<button class="btn go" data-act="scan">Scan the code</button>' : ''}<p class="say" role="status"></p>`);
+  const where = '<b>Setup</b> and turn on <b>SysPulse on your phone</b>.';
+  first(`${HELLO}<h1>${note ? 'Connect again' : 'See your PC on your phone'}</h1><p>${note || `Open SysPulse on the PC, go to ${where} ${native ? 'A code appears there.' : 'Scan the code you see there with the camera of the phone.'}`}</p>${note ? `<p>On the PC go to ${where}</p>` : ''}${others()}
+    <div class="foot"><p class="say" role="status"></p>${native ? '<button class="btn go" data-act="scan">Scan the code</button>' : ''}<p class="wifi">${icon('wifi')}Phone and PC on the same Wi-Fi</p></div>`, 'hi');
 }
+const others = () => { const l = Link.devices(); return l.length > (Link.ready() ? 1 : 0) ? `<div class="card devs"><h2>Choose device</h2>${deviceRows()}</div>` : ''; };
 // opened from the QR code in a browser: the Android app, or right here
 async function arrived(qr) {
   const droid = /Android/.test(navigator.userAgent), apk = droid && await fetch('/SysPulse.apk', { method: 'HEAD' }).then((r) => r.ok, () => false);
@@ -495,18 +534,20 @@ async function scan() {
   first(`<h1>Scan the code</h1><p>On the PC: SysPulse, Setup, SysPulse on your phone.</p><div class="cam"><span>Opening the camera</span><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video></div><p class="say" role="status"></p><button class="btn" data-act="noScan">Cancel</button>`);
   try {
     if (!window.jsQR) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'jsqr.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
-    camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+    camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    const t = camera.getVideoTracks()[0]; if (t.getCapabilities?.().focusMode?.includes('continuous')) t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   } catch { return firstSays('The camera did not open. Allow the camera for SysPulse in the settings of the phone and try again.'); }
   const mine = camera, v = $('#first video'); if (!v) return stopCamera();
   v.onplaying = () => $('.cam')?.classList.add('on'); v.srcObject = mine; await v.play().catch(() => {});
-  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); let last = '';
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); let last = '', turn = 0;
   while (camera === mine) {
-    if (v.videoWidth) {
-      c.width = v.videoWidth; c.height = v.videoHeight; g.drawImage(v, 0, 0);
+    if (v.videoWidth) { // what the square on the screen shows: all of it, then only its middle, so a code that is far away gets bigger
+      const all = Math.min(v.videoWidth, v.videoHeight), part = Math.round(all * [1, 0.55][turn++ % 2]); c.width = c.height = Math.min(part, 800);
+      g.drawImage(v, (v.videoWidth - part) / 2, (v.videoHeight - part) / 2, part, part, 0, 0, c.width, c.height);
       const got = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' });
       if (got?.data && got.data !== last) { last = got.data; const qr = Link.read(got.data); if (!qr) firstSays('This code is not from SysPulse.'); else if (await connect(qr)) return; else setTimeout(() => (last = ''), 4000); }
     }
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 40));
   }
 }
 // "Open the app" in the browser brings the same link here. You are asked first: any page could send one.
@@ -595,9 +636,13 @@ pager0.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preven
 addEventListener('contextmenu', (e) => { if (e.target.closest('.box')) e.preventDefault(); });
 addEventListener('click', (e) => { if (Date.now() - quiet < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
 
-// a picture for a chat: the phone asks where to
+// a picture for a chat: the phone asks where to. The app gets it as soon as it is made, so Send only has to open the list
+const base64 = (png) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(png); });
+let given = null;
+async function givePng(png) { if (!native?.shareReady || given === png) return; const s = await base64(png); given = native.shareReady(s) ? png : null; }
 async function sendPng(png) {
-  if (native) { const s = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(png); }); if (!native.share(s)) throw new Error('share'); return ''; }
+  if (native?.shareReady) { await givePng(png); if (given !== png || !native.shareNow()) { given = null; throw new Error('share'); } return ''; }
+  if (native) { if (!native.share(await base64(png))) throw new Error('share'); return ''; }
   const f = new File([png], 'SysPulse Wrapped.png', { type: 'image/png' });
   if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return ''; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(png); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); return 'Downloaded';
@@ -607,7 +652,7 @@ function openWrap() {
   if (!data?.wrap || Wrapped.isOpen()) return; setEdit(false);
   const mine = () => mem('wraps') || [], all = () => { const l = mine(); return [...l, ...(data.wrap.saved || []).filter((w) => !l.some((x) => x.id === w.id)).map((w) => ({ ...w, pc: true }))]; };
   history.pushState({ wrap: 1 }, '');
-  Wrapped.open({ data: { sessions: data.sessions, screen: data.screen, log: data.wrap.log, peaks: data.peaks.top }, saved: all(), themes: CP_APP_COLORS, accents: CP_ACCENTS, unit: data.unit, small: true, onCopy: native && !native.share ? null : sendPng, // (an older APK cannot send)
+  Wrapped.open({ data: { sessions: data.sessions, screen: data.screen, log: data.wrap.log, peaks: data.peaks.top }, saved: all(), themes: CP_APP_COLORS, accents: CP_ACCENTS, unit: data.unit, small: true, onReady: givePng, onCopy: native && !native.share ? null : sendPng, // (an older APK cannot send)
     onSave: (w) => { mem('wraps', [w, ...mine().filter((x) => x.id !== w.id)].slice(0, 20)); return all(); }, onDrop: (id) => { mem('wraps', mine().filter((x) => x.id !== id)); return all(); },
     onClose: () => { if (history.state?.wrap) history.back(); } });
 }
@@ -615,18 +660,19 @@ addEventListener('popstate', () => { if (Wrapped.isOpen() && !history.state?.wra
 
 // ---------- moving around
 const go = (i, smooth = true) => $('#pager').scrollTo({ left: i * innerWidth, behavior: smooth ? 'smooth' : 'instant' });
-window.nativeBack = () => { if (Wrapped.isOpen()) { history.back(); return true; } if (editing) { setEdit(false); return true; } if (!$('#first').hidden) { if (camera || arrived.qr) { act.noScan(); return true; } return false; } if (sheet) { history.back(); return true; } if (page) { go(0); return true; } return false; };
+window.nativeBack = () => { if (!$('#devs').hidden) { devMenu(false); return true; } if (Wrapped.isOpen()) { history.back(); return true; } if (editing) { setEdit(false); return true; } if (!$('#first').hidden) { if (camera || arrived.qr) { act.noScan(); return true; } return false; } if (sheet) { history.back(); return true; } if (page) { go(0); return true; } return false; };
 const act = {
   close: () => history.back(), games: () => { allGames = !allGames; paint(); }, apps: () => { allApps = !allApps; paint(); }, weekBack: () => { week++; day = null; paint(); }, weekNext: () => { week = Math.max(0, week - 1); day = null; paint(); },
   edit: () => setEdit(!editing, true), undo, cancel: () => setEdit(false), wrap: openWrap, records: () => { allRecords = !allRecords; paint(); }, bat: () => toast(batWords()),
-  scan, pcLook: () => { localStorage.removeItem('syspulse:look'); openLook(); paint(true); pushLook(); },
+  scan: () => { devMenu(false); scan(); }, devices: () => devMenu($('#devs').hidden), pcLook: () => { localStorage.removeItem('syspulse:look'); openLook(); paint(true); pushLook(); },
   update, lookNow, wAll: () => { const m = myKind(wk); for (const [k] of WIDGETS) wl.kinds[k] = { ...m }; mem('widgets', wl); pushLook(); toast('All your widgets look like this now.'); }, here: async (b) => { b.disabled = true; if (!(await connect(arrived.qr))) b.disabled = false; },
-  noScan: () => { stopCamera(); arrived.qr = null; if (Link.ready() && data) { if ($('.page')) $('#first').hidden = true; else start(); askLive(); } else welcome(); },
-  forget: (b) => { if (b.dataset.sure) { Link.forget(); location.reload(); } else { b.dataset.sure = 1; b.textContent = 'Press again to disconnect'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Disconnect this phone'; }, 3500); } },
+  noScan: () => { stopCamera(); arrived.qr = null; if (Link.ready() && data) { if ($('.page')) { $('#first').hidden = true; applyLook(); } else start(); askLive(); } else welcome(); },
+  forget: (b) => { if (b.dataset.sure) { Link.forget(); const next = Link.devices()[0]; if (next) showDevice(next.id); else location.reload(); } else { b.dataset.sure = 1; b.textContent = Link.devices().length > 1 ? 'Press again to remove it' : 'Press again to disconnect'; setTimeout(() => { delete b.dataset.sure; b.innerHTML = forgetWords(); }, 3500); } },
 };
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button'); if (!$('#devs').hidden && !e.target.closest('#devs > div, #dev')) return devMenu(false); if (!b) return;
   if ('hide' in b.dataset) hideBox(b.closest('.box'));
+  else if (b.dataset.dev) showDevice(b.dataset.dev);
   else if (editing && b.closest('.box')) return; // (while you arrange, a touch on a box opens nothing)
   else if (b.dataset.show) showBox(b.dataset.show);
   else if (b.dataset.viewTo) { if (view !== b.dataset.viewTo) { setEdit(false); view = b.dataset.viewTo; mem('view', view); paint(false, 'home'); $('#p-home').scrollTop = 0; grow($('#p-home')); if (view === 'now') askLive(); } }
@@ -661,6 +707,7 @@ addEventListener('focus', () => { setTimeout(openLook, 300); updBack(); }); // (
 
 // ---------- start
 const off = () => { const s = $('#splash'); if (s) { s.classList.add('off'); setTimeout(() => s.remove(), 350); } };
+let switched = ''; try { switched = sessionStorage.getItem('syspulse:now') || ''; sessionStorage.removeItem('syspulse:now'); } catch {} // (another PC was just chosen: no opening again)
 function start() {
   if (joining() || !Link.ready()) return; // (removed on the PC while the app was opening)
   const pager = $('#pager');
@@ -668,12 +715,13 @@ function start() {
   $('#nav').innerHTML = '<div class="tab"><span></span></div>' + TABS.map(([id, n], i) => `<button data-tab="${i}">${icon(id)}<span>${n}</span></button>`).join('');
   const tab = $('#nav .tab'), btns = $$('#nav button'), seen = new Set([0]);
   const moved = () => { const x = pager.scrollLeft / innerWidth, i = Math.round(x); tab.style.transform = `translateX(${x * 100}%)`; btns.forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); if (i !== page) { page = i; if (i === 4 && toast.upd) $('#toast').classList.remove('on'); setEdit(false); editBtn(); document.activeElement?.blur?.(); if (!seen.has(i)) { seen.add(i); grow($$('.page')[i]); } } };
-  pager.onscroll = moved; moved(); $('#first').hidden = true; paint(true); off();
+  pager.onscroll = moved; moved(); $('#first').hidden = true; devBtn(); paint(true); off();
+  if (switched) { toast(switched); switched = ''; pushLook(); }
 }
 applyLook();
 const qr = !native && location.hash.length > 20 ? Link.read(location.href) : null;
 if (qr) { history.replaceState(null, '', '/'); setTimeout(() => arrived(qr), 700); }
 else if (!Link.ready()) setTimeout(() => joining() || welcome(), native ? 1300 : 700);
-else { if (data) setTimeout(start, 1150); else setTimeout(() => { if (!data && !joining()) first('<h1>Looking for the PC</h1><p>Keep SysPulse open on the PC and the phone on the same Wi-Fi.</p>' + (native ? '<button class="btn" data-act="scan">Scan a new code</button>' : '')); }, 2500); askLive(); }
+else { if (data) setTimeout(start, switched ? 0 : 1150); else setTimeout(() => { if (!data && !joining()) first('<h1>Looking for the PC</h1><p>Keep SysPulse open on the PC and the phone on the same Wi-Fi.</p>' + (native ? '<button class="btn" data-act="scan">Scan a new code</button>' : '') + others()); }, 2500); askLive(); }
 setInterval(() => { if (!online || (page === 0 && view === 'now') || Date.now() - asked2 > 19000) askLive(); }, 2000);
 native?.started(); if (native) { const u = native.link(); if (u) setTimeout(() => nativeLink(u), 1400); }

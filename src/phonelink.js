@@ -43,10 +43,12 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
   const sockets = new Set();
 
   const phoneOf = (req) => { const p = print(String(req.headers.authorization || '').replace(/^Bearer /, '')); return conf.phones.find((x) => x.print === p); };
-  const newCode = () => { code = { value: secret(), until: clock() + CODE_LIFE }; };
+  const newCode = () => { code = { value: crypto.randomBytes(15).toString('base64url'), until: clock() + CODE_LIFE }; };
   const goodCode = () => { if (code && clock() > code.until) code = null; return code; };
   const pinOf = () => crypto.createHash('sha256').update(new crypto.X509Certificate(conf.tls.cert).raw).digest('hex');
-  const hostsOf = async () => { const own = os.hostname(); return [...localAddresses(await mainAddress()).slice(0, 3).map((a) => a.address), ...(/^[A-Za-z0-9-]{1,63}$/.test(own) ? [`${own}.local`] : [])]; };
+  const homeOf = async () => { const main = await mainAddress(), l = localAddresses(main), real = l.filter((a) => a.score >= 0 || a.address === main); return (real.length ? real : l).map((a) => a.address); }; // (without those of virtual machines: the phone would only lose time there)
+  const hostsOf = async () => { const own = os.hostname(), home = (await homeOf()).slice(0, 3); return [...home, ...(/^[A-Za-z0-9-]{1,63}$/.test(own) ? [`${own}.local`] : [])]; };
+  const pcName = () => os.hostname().replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40);
   let files = null, prints = null;
   const pages = () => (files ||= pageFiles());
   const listPages = () => (prints ||= Object.fromEntries([...pages()].map(([n, f]) => [n, crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')])));
@@ -83,7 +85,7 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
       // (the same phone scanning again replaces its old key)
       conf.phones = conf.phones.filter((p) => p !== known).concat({ id: crypto.randomUUID(), name: String(b.name || '').replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 40), print: print(key), since: clock(), seen: clock() });
       keep();
-      return json(res, 200, { key });
+      return json(res, 200, { key, name: pcName() });
     }
     if (!known) { res.setHeader('www-authenticate', 'Bearer'); return json(res, 401, {}); } // (Android can't read a 401 without this line)
     known.seen = clock();
@@ -93,7 +95,7 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
     if (url.pathname === '/api/widget') return json(res, 200, data.widget());
     if (url.pathname === '/api/all') { const a = await data.all(); return json(res, 200, url.searchParams.get('rev') === a.rev ? { same: true, at: a.at } : a); }
     if (url.pathname === '/api/session') { const s = data.session(url.searchParams.get('id')); return json(res, s ? 200 : 404, s || {}); }
-    if (url.pathname === '/api/app') return json(res, 200, { version: pagesVersion(), level: LEVEL, hosts: await hostsOf(), files: listPages(), apk: apkInfo() });
+    if (url.pathname === '/api/app') return json(res, 200, { version: pagesVersion(), level: LEVEL, name: pcName(), hosts: await hostsOf(), files: listPages(), apk: apkInfo() });
     if (url.pathname === '/api/apk') {
       if (!apkInfo()) return json(res, 404, {});
       res.writeHead(200, { 'content-type': 'application/vnd.android.package-archive', 'content-length': fs.statSync(APK).size, 'cache-control': 'no-store' });
@@ -147,15 +149,16 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
     const list = [];
     for (const [name, all] of Object.entries(os.networkInterfaces())) for (const a of all) {
       if (a.family !== 'IPv4' || a.internal || a.address.startsWith('169.254.')) continue;
-      const score = (/wi-?fi|wlan|wireless/i.test(name) ? 4 : 0) + (a.address === main ? 6 : 0) + (a.address.startsWith('192.168.') ? 1 : 0) - (/vethernet|virtual|vmware|vpn|tailscale|docker|hamachi|zerotier/i.test(name) ? 9 : 0);
+      const score = (/wi-?fi|wlan|wireless/i.test(name) ? 4 : 0) + (a.address === main ? 6 : 0) + (a.address.startsWith('192.168.') ? 1 : 0) - (/vethernet|virtual|vmware|vpn|tailscale|docker|hamachi|zerotier/i.test(name) || /^(0a:00:27|00:50:56|00:15:5d)/i.test(a.mac || '') ? 9 : 0);
       list.push({ address: a.address, name, score });
     }
     return list.sort((a, b) => b.score - a.score);
   }
   async function status() {
-    const c = server && goodCode(), hosts = c ? await hostsOf() : [], pin = c ? pinOf() : '', all = server ? localAddresses(await mainAddress()) : [];
+    const c = server && goodCode(), pin = c ? pinOf() : '', all = server ? await homeOf() : [];
     return { on: !!server, phones: conf.phones.map(({ id, name, since, seen }) => ({ id, name, since, seen })), until: c ? c.until : null, network: all.length > 0, apk: fs.existsSync(APK),
-      url: c && all.length ? `https://${all[0].address}:${port}/#p=${c.value}&c=${pin}&h=${hosts.filter((h) => h !== all[0].address).join(',')}` : null };
+      // (short, so the squares of the code are big: one more address at most, the phone learns the others once it is connected)
+      url: c && all.length ? `https://${all[0]}:${port}/#p=${c.value}&c=${pin}${all[1] ? '&h=' + all[1] : ''}` : null };
   }
   return {
     status,

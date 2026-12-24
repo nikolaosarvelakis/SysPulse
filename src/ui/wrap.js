@@ -203,7 +203,19 @@
     return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
   }
 
-  // ---------- open it. o = { data, saved: [], themes, accents, unit, onSave(w) -> list, onDrop(id) -> list, onCopy(png) -> what the button says then, small: short words on the buttons, onClose() }
+  // it is made while you look at the last card, so the button does not have to wait for it
+  let made = null, soon = 0;
+  function pictureOf(page) {
+    const c = getComputedStyle(page), look = [c.backgroundColor, c.color, c.fontFamily].join('|');
+    if (made?.w !== cur || made.look !== look) { const m = made = { w: cur, look, png: picture(cur, o, page) }; m.png.catch(() => { if (made === m) made = null; }); }
+    return made.png;
+  }
+  function ahead(page) {
+    clearTimeout(soon); if (!o.onCopy || !page.classList.contains('wr-sum')) return;
+    soon = setTimeout(() => { if (box && cur && page.isConnected && !page.inert) pictureOf(page).then((png) => { if (box) return o.onReady?.(png); }).catch(() => {}); }, 650); // (after the card came in, so its movement stays smooth)
+  }
+
+  // ---------- open it. o = { data, saved: [], themes, accents, unit, onSave(w) -> list, onDrop(id) -> list, onCopy(png) -> what the button says then, onReady(png) when that picture is made, small: short words on the buttons, onClose() }
   let box = null, o = null, cur = null, at = 0, kind = 'year', dates = null, end = null, month = null; // end: which of the two dates the calendar changes (0 from, 1 to), month: the one it shows
   const $ = (s) => box.querySelector(s);
   const firstDay = () => { const n = [o.data.screen?.first && dateOf(o.data.screen.first).getTime(), ...(o.data.sessions || []).map((s) => s.at)].filter(Boolean); return n.length ? keyOf(new Date(Math.min(...n))) : null; };
@@ -254,6 +266,7 @@
     P.forEach((p, k) => { p.inert = k !== at; if (k === at) p.classList.add('seen'); });
     box.querySelectorAll('.wr-dots i').forEach((d, k) => d.classList.toggle('on', k <= at)); $('.wr-go u').style.transform = `scaleX(${(at + 1) / P.length})`;
     $('.wr-stage').classList.toggle('onac', P[at].classList.contains('ac')); $('[data-wr=prev]').disabled = !at; $('[data-wr=next]').disabled = at === P.length - 1;
+    ahead(P[at]);
   }
   async function click(e) {
     if (!box) return; // (it is fading away)
@@ -273,7 +286,7 @@
     else if (d.wr === 'keep') { if (cur.saved) return; cur.saved = true; b.textContent = 'Saved'; const { saved, ...w } = cur; o.saved = await o.onSave({ ...w, id: `${w.kind}-${w.from}-${w.to}`, at: Date.now() }); }
     else if (d.wr === 'copy') {
       if (b.disabled) return; const was = b.textContent; b.disabled = true; let say = was;
-      try { say = (await o.onCopy(await picture(cur, o, b.closest('.wr-page')))) || was; } catch { say = 'Not copied'; }
+      try { say = (await o.onCopy(await pictureOf(b.closest('.wr-page')))) || was; } catch { say = 'Not copied'; }
       b.disabled = false; if (say !== was) { b.textContent = say; setTimeout(() => { b.textContent = was; }, 2600); }
     }
     else if (d.wr === 'go') {

@@ -2,6 +2,20 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-24 — More than one PC on the phone, an easier code (v1.2.0)
+
+### Phone
+
+- **Choose device:** connect the phone to more than one PC and choose which one it shows. The widgets change with it, and each PC keeps its own numbers.
+- **Reads the code from further away:** the camera of the app needs less time to find it.
+- **A new first screen** that shows where the code is.
+- **The dot turns red sooner** when the PC is off.
+- **Send is faster:** the picture of your Wrapped is ready before you press it.
+
+### PC
+
+- **The code for the phone is easier to scan:** bigger and with fewer squares.
+
 ## 2026-12-24 — SysPulse on your phone, Wrapped, Glass (v1.0.0)
 
 - **On your phone:** averages and records, sessions with their charts, screen time, fans, parts and the look you like, on the same Wi-Fi as your PC. Scan the code in Setup → **SysPulse on your phone**. There is an **Android app**, or it opens in the browser. The phone only reads, and your numbers never go to the internet.

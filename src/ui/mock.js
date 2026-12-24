@@ -5,7 +5,7 @@
   const listeners = { sample: [], rec: [], settings: [] };
   const t0 = Date.now();
   const updProg = [];
-  const MOCK_PHONE_URL = 'https://192.168.1.20:5297/#p=' + 'demo'.repeat(8) + '&c=' + '0'.repeat(64) + '&h=desktop.local';
+  const MOCK_PHONE_URL = 'https://192.168.1.20:5297/#p=' + 'demo-code-'.repeat(2) + '&c=' + '0123456789abcdef'.repeat(4);
   const MOCK_PHONE = { on: false, url: null, until: null, network: true, apk: true, phones: [{ id: 'a', name: 'Xiaomi 15', since: Date.now() - 864e5, seen: Date.now() - 36e5 }] };
   const MOCK_UPDATE = {
     ok: true, current: '0.1.1', latest: '0.2.0', checkedAt: Date.now(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',

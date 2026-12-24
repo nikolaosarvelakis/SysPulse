@@ -15,7 +15,7 @@
 </head>
 <body>
 <header class="top">
-  <img src="icon.png" width="26" height="26" alt=""><b>SysPulse</b>
+  <img src="icon.png" width="26" height="26" alt=""><button class="dev" id="dev" data-act="devices" disabled><b>SysPulse</b><small></small></button>
   <span class="link" id="link" role="status"></span>
   <button class="bat" id="bat" data-act="bat" hidden></button>
   <button class="edit wrapb" id="wrapb" data-act="wrap" aria-label="Wrapped" hidden></button>
@@ -24,6 +24,7 @@
 <main id="pager" aria-live="off"></main>
 <nav id="nav" aria-label="Pages"></nav>
 <div id="editbar" class="editbar" inert></div>
+<div id="devs" class="devmenu" hidden></div>
 <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true"></div>
 <div id="first" class="first" hidden></div>
 <div id="toast" class="toast" role="status"></div>

@@ -4228,7 +4228,7 @@
     const q = window.qrcode(0, 'L'); q.addData(text); q.make();
     const n = q.getModuleCount(); let d = '';
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
-    return `<svg class="ph-qr" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code for your phone"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    return `<svg class="ph-qr" style="--n:${n + 8}" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code for your phone"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
   };
   function drawPhone(p) {
     const box = $('#phoneBody');
@@ -4249,7 +4249,7 @@
   }
   async function openPhone() {
     phoneSeen = null;
-    openModal('SysPulse on your phone', '<div id="phoneBody"></div>');
+    openModal('SysPulse on your phone', '<div id="phoneBody"></div>', 'wide');
     let p = await cp.phoneStatus();
     if (p.on && !p.url && !p.phones.length) p = await cp.phonePair();
     drawPhone(p);
