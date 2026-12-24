@@ -5,6 +5,8 @@
   const listeners = { sample: [], rec: [], settings: [] };
   const t0 = Date.now();
   const updProg = [];
+  const MOCK_PHONE_URL = 'https://192.168.1.20:5297/#p=' + 'demo'.repeat(8) + '&c=' + '0'.repeat(64) + '&h=desktop.local';
+  const MOCK_PHONE = { on: false, url: null, until: null, network: true, apk: true, phones: [{ id: 'a', name: 'Xiaomi 15', since: Date.now() - 864e5, seen: Date.now() - 36e5 }] };
   const MOCK_UPDATE = {
     ok: true, current: '0.1.1', latest: '0.2.0', checkedAt: Date.now(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',
     quick: { size: 431000, files: [], needTools: false },
@@ -40,7 +42,7 @@
       ram: { load: 52, used: 16.6, total: 31.9, temp: Math.round((38 + ct / 12) * 10) / 10 },
       board: { name: 'MSI MPG X570 GAMING PRO CARBON WIFI', temps: [{ name: 'CPU', v: Math.round(ct) }, { name: 'System', v: 36 }, { name: 'VRM MOS', v: 48 }, { name: 'PCH', v: 55 }],
         fans: fans.map((f) => ({ key: f.key, name: f.name, rpm: Math.round(f.base * (0.6 + pct / 150)), pct, mode: 'Default' })) },
-      fps: { app: 'Cyberpunk2077', pid: 1, fps, low1: fps - 32, frametime: Math.round(100000 / fps) / 100, maxFrametime: Math.round(100000 / (fps - 40)) / 100,
+      fps: { app: 'Battlefield 6', pid: 1, fps, low1: fps - 32, frametime: Math.round(100000 / fps) / 100, maxFrametime: Math.round(100000 / (fps - 40)) / 100,
         latency: Math.round((100000 / fps / 100) * 1.9 * 10 + 45) / 10, pcl: Math.round((100000 / fps / 100) * 2.8 * 10 + 95) / 10,
         ...(() => { const gb = Math.round(80 + Math.random() * 19), cb = Math.round(45 + Math.random() * 25); return { gpuBusy: gb, cpuBusy: cb, bound: gb >= 85 ? 'gpu' : cb >= 85 ? 'cpu' : 'limit' }; })() },
       rec: { active: false },
@@ -70,7 +72,7 @@
   for (let i = 0; i < 1800; i++) {
     const s = sample(0, i);
     rows.push({ t: i, ct: s.cpu.temp, cl: s.cpu.load, cp: s.cpu.power, cc: 4650, gt: s.gpu.temp, gh: s.gpu.hotspot, gl: s.gpu.load, gp: 210, gc: 2790, rl: 52, vr: 7800, tp: s.power.total, sp: s.power.system,
-      fps: s.fps.fps, low: s.fps.low1, ft: s.fps.frametime, fm: s.fps.maxFrametime, app: 'Cyberpunk2077',
+      fps: s.fps.fps, low: s.fps.low1, ft: s.fps.frametime, fm: s.fps.maxFrametime, app: 'Battlefield 6',
       lat: Math.round((s.fps.frametime * 1.9 + 4 + Math.random() * 2) * 10) / 10, pcl: Math.round((s.fps.frametime * 2.8 + 9 + Math.random() * 3) * 10) / 10,
       gb: s.fps.gpuBusy, cb: s.fps.cpuBusy, bn: s.fps.bound,
       dt: s.drives.map((d) => d.temp), dr: s.drives[0].read, dw: s.drives[0].write,
@@ -91,12 +93,12 @@
   };
   const sfans = [...fans.map((f) => ({ key: f.key, name: f.name, source: 'board' })), { key: '/gpu/fan/0', name: 'GPU Fan 1', source: 'gpu' }];
   const session = {
-    id: 'demo', name: 'Cyberpunk2077 · 28 Nov, 21:30', startedAt: t0 - 7200e3, endedAt: t0 - 5400e3, live: false,
+    id: 'demo', name: 'Battlefield 6 · 28 Nov, 21:30', startedAt: t0 - 7200e3, endedAt: t0 - 5400e3, live: false,
     hardware: { cpu: 'AMD Ryzen 7 5800XT 8-Core Processor', gpu: 'NVIDIA GeForce RTX 5070' }, fans: sfans,
     drives: [{ key: '/nvme/0', name: 'Samsung SSD 990 PRO 2TB' }, { key: '/nvme/1', name: 'INTEL SSDPEKNW010T8' }],
     bios: sfans.map((f) => ({ mode: f.source === 'board' ? 'Default' : null, pctAtStart: 30, rpmAtStart: 800 })),
     samples: rows,
-    summary: { duration: 1799, game: 'Cyberpunk2077', avgFps: 127, low1: 88, low01: 71, frames: 228000, fps: { min: 96, max: 148, avg: 127 },
+    summary: { duration: 1799, game: 'Battlefield 6', avgFps: 127, low1: 88, low01: 71, frames: 228000, fps: { min: 96, max: 148, avg: 127 },
       cpuTemp: { avg: 52, max: 71.6, min: 34 }, gpuTemp: { avg: 58, max: 70, min: 46 }, cpuLoad: { avg: 56 }, gpuLoad: { avg: 94 },
       curves: sfans.map((f, i) => ({ key: f.key, name: f.name, source: f.source, driver: f.source === 'gpu' ? 'GPU temp' : 'CPU temp', points: curve(i, f.source), rpm: { avg: 1000, max: 1500, min: 600 } })) },
   };
@@ -172,6 +174,7 @@
     exportCard: async (o) => 'C:\\Users\\you\\Documents\\' + (o.name || 'card') + (o.type === 'pdf' ? '.pdf' : '.png'),
     showFile: async () => {},
     copyCard: async () => true,
+    wrapCopy: async (png) => { window.mockPng = png; return true; },
     // other demo sessions: the same one on higher settings (fewer FPS, hotter, more power)
     getSession: async (id) => (menusOnce(), id !== 'demo') ? { ...session, id, name: 'Fortnite · 29 Nov, 18:02', startedAt: session.startedAt - 26 * 3600e3, size: 170000, gameName: 'Fortnite',
       autoTags: { quality: ['Epic', 'High'], upscaling: 'DLSS Quality', rt: 'On', fg: 'Off', res: '2560 x 1440' }, tags: {}, shots: [], games: demoGames, changes: [],
@@ -239,10 +242,23 @@
       }
       return { first: key(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 34)), days };
     },
+    appTime: async () => { const H = 3600e3, days = {}, d0 = new Date(); for (let i = 0; i < 35; i++) { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - i), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; days[k] = [['Battlefield 6', 2.4, 1], ['Google Chrome', 1.7, 0], ['Rocket League', 0.9, 1], ['Discord', 0.6, 0], ['Visual Studio Code', 0.5, 0], ['Spotify', 0.3, 0], ['Steam', 0.2, 0], ['File Explorer', 0.12, 0], ['Desktop', 0.1, 0], ['SysPulse', 0.08, 0]].filter((_, j) => (i + j) % 4 !== 3).map(([n, h, g], j) => [n, h * H * (1 + ((i * 7 + j * 3) % 5 - 2) / 8), g]); } return { since: d0.getTime() - 34 * 864e5, days }; },
+    // demo for the Wrapped: made-up sessions of three months, over the demo days above
+    wrapData: async () => {
+      const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, st = await window.cp.screenTime('0', '9'), ap = await window.cp.appTime(), days = {}, log = {}, now = Date.now();
+      for (const k in st.days) { days[k] = { on: Math.round(st.days[k].reduce((a, x) => a + (x[2] === 'o' ? x[1] - x[0] : 0), 0) / 60000), a: (ap.days[k] || []).map(([n, ms, g]) => [n, Math.round(ms / 60000), g]) }; log[k] = { look: { 'standard|ember': 190, ...(k.endsWith('5') ? { 'black|purple': 120 } : {}) } }; }
+      const G = [['Battlefield 6', 141, '2560 x 1440'], ['Rocket League', 236, '2560 x 1440'], ['Battlefield 6', 134, '3840 x 2160'], ['Red Dead Redemption 2', 98, '2560 x 1440'], ['Rocket League', 231, '1920 x 1080']];
+      const sessions = Array.from({ length: 26 }, (_, i) => { const [game, fps, res] = G[i % 5], v = (i * 7) % 11; return { id: 'm' + i, game, at: now - (i * 3.3 + 0.2) * 864e5, secs: 1500 + v * 320, fps: { avg: fps + v - 5, max: fps + 40 + v * 3 }, ct: [58 + v / 2, 66 + v], gt: [61 + v / 3, 65 + v / 1.5], tags: { res, upscaling: i % 3 ? 'DLSS Quality' : 'Off', fg: 'Off' }, bn: { gpu: 60 + v * 2, cpu: 9, limit: 14 } }; });
+      return { sessions, screen: { first: st.first, since: ap.since, days, old: {} }, log: { since: ap.since, days: log }, peaks: {}, unit: 'C', saved: window.mockWraps || [] };
+    },
+    wrapKeep: async (w) => (window.mockWraps = [w, ...(window.mockWraps || []).filter((x) => x.id !== w.id)]),
+    wrapDrop: async (id) => (window.mockWraps = (window.mockWraps || []).filter((x) => x.id !== id)),
+    widgetData: async () => ({ day: new Date().toISOString().slice(0, 10), week: [252, 418, 310, 505, 366, 441, 334], avg: 375, apps: { day: [['Battlefield 6', 142, 1], ['Google Chrome', 96, 0], ['Discord', 41, 0], ['Visual Studio Code', 28, 0]], week: [['Battlefield 6', 534, 1], ['Google Chrome', 435, 0], ['Rocket League', 210, 1], ['Discord', 138, 0]] }, cpu: { avg: 59, lo: 34, hi: 81 }, gpu: { avg: 62, lo: 31, hi: 76 }, unit: 'C' }),
+    widgetReset: async (dir) => { settings.deskWidget = { ...settings.deskWidget, pos: null, x: null, y: null, dir }; return settings; },
     batteryLog: async () => [
       { mode: 'battery', startT: t0 - 30 * 60000 - 325 * 60000, endT: t0 - 30 * 60000, from: 100, to: 22, use: { apps: [['Google Chrome', 125 * 60000, 350], ['Visual Studio Code', 80 * 60000, 180], ['Discord', 40 * 60000, 60], ['Spotify', 5 * 60000, 40], ['Windows Explorer', 22 * 60000, 20], ['Notepad', 9 * 60000, 12], ['Microsoft Edge', 9 * 60000, 18]], other: null, sysE: 300, totalE: 980, sleep: [[t0 - 225 * 60000, t0 - 190 * 60000]], sleepDrop: 2, closed: [], closedDrop: 0 } },
       { mode: 'charging', startT: t0 - 460 * 60000, endT: t0 - 380 * 60000, from: 31, to: 100 },
-      { mode: 'battery', startT: t0 - 760 * 60000, endT: t0 - 470 * 60000, from: 96, to: 31, use: { apps: [['Cyberpunk 2077', 70 * 60000, 620], ['Google Chrome', 60 * 60000, 80]], other: [4 * 60000, 12], sysE: 240, totalE: 952, sleep: [], sleepDrop: 0, closed: [[t0 - 640 * 60000, t0 - 540 * 60000]], closedDrop: 6 } },
+      { mode: 'battery', startT: t0 - 760 * 60000, endT: t0 - 470 * 60000, from: 96, to: 31, use: { apps: [['Battlefield 6', 70 * 60000, 620], ['Google Chrome', 60 * 60000, 80]], other: [4 * 60000, 12], sysE: 240, totalE: 952, sleep: [], sleepDrop: 0, closed: [[t0 - 640 * 60000, t0 - 540 * 60000]], closedDrop: 6 } },
       { mode: 'charging', startT: t0 - 140 * 60000, endT: t0 - 95 * 60000, from: 30, to: 80 },
       { mode: 'battery', startT: t0 - 260 * 60000, endT: t0 - 140 * 60000, from: 100, to: 30 },
       { mode: 'charging', startT: t0 - 26 * 3600e3, endT: t0 - 25 * 3600e3 + 12 * 60000, from: 12, to: 100 },
@@ -253,6 +269,8 @@
     adminOnceGet: async () => ({ enabled: settings.adminOnce === true, here: true }),
     adminOnceSet: async (on) => { settings.adminOnce = on; return { ok: true, enabled: on, here: true }; },
     autostartSet: async (on) => { settings.autostart = on; return { ok: true, enabled: on, here: true }; },
+    phoneStatus: async () => MOCK_PHONE, phoneSet: async (on) => Object.assign(MOCK_PHONE, { on, url: on ? MOCK_PHONE_URL : null }), phonePair: async () => Object.assign(MOCK_PHONE, { url: MOCK_PHONE_URL }),
+    phoneDrop: async (id) => Object.assign(MOCK_PHONE, { phones: MOCK_PHONE.phones.filter((p) => p.id !== id) }),
     uninstallInfo: async () => ({ packaged: false, appDir: null, devDir: 'C:\\Users\\you\\pc-monitor', dataDir: 'C:\\Users\\you\\AppData\\Roaming\\SysPulse', shortcut: true, pawnio: true }),
     uninstall: async (o) => { console.log('MOCK uninstall', JSON.stringify(o)); return true; },
   };

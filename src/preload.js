@@ -8,6 +8,7 @@ const on = (ch) => (cb) => {
 };
 
 contextBridge.exposeInMainWorld('cp', {
+  winGlass: process.platform === 'win32' && +process.getSystemVersion().split('.')[2] >= 22621, // Windows can blur what is behind the window
   onSample: on('sample'),
   onRec: on('rec'),
   onSettings: on('settings'),
@@ -32,6 +33,7 @@ contextBridge.exposeInMainWorld('cp', {
   addSessionShots: (id) => ipcRenderer.invoke('sessions:addShots', id),
   sessionShot: (id, name) => ipcRenderer.invoke('sessions:shot', id, name),
   exportCard: (o) => ipcRenderer.invoke('card:export', o),
+  wrapCopy: (png) => ipcRenderer.invoke('wrap:copy', png),
   copyCard: (o) => ipcRenderer.invoke('card:copy', o),
   showFile: (p) => ipcRenderer.invoke('file:show', p),
   deleteSessionShot: (id, name) => ipcRenderer.invoke('sessions:delShot', id, name),
@@ -51,10 +53,25 @@ contextBridge.exposeInMainWorld('cp', {
   autostartGet: () => ipcRenderer.invoke('autostart:get'),
   batteryLog: () => ipcRenderer.invoke('battery:log'),
   screenTime: (from, to) => ipcRenderer.invoke('screentime:get', from, to),
+  // the desktop widget
+  onWidget: on('widget'),
+  widgetData: () => ipcRenderer.invoke('widget:data'),
+  widgetSize: (w, h) => ipcRenderer.send('widget:size', w, h),
+  widgetMove: (how, x, y) => ipcRenderer.send('widget:move', how, x, y),
+  widgetOpen: () => ipcRenderer.send('widget:open'),
+  widgetReset: (dir) => ipcRenderer.invoke('widget:reset', dir),
+  wrapData: () => ipcRenderer.invoke('wrap:data'),
+  wrapKeep: (w) => ipcRenderer.invoke('wrap:keep', w),
+  wrapDrop: (id) => ipcRenderer.invoke('wrap:drop', id),
+  appTime: (from, to) => ipcRenderer.invoke('apptime:get', from, to),
   batteryHistory: () => ipcRenderer.invoke('battery:history'),
   autostartSet: (on) => ipcRenderer.invoke('autostart:set', on),
   adminOnceGet: () => ipcRenderer.invoke('adminonce:get'),
   adminOnceSet: (on) => ipcRenderer.invoke('adminonce:set', on),
+  phoneStatus: () => ipcRenderer.invoke('phone:status'),
+  phoneSet: (on) => ipcRenderer.invoke('phone:set', on),
+  phonePair: () => ipcRenderer.invoke('phone:pair'),
+  phoneDrop: (id) => ipcRenderer.invoke('phone:drop', id),
   uninstallInfo: () => ipcRenderer.invoke('uninstall:info'),
   uninstall: (opts) => ipcRenderer.invoke('uninstall:run', opts),
 });

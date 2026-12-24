@@ -5,6 +5,7 @@ put an overlay on top of your game, record your gaming sessions and compare them
 processor or your graphics card is holding your games back.
 
 **[⬇ Download the latest version](../../releases/latest)** — unzip it and open `SysPulse.exe`. No installer needed.
+For your phone (Android 10 or newer) there is **SysPulse-phone.apk** in the same place.
 
 **[Website](https://syspulse.pages.dev)** — a short tour of what SysPulse does.
 
@@ -16,9 +17,12 @@ processor or your graphics card is holding your games back.
 - **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus, loading screens and cutscenes out of the average FPS, find a game with the search box, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
 - **Bottleneck** — is the processor or the graphics card the limit, and by how much, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, how full each drive is, battery charge and health, and about how much battery each app used.
-- **Screen time** — how long the screen is on each day, with sleep apart, week by week, or jump to any date.
+- **On your phone** — averages and records, sessions, screen time, fans, parts and your Wrapped, over your own Wi-Fi, with widgets for the home screen. An Android app, or the browser (iPhone too). It only reads, and your numbers never go to the internet.
+- **Wrapped** — your most played games, highest FPS, temperatures and hours of a month, a year or the dates you pick, in cards you can keep or copy as a picture.
+- **Screen time** — how long the screen is on each day, with sleep apart, and which apps and games you had in front, week by week, or jump to any date.
+- **Desktop widget** — screen time, apps and temperatures on your Windows desktop, behind your windows.
 - **Setup** — shows what works on your PC and how to fix what doesn't.
-- **Your look** — four app colors (Standard, White, Reverse, Black), ten accent colours and five fonts, °C or °F, and help texts you can hide. Drag the boxes and the charts where you want them.
+- **Your look** — six app colors (Standard, White, Reverse, Black, Glass, Dark glass), ten accent colours and five fonts, °C or °F, and help texts you can hide. Drag the boxes and the charts where you want them.
 - **Updates** — tells you when a new version is out and what changed, and updates itself with one click (only what changed is downloaded). You can read what changed in every version, also after updating.
 
 It only **reads** sensors. It never changes fan speeds, clocks or BIOS settings.
@@ -83,6 +87,12 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 ### Screen time
 ![Screen time](docs/screenshots/09d-screen-time.png)
 
+### Wrapped
+![Wrapped](docs/screenshots/09e-wrapped.png)
+
+### On your phone
+![Averages, widgets and sessions on a phone](docs/screenshots/30-phone.png)
+
 ### Specs
 ![Specs](docs/screenshots/10-specs.png)
 
@@ -102,7 +112,8 @@ Any other game: FPS, 1% low, latency and bottleneck still work — the graphics 
 
 ## App colors
 
-The pictures above show **Standard**. In **Setup → Customize → App color** you can also pick White, Reverse or Black.
+The pictures above show **Standard**. In **Setup → Customize → App color** you can also pick White, Reverse, Black, Glass or Dark glass.
+With the last two your desktop shows through on Windows 11, blurred by Windows (in these pictures a soft picture stands in for it).
 
 ### White
 ![White: Dashboard](docs/screenshots/15-white-dashboard.png)
@@ -119,13 +130,24 @@ The pictures above show **Standard**. In **Setup → Customize → App color** y
 ![Black: Fans](docs/screenshots/22-black-fans.png)
 ![Black: Bottleneck](docs/screenshots/23-black-bottleneck.png)
 
+### Glass
+![Glass: Dashboard](docs/screenshots/24-glass-dashboard.png)
+![Glass: Fans](docs/screenshots/25-glass-fans.png)
+![Glass: Bottleneck](docs/screenshots/26-glass-bottleneck.png)
+
+### Dark glass
+![Dark glass: Dashboard](docs/screenshots/27-darkglass-dashboard.png)
+![Dark glass: Fans](docs/screenshots/28-darkglass-fans.png)
+![Dark glass: Bottleneck](docs/screenshots/29-darkglass-bottleneck.png)
+
 ## Good to know
 
 - Windows 10 / 11, 64-bit.
 - SysPulse asks for **administrator rights** when it starts: FPS, CPU temperature, fans and drives need them. To be asked only once, turn on **Setup → Ask for administrator rights only once**.
 - The processor's temperature, watts and clock speed, the RAM temperature and the motherboard sensors (fans, temperatures) also need the free **[PawnIO](https://pawnio.eu)** driver — the Setup page shows how. Everything else works without it.
 - The app isn't code-signed, so Windows may warn the first time: **More info → Run anyway**.
-- Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`.
+- Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`. A phone sees them only after it scanned the code in Setup, on the same Wi-Fi.
+- SysPulse, on the PC and on the phone, asks GitHub if there is a newer version. It sends nothing about you.
 
 ## Run from the source
 
@@ -138,6 +160,7 @@ npm start
 
 For FPS and the sensors, start it as administrator: double-click **Start SysPulse.bat**.
 Build the portable zip with `powershell -ExecutionPolicy Bypass -File helpers\build-portable.ps1`.
+The Android app is in `android/`: `node android/build.js` makes it, with the Android SDK in `ANDROID_SDK` and your own signing key in `android/key/` (not in this repository).
 
 ## Built with
 

@@ -31,10 +31,11 @@ const { Fps } = require('./fps');
 const { Store } = require('./store');
 const { Recorder } = require('./recorder');
 const Bound = require('./bound');
-const { readSettings } = require('./gamesettings');
+const { readSettings, friendlyName } = require('./gamesettings');
 const { FanCurves } = require('./fancurves');
 const { loadSpecs } = require('./specs');
 const { ScreenTime, newUse, addUse, packUse, writeSafe, REOPEN } = require('./usage');
+const { AppTime, nameApp } = require('./apptime');
 const FanNames = require('./ui/fannames');
 let specsPromise = null;
 
@@ -88,12 +89,17 @@ const HISTORY_MAX = 600; // 10 minutes of live history
 let splash = null;
 let mainWin = null;
 let overlay = null;
-let store, recorder, curves, screenTime;
+let store, recorder, curves, screenTime, appTime, wrapLog;
 const sensors = new Sensors();
 const fps = new Fps();
 const history = [];
 const { HourStats, valuesOf } = require('./hourstats');
 const hour = new HourStats(); // min / max / average of the last hour
+const { Peaks } = require('./peaks');
+let peaks = null; // the highest readings ever
+let forPhone = null; // the numbers for the phone and for the desktop widget (phonedata.js)
+let deskWidget = null; // the boxes on the desktop (deskwidget.js)
+let phone = null, phoneLook = 0; // SysPulse on your phone (phonelink.js, off until you turn it on), when it last asked for live readings
 let fpsStarted = false;
 let lastOverlaySize = null;
 
@@ -158,7 +164,7 @@ function createSplash() {
   const { appColor, accent, font, tempUnit } = store.settings;
   splash = new BrowserWindow({
     width: 560, height: 420, frame: false, resizable: false, show: false, center: true,
-    backgroundColor: appColor === 'white' ? '#e3e6eb' : appColor === 'reverse' || appColor === 'black' ? '#000000' : '#292a2e', // (as in splash.html)
+    backgroundColor: appColor === 'white' ? '#e3e6eb' : appColor === 'reverse' || appColor === 'black' || isGlass(appColor) ? '#000000' : '#292a2e', // (as in splash.html)
     skipTaskbar: false, title: 'SysPulse', icon: ICON,
     webPreferences: { preload: PRELOAD },
   });
@@ -166,7 +172,7 @@ function createSplash() {
   // The sensors need a few seconds to give the names of the processor and graphics card: show the ones from the last
   // start right away (the very first time: the ones Windows knows). The first reading corrects them if a part changed.
   const parts = store.settings.lastParts || {};
-  splash.loadFile(path.join(UI, 'splash.html'), { query: { app: appColor || '', accent: accent || '', font: font || '', f: tempUnit === 'F' ? '1' : '', cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
+  splash.loadFile(path.join(UI, 'splash.html'), { query: { app: isGlass(appColor) ? 'black' : appColor || '', accent: accent || '', font: font || '', f: tempUnit === 'F' ? '1' : '', cpu: parts.cpu || require('os').cpus()[0]?.model || '', gpu: parts.gpu || gpuFromWindows() } });
   const remember = (s) => {
     if (!s?.cpu?.name || !s?.gpu?.name) return;
     sensors.off('sample', remember);
@@ -191,15 +197,22 @@ const BARS = {
   white: { color: '#ffffff', symbolColor: '#3f434b' },
   reverse: { color: '#292a2e', symbolColor: '#c3c2b7' },
   black: { color: '#000000', symbolColor: '#c3c2b7' },
+  glass: { color: '#00000000', symbolColor: '#f0efec' },
+  darkglass: { color: '#00000000', symbolColor: '#dad9d2' },
 };
+// Glass and Dark glass: Windows 11 (22H2 and newer) blurs what is behind the window. On an older one the page draws a background of its own.
+const isGlass = (id) => id === 'glass' || id === 'darkglass', WIN_GLASS = process.platform === 'win32' && +process.getSystemVersion().split('.')[2] >= 22621;
+const backOf = (id) => (isGlass(id) ? (WIN_GLASS ? '#00000000' : '#060607') : barOf(id).color);
+const glassTint = (id) => { require('electron').nativeTheme.themeSource = isGlass(id) && WIN_GLASS ? 'dark' : 'system'; }; // (the blur of Windows is light when Windows is)
 const barOf = (id) => (Object.hasOwn(BARS, id) ? BARS[id] : BARS.standard);
 function createMain(show) {
   // a bit bigger when the screen has room (so a session's 8 boxes fit comfortably), never bigger than the screen
   const wa = screen.getPrimaryDisplay().workAreaSize;
   const bar = barOf(store.settings.appColor); // (the colours of the chosen App color)
+  glassTint(store.settings.appColor);
   mainWin = new BrowserWindow({
     width: Math.max(980, Math.min(1460, wa.width - 40)), height: Math.max(640, Math.min(880, wa.height - 40)), minWidth: 980, minHeight: 640, show,
-    backgroundColor: bar.color, title: 'SysPulse', icon: ICON,
+    backgroundColor: backOf(store.settings.appColor), ...(isGlass(store.settings.appColor) && WIN_GLASS ? { backgroundMaterial: 'acrylic' } : {}), title: 'SysPulse', icon: ICON,
     titleBarStyle: 'hidden',
     titleBarOverlay: { ...bar, height: 38 },
     webPreferences: { preload: PRELOAD },
@@ -315,7 +328,7 @@ function overlayDisplay() {
 let replaceTimer = null;
 function replaceOverlaySoon() {
   clearTimeout(replaceTimer);
-  replaceTimer = setTimeout(placeOverlay, 1500);
+  replaceTimer = setTimeout(() => { placeOverlay(); deskWidget?.place(); }, 1500);
 }
 function watchScreens() {
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, replaceOverlaySoon);
@@ -469,6 +482,7 @@ function pace(sample = history[history.length - 1]) {
   else if (playing) ms = 1000;
   else if (onBattery) ms = ov ? 3000 : 10000;
   else ms = ov ? 1000 : 5000;
+  if (ms > 2000 && !onBattery && Date.now() - phoneLook < 10000) ms = 2000; // the phone is looking at the live readings
   sensors.setInterval(ms);
   if (fpsStarted) { if (ms === 10000) fps.pause(); else { if (fps.paused) fpsAt = Date.now(); fps.resume(); } }
 }
@@ -505,16 +519,30 @@ function onSample(sample) {
     sample.power.wall = Math.round(sample.power.system / 0.9); // a good power supply is ~90% efficient
   }
   const st = screenTime.tick(sample.t, sample.screen);
+  // the app in front while the screen is on (SysPulse's own windows are SysPulse, whatever Windows calls them)
+  appTime.tick(sample.t, st.asleep || sample.screen === 0 || !sample.fg ? null : ownPids().has(sample.fg) ? ['SysPulse', 0] : nameApp(sensors.front, f?.pid === sample.fg ? f.app : null));
+  wrapLog.tick(sample.t, { on: !st.asleep && sample.screen !== 0, look: `${store.settings.appColor || 'standard'}|${store.settings.accent || 'ember'}`, cpu: sample.cpu?.temp, gpu: sample.gpu?.temp, app: f?.app ? friendlyName(f.app) : null });
   if (sample.battery) trackBattery(sample, st);
   pace(sample);
   recorder.add(sample); // (after the pump + whole-PC power are worked out, so sessions keep them too)
   curves.add(sample);
+  peaks.add(sample, f?.app ? friendlyName(f.app) : null);
   const lite = { ...sample, fps: f ? { ...f, frames: undefined } : null, rec: recorder.state() };
   history.push(lite);
   if (history.length > HISTORY_MAX) history.shift();
   hour.add(sample.t || Date.now(), valuesOf(sample));
   broadcast('sample', { ...lite, hour: hour.get() });
   writeDiag(lite);
+}
+
+// The time of each game before SysPulse counted apps: from the sessions you had recorded (read one at a time, so nothing stops for it)
+async function seedAppTime() {
+  const list = [];
+  for (const id of store.sessionIds()) {
+    try { const s = store.getSession(id), g = s?.summary?.game; if (s && !s.live && s.gameName && g && !/^(chrome|msedge|firefox|discord|dwm|explorer)$/i.test(g)) list.push([s.gameName, s.startedAt, s.endedAt || s.startedAt + (s.summary.duration || 0) * 1000]); } catch {}
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  appTime.seed(list);
 }
 
 // ---------- Bottleneck, the smarter part (bound.js): the screen's refresh rate (main screen) and each game's own FPS
@@ -718,6 +746,24 @@ function writeDiag(lite) {
   } catch {}
 }
 
+// ---------- The PC's parts (Specs page, phone)
+async function fullSpecs() {
+  const sp = await (specsPromise || (specsPromise = loadSpecs(store.dir)));
+  // Every screen with its real resolution and refresh rate (Windows WMI only knows the main one)
+  const primary = screen.getPrimaryDisplay().id;
+  const displays = screen.getAllDisplays().map((d) => ({
+    label: d.label || null,
+    width: Math.round(d.size.width * d.scaleFactor),
+    height: Math.round(d.size.height * d.scaleFactor),
+    hz: Math.round(d.displayFrequency || 0) || null,
+    scale: Math.round(d.scaleFactor * 100),
+    primary: d.id === primary,
+    internal: !!d.internal, // a laptop's own screen
+    colorDepth: d.colorDepth || null,
+  }));
+  return sp ? { ...sp, displays } : null;
+}
+
 // ---------- IPC
 function setupIpc() {
   ipcMain.handle('status', () => status());
@@ -726,22 +772,11 @@ function setupIpc() {
   // While you type a new shortcut, the old ones are paused so they don't fire
   ipcMain.handle('hotkeys:pause', (_e, paused) => (paused ? globalShortcut.unregisterAll() : registerHotkeys()));
   ipcMain.handle('fancurves', () => curves.points());
-  ipcMain.handle('specs', async () => {
-    const sp = await (specsPromise || (specsPromise = loadSpecs(store.dir)));
-    // Every screen with its real resolution and refresh rate (Windows WMI only knows the main one)
-    const primary = screen.getPrimaryDisplay().id;
-    const displays = screen.getAllDisplays().map((d) => ({
-      label: d.label || null,
-      width: Math.round(d.size.width * d.scaleFactor),
-      height: Math.round(d.size.height * d.scaleFactor),
-      hz: Math.round(d.displayFrequency || 0) || null,
-      scale: Math.round(d.scaleFactor * 100),
-      primary: d.id === primary,
-      internal: !!d.internal, // a laptop's own screen
-      colorDepth: d.colorDepth || null,
-    }));
-    return sp ? { ...sp, displays } : null;
-  });
+  ipcMain.handle('specs', fullSpecs);
+  ipcMain.handle('phone:status', () => phone.status());
+  ipcMain.handle('phone:set', (_e, on) => phone.set(on === true));
+  ipcMain.handle('phone:pair', () => phone.pair());
+  ipcMain.handle('phone:drop', (_e, id) => phone.drop(String(id)));
   ipcMain.handle('rec:state', () => recorder.state());
   ipcMain.handle('rec:toggle', () => {
     toggleRecording();
@@ -811,6 +846,18 @@ function setupIpc() {
       win.destroy();
     }
   });
+  const toClipboard = async (img) => {
+    const { clipboard, ClipboardItem } = require('electron');
+    if (clipboard.writeImage) clipboard.writeImage(img); // (Electron before 44)
+    else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+  };
+  // the Wrapped as a picture, drawn by the page
+  ipcMain.handle('wrap:copy', async (_e, png) => {
+    const img = require('electron').nativeImage.createFromBuffer(Buffer.from(png));
+    if (img.isEmpty()) throw new Error('no picture');
+    await toClipboard(img);
+    return true;
+  });
   // the card as a picture on the clipboard (Ctrl+V in Discord, Messenger, …)
   ipcMain.handle('card:copy', async (_e, { html, w, h }) => {
     const k = 2, W = Math.ceil(w * k), H = Math.ceil(h * k), VH = Math.min(H, 900);
@@ -821,9 +868,7 @@ function setupIpc() {
       try { await win.loadFile(tmp); } finally { require('fs').rmSync(tmp, { force: true }); }
       await new Promise((res) => setTimeout(res, 400)); // (fonts)
       const img = await captureTall(win, W, H, VH, k);
-      const { clipboard, ClipboardItem } = require('electron');
-      if (clipboard.writeImage) clipboard.writeImage(img); // (Electron before 44)
-      else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+      await toClipboard(img);
       return true;
     } finally {
       win.destroy();
@@ -833,6 +878,7 @@ function setupIpc() {
   ipcMain.handle('sessions:delShot', (_e, id, name) => store.deleteShot(id, name));
   ipcMain.handle('settings:get', () => store.settings);
   ipcMain.handle('settings:set', (_e, patch) => {
+    const was = deskWidget?.now();
     const s = store.setSettings(patch);
     if (patch.overlay && 'visible' in patch.overlay) setOverlayVisible(patch.overlay.visible);
     // (the corner can change with the style too: each style keeps its own)
@@ -840,9 +886,10 @@ function setupIpc() {
     if (patch.hotkeys) registerHotkeys();
     if ('appColor' in patch && mainWin && !mainWin.isDestroyed()) {
       const bar = barOf(s.appColor);
-      try { mainWin.setTitleBarOverlay({ ...bar, height: 38 }); mainWin.setBackgroundColor(bar.color); } catch {}
+      try { glassTint(s.appColor); if (WIN_GLASS) mainWin.setBackgroundMaterial(isGlass(s.appColor) ? 'acrylic' : 'none'); mainWin.setTitleBarOverlay({ ...bar, height: 38 }); mainWin.setBackgroundColor(backOf(s.appColor)); } catch {}
     }
     send(overlay, 'settings', s);
+    deskWidget?.settings(s, patch, was);
     // keep the main window and the quick panel in sync with each other
     if (_e.sender !== mainWin?.webContents) send(mainWin, 'settings', s);
     if (_e.sender !== panel?.webContents) send(panel, 'settings', s);
@@ -944,6 +991,10 @@ function setupIpc() {
   // ---- Start with Windows (Setup switch, OFF unless you turn it on — SysPulse never turns it on by itself)
   ipcMain.handle('battery:history', () => (store ? batteryHistory() : []));
   ipcMain.handle('screentime:get', (_e, from, to) => (screenTime ? screenTime.get(String(from), String(to)) : { first: null, days: {} }));
+  ipcMain.handle('wrap:data', () => forPhone.wrapData());
+  ipcMain.handle('wrap:keep', (_e, w) => wrapLog.keep(w));
+  ipcMain.handle('wrap:drop', (_e, id) => wrapLog.drop(String(id)));
+  ipcMain.handle('apptime:get', (_e, from, to) => (appTime ? appTime.get(String(from), String(to)) : { since: null, days: {} }));
   ipcMain.handle('battery:log', () => (store ? batteryLog().slice().reverse() : [])); // newest first
   ipcMain.handle('autostart:get', () => autostartGet());
   ipcMain.handle('autostart:set', async (_e, on) => {
@@ -1121,7 +1172,15 @@ app.whenReady().then(async () => {
   setTimeout(() => { try { store.compactOld(); } catch {} }, 8000);
   recorder = new Recorder(store);
   curves = new FanCurves(store.dir);
+  peaks = new Peaks(store.dir);
   screenTime = new ScreenTime(store.dir);
+  appTime = new AppTime(store.dir);
+  wrapLog = new (require('./wraplog').WrapLog)(store.dir);
+  if (!appTime.seeded) setTimeout(seedAppTime, 12000); // (once: the games of the sessions you already had)
+  const { PhoneData } = require('./phonedata');
+  forPhone = new PhoneData({ store, peaks, curves, screenTime, appTime, wrap: wrapLog, sensors, specs: fullSpecs, last: () => history[history.length - 1] || null, rec: () => recorder.state(), version: app.getVersion(), newest: () => (updateInfo?.ok ? updateInfo.latest : null) });
+  phone = require('./phonelink').createPhoneLink({ dir: store.dir, onLook: () => { phoneLook = Date.now(); }, data: forPhone });
+  phone.begin().catch(() => {}); // (only if you turned it on)
   setupIpc();
   watchOpenSignal();
   if (updateHere()) updateDone = require('./updates').afterStart(resDir());
@@ -1143,6 +1202,9 @@ app.whenReady().then(async () => {
   const useSplash = store.settings.splash !== false && !startHidden;
   if (!startHidden) createMain(!useSplash);
   createOverlay();
+  deskWidget = require('./deskwidget').createDeskWidget({ store, ui: UI, preload: PRELOAD, data: () => forPhone.widget(), toDesktop: (h) => sensors.toDesktop(h), openMain: openMainFront,
+    changed: (st) => send(mainWin, 'settings', st), awake: () => history[history.length - 1]?.screen !== 0 });
+  deskWidget.sync();
   watchScreens();
   watchPower();
   if (useSplash) {
@@ -1168,6 +1230,7 @@ app.whenReady().then(async () => {
   setTimeout(() => { if (!specsPromise) specsPromise = loadSpecs(store.dir); }, 3000);
 
   sensors.on('sample', onSample);
+  sensors.once('static', () => deskWidget?.toDesktop()); // (the helper that puts it on the desktop is ready now)
   sensors.on('static', (s) => broadcast('static', s));
   sensors.start();
 
@@ -1216,6 +1279,8 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (recorder && recorder.active) recorder.stop();
   if (curves) curves.save();
+  if (peaks) peaks.save();
+  if (phone) phone.stop();
   sensors.stop();
   fps.stop();
 });
@@ -1226,6 +1291,9 @@ app.on('window-all-closed', () => {});
 app.on('before-quit', () => {
   quitting = true;
   if (screenTime) screenTime.save();
+  if (appTime) appTime.save();
+  if (wrapLog) wrapLog.save();
+  if (deskWidget) deskWidget.stop();
   saveBatNow();
   // (the last minutes of battery history too)
   if (batHist && store) try { require('fs').writeFileSync(path.join(store.dir, 'battery-history.json'), JSON.stringify(batHist)); } catch {}

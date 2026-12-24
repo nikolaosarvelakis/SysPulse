@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#000000">
+<title>SysPulse</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="phone.css">
+<link rel="stylesheet" href="colors.css">
+<link rel="stylesheet" href="wrap.css">
+<script src="theme-boot.js"></script>
+</head>
+<body>
+<header class="top">
+  <img src="icon.png" width="26" height="26" alt=""><b>SysPulse</b>
+  <span class="link" id="link" role="status"></span>
+  <button class="bat" id="bat" data-act="bat" hidden></button>
+  <button class="edit wrapb" id="wrapb" data-act="wrap" aria-label="Wrapped" hidden></button>
+  <button class="edit" id="edit" data-act="edit" hidden></button>
+</header>
+<main id="pager" aria-live="off"></main>
+<nav id="nav" aria-label="Pages"></nav>
+<div id="editbar" class="editbar" inert></div>
+<div id="sheet" class="sheet" hidden role="dialog" aria-modal="true"></div>
+<div id="first" class="first" hidden></div>
+<div id="toast" class="toast" role="status"></div>
+<!-- The opening: the three waves of the SysPulse mark are drawn, then the page is there -->
+<div id="splash" class="splash" aria-hidden="true">
+  <svg viewBox="30 50 200 150" width="190" height="142"><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10">
+    <path pathLength="1" stroke="#b15cff" d="M70 140c12-50 58-50 70 0s58 50 70 0"/><path pathLength="1" stroke="#ffd21f" d="M46 151h174"/><path pathLength="1" stroke="#6fd3ff" d="M46 140h12c20 0 22-72 46-72s26 72 46 72h70"/></g></svg>
+  <b>SysPulse</b>
+</div>
+<script src="charts.js"></script>
+<script src="link.js"></script>
+<script src="wrap.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

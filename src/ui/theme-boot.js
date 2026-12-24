@@ -21,11 +21,17 @@
 
 // App color (Setup, colors.css). Saved in settings.appColor, and kept in localStorage too so the right colours show from the first frame.
 let accentNow = null;
-window.CP_APP_COLORS = [['standard', 'Standard'], ['white', 'White'], ['reverse', 'Reverse'], ['black', 'Black']];
+window.CP_APP_COLORS = [['standard', 'Standard'], ['white', 'White'], ['reverse', 'Reverse'], ['black', 'Black'], ['glass', 'Glass'], ['darkglass', 'Dark glass']];
+window.cpAppColor = 'standard'; // the one that is on
 window.cpApplyAppColor = function (id) {
   const on = id !== 'standard' && window.CP_APP_COLORS.some((x) => x[0] === id);
-  if (on) document.documentElement.dataset.app = id;
-  else delete document.documentElement.dataset.app;
+  const root = document.documentElement.dataset, glass = on && /glass$/.test(id);
+  window.cpAppColor = on ? id : 'standard';
+  // the two glass ones are Black with see-through boxes (data-glass). Behind them: the blur of Windows 11 (data-glass-win), or one of our own.
+  // The small overlay panel over a game stays plain black.
+  if (on) root.app = glass ? 'black' : id; else delete root.app;
+  if (glass && !new URLSearchParams(location.search).get('panel')) root.glass = id; else delete root.glass;
+  if (root.glass && window.cp?.winGlass) root.glassWin = ''; else delete root.glassWin;
   try { if (on) localStorage.setItem('coolpulse:app', id); else localStorage.removeItem('coolpulse:app'); } catch {}
   if (accentNow) window.cpApplyAccent(accentNow); // (its readable version depends on the background)
 };
@@ -78,21 +84,47 @@ const lum = (c) => c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 // --accent-fill = exactly the colour you chose (buttons, switches). --accent = the same for text, lines and sliders,
 // made darker / lighter only when it would hardly show on the boxes (e.g. white on White, black on Standard).
+// The bars of a widget: does colour c show on its background? (black on black or on dark grey does not, nor red on orange-red)
+// a = how solid the background is. Under 40 you mostly see the wallpaper: then what counts is that the bars are not of the other kind than the text.
+const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const tint = (c) => { // (OKLab without its lightness: how far apart two hues are)
+  const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0815 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+  return [1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+};
+const barBase = (bg, a, ink) => rgbOf(a >= 40 ? bg : lum(rgbOf(ink)) > 0.4 ? '#17191d' : '#f5f4f1');
+window.cpBarShows = (bg, a, ink, c) => { const x = barBase(bg, a, ink), y = rgbOf(c), p = tint(x), q = tint(y); return contrast(x, y) >= 1.8 || Math.hypot(p[0] - q[0], p[1] - q[1]) >= 0.1; };
+// the first one that shows, or else white or black
+window.cpBar = (bg, a, ink, ...want) => want.find((c) => c && window.cpBarShows(bg, a, ink, c)) || (contrast(barBase(bg, a, ink), [237, 237, 237]) > contrast(barBase(bg, a, ink), [0, 0, 0]) ? '#ededed' : '#000000');
+
+// Glass over a light wallpaper: made paler by the rule above, orange-red, red and purple would all end up as the same pink.
+// So there each has its own pair, picked by eye: [lines, borders and icons, text]
+const ON_GLASS = {
+  ember: ['#ff7a3d', '#ffa262'], orange: ['#ffa033', '#ffbd5c'], red: ['#ff5f6d', '#ff95a3'], yellow: ['#ffd23d', '#ffdf70'], green: ['#46d985', '#74eba8'],
+  purple: ['#ab86ff', '#cbb6ff'], sky: ['#5cc8ff', '#96daff'], grey: ['#b4b8c1', '#d6d9df'], black: ['#cdd0d6', '#e4e6ea'],
+};
 window.cpApplyAccent = function (id) {
   const a = window.CP_ACCENTS.find((x) => x[0] === id) || window.CP_ACCENTS[0];
   accentNow = a[0];
   const hex = a[2].slice(1);
   const fill = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
   const light = document.documentElement.dataset.app === 'white';
-  const box = light ? [255, 255, 255] : [48, 49, 53], to = light ? 0 : 255;
+  const clear = document.documentElement.dataset.glass === 'glass' && 'glassWin' in document.documentElement.dataset; // (a light wallpaper may shine through)
+  const box = light ? [255, 255, 255] : clear ? [84, 100, 118] : [48, 49, 53], to = light ? 0 : 255;
   let ink = fill;
   if (contrast(fill, box) < 2.5) for (let k = 1; k <= 20 && contrast(ink, box) < 4.5; k++) ink = fill.map((v) => Math.round(v + (to - v) * k / 20));
+  const own = clear && ON_GLASS[a[0]];
+  if (own) ink = [1, 3, 5].map((i) => parseInt(own[0].slice(i, i + 2), 16));
   const st = document.documentElement.style;
+  if (own) st.setProperty('--accent-ink', own[1]); else st.removeProperty('--accent-ink');
   st.setProperty('--accent', `rgb(${ink.join(', ')})`);
   st.setProperty('--accent-rgb', ink.join(', '));
   st.setProperty('--accent-fill', a[2]);
   st.setProperty('--accent-edge', contrast(fill, box) < 1.8 ? `rgba(${ink.join(', ')}, 0.75)` : 'transparent');
   st.setProperty('--on-accent', a[3]);
+  // the light behind the glass: this colour, never brighter than the purple one (white text stands on it); grey for the black one
+  const l = lum(fill), glow = l < 0.02 ? [130, 130, 136] : fill.map((v) => Math.round(v * Math.min(1, (0.2 / l) ** 0.45)));
+  st.setProperty('--glow', glow.join(', '));
   document.documentElement.dataset.accentId = a[0]; // (the sliders look at it, see colors.css)
   try { localStorage.setItem('coolpulse:accent', a[0]); } catch {}
 };

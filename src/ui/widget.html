@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SysPulse widget</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="widget.css">
+<style>html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; } #w { width: max-content; cursor: default; } #w.hold { cursor: grabbing; }</style>
+</head>
+<body>
+<div id="w"></div>
+<script src="theme-boot.js"></script>
+<script src="widget.js"></script>
+<script>
+(() => {
+  const box = document.getElementById('w'), kind = new URLSearchParams(location.search).get('k') || 'screen'; // (one box in each window)
+  let settings = null, data = null, shown = '', size = '';
+  const draw = () => {
+    if (!settings) return;
+    const c = { ...DeskWidget.conf(settings), show: [kind] }, h = DeskWidget.html(c, data, settings);
+    if (h !== shown) { shown = h; box.innerHTML = h; }
+    const r = box.getBoundingClientRect(), z = Math.ceil(r.width) + 'x' + Math.ceil(r.height);
+    if (z !== size && r.width > 1) { size = z; cp.widgetSize(Math.ceil(r.width), Math.ceil(r.height)); }
+  };
+  const look = (s) => { settings = s; cpApplyAppColor(s.appColor || 'standard'); cpApplyAccent(s.accent || 'ember'); cpApplyFont(s.font || 'bahnschrift'); draw(); };
+  cp.onSettings(look);
+  cp.onWidget((d) => { data = d; draw(); });
+  cp.getSettings().then(look); cp.widgetData().then((d) => { data = d; draw(); });
+  document.fonts?.addEventListener?.('loadingdone', () => { size = ''; draw(); });
+  // drag it anywhere; a click opens SysPulse
+  let from = null, moved = false;
+  box.onpointerdown = (e) => { if (e.button) return; from = [e.screenX, e.screenY]; moved = false; box.setPointerCapture(e.pointerId); cp.widgetMove('start'); };
+  box.onpointermove = (e) => { if (!from) return; const x = e.screenX - from[0], y = e.screenY - from[1]; if (!moved && Math.hypot(x, y) < 5) return; moved = true; box.classList.add('hold'); cp.widgetMove('move', x, y); };
+  const end = (e) => { if (!from) return; from = null; box.classList.remove('hold'); if (moved) cp.widgetMove('end'); else { cp.widgetMove('stop'); if (e.type === 'pointerup') cp.widgetOpen(); } };
+  box.onpointerup = end; box.onpointercancel = end;
+})();
+</script>
+</body>
+</html>

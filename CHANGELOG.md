@@ -2,6 +2,18 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-24 — SysPulse on your phone, Wrapped, Glass (v1.0.0)
+
+- **On your phone:** averages and records, sessions with their charts, screen time, fans, parts and the look you like, on the same Wi-Fi as your PC. Scan the code in Setup → **SysPulse on your phone**. There is an **Android app**, or it opens in the browser. The phone only reads, and your numbers never go to the internet.
+- **Phone — widgets:** screen time, apps, processor and graphics card on your home screen. They follow the look of the app, or you pick their colors.
+- **Phone — updates itself:** it looks on GitHub for a newer version, also with the PC off, and updates with one button. Your widgets stay.
+- **Phone — your own order:** move the boxes, hide them and bring them back.
+- **Wrapped:** your most played games, hours, highest FPS, temperatures, resolutions and app colors of a month, a year or the dates you pick, in cards. Keep it, or copy it as a picture. On the PC and on the phone.
+- **Screen time — apps and games:** what you had in front, today or this week. Only the name of the program is kept, on your PC.
+- **Desktop widget:** screen time, apps and temperatures on your Windows desktop, behind your windows. Off until you turn it on in Setup.
+- **Two new app colors:** **Glass** and **Dark glass**. On Windows 11 your desktop shows through, blurred.
+- **Setup — Ask here about RAM:** it says that RAM has no drivers, and tells you if yours runs slower than it was made for.
+
 ## 2026-12-22 — Search in Sessions, min and max of the last hour (v0.3.1)
 
 - **Sessions — search:** a search box next to the title. Type a game (gta, battlefield), a date (21 dec), a resolution or a setting (dlss quality) and only those sessions stay. It works in **By game** and **Compare** too.

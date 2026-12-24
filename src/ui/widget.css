@@ -1,0 +1,18 @@
+/* The desktop widget: boxes like those of the phone. Every size goes with --dz (Small / Normal / Large) */
+.dw { display: flex; gap: calc(10px * var(--dz)); width: max-content; font-family: var(--font); font-size-adjust: var(--font-adj); color: var(--dink); }
+.dw.col { flex-direction: column; }
+.dw-box { position: relative; isolation: isolate; box-sizing: border-box; width: calc(186px * var(--dz)); padding: calc(15px * var(--dz)) calc(16px * var(--dz)); border-radius: calc(22px * var(--dz)); overflow: hidden; display: flex; flex-direction: column; }
+.dw-box { height: calc(172px * var(--dz)); } .dw-box.sm { height: calc(104px * var(--dz)); padding-block: calc(13px * var(--dz)); }
+.dw-box::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--dbg); opacity: var(--da); }
+.dw-l, .dw-s { font-size: calc(13px * var(--dz)); line-height: 1.35; opacity: 0.78; white-space: nowrap; font-variant-numeric: tabular-nums; } .dw-s span { display: inline-block; width: calc(10px * var(--dz)); }
+.dw-v { font-size: calc(31px * var(--dz)); line-height: 1.2; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dw-bars { flex: 1; min-height: 0; display: flex; gap: calc(5px * var(--dz)); margin-top: calc(8px * var(--dz)); }
+.dw-bars span { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; min-height: 0; } .dw-bars i { flex: 0 1 auto; min-height: 2px; border-radius: calc(4px * var(--dz)); background: var(--dacc); opacity: 0.5; } .dw-bars i.on { opacity: 1; }
+.dw-bars em { flex: none; font-style: normal; font-size: calc(10px * var(--dz)); line-height: 1.5; text-align: center; opacity: 0.7; }
+.dw-line { position: relative; height: calc(8px * var(--dz)); margin: calc(20px * var(--dz)) calc(8px * var(--dz)) calc(8px * var(--dz)) 0; border-radius: calc(4px * var(--dz)); }
+.dw-line::before { content: ''; position: absolute; inset: 0 calc(-8px * var(--dz)) 0 0; border-radius: inherit; background: var(--dink); opacity: 0.22; }
+.dw-line i { position: relative; display: block; height: 100%; border-radius: inherit; background: var(--dacc); } .dw-line i::after { content: ''; position: absolute; right: calc(-8px * var(--dz)); top: calc(-4px * var(--dz)); width: calc(16px * var(--dz)); height: calc(16px * var(--dz)); border-radius: 50%; background: var(--dacc); }
+.dw-apps { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(7px * var(--dz)); margin-top: calc(7px * var(--dz)); } .dw-apps p { margin: 0; display: flex; justify-content: space-between; gap: calc(8px * var(--dz)); font-size: calc(12.5px * var(--dz)); line-height: 1.3; }
+.dw-apps span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dw-apps b { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
+.dw-apps u { position: relative; display: block; height: calc(4px * var(--dz)); margin-top: calc(2px * var(--dz)); border-radius: calc(2px * var(--dz)); overflow: hidden; } .dw-apps u::before { content: ''; position: absolute; inset: 0; background: var(--dink); opacity: 0.14; }
+.dw-apps i { position: relative; display: block; height: 100%; border-radius: inherit; background: var(--dink); opacity: 0.5; } .dw-apps i.on { background: var(--dacc); opacity: 1; }

@@ -37,6 +37,7 @@
     desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     chart: '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
     laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 18.5h19"/>',
     book: '<path d="M12 7c-1.5-1.3-4-2-7.5-2v13c3.5 0 6 .7 7.5 2 1.5-1.3 4-2 7.5-2V5c-3.5 0-6 .7-7.5 2zM12 7v13"/>',
     game: '<path d="M7 8h10a4 4 0 0 1 4 4.5l-.6 3.6a2.3 2.3 0 0 1-4 1.1L14.8 15H9.2l-1.6 2.2a2.3 2.3 0 0 1-4-1.1L3 12.5A4 4 0 0 1 7 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="15.5" cy="11.5" r=".6" fill="currentColor"/><circle cx="17.3" cy="13.3" r=".6" fill="currentColor"/>',
@@ -3433,6 +3434,7 @@
       const mo = (today.getDay() + 6) % 7; // weeks go Monday to Sunday (this week: the days still to come stay empty)
       for (let i = 0; i < 7; i++) days.push(dayStart(state.stBack * 7 + mo - i, today));
       const r = await cp.screenTime(dayKey(days[0]), dayKey(days[6])).catch(() => null);
+      const ap = cp.appTime ? await cp.appTime(dayKey(days[0]), dayKey(days[6])).catch(() => null) : null;
       const cm = state.stCal && state.stCalM, rm = cm ? await cp.screenTime(dayKey(cm), dayKey(new Date(cm.getFullYear(), cm.getMonth() + 1, 0))).catch(() => null) : null;
       const body = $('#stBody');
       if (!body || !r) return;
@@ -3461,9 +3463,10 @@
           ${list.map((x) => `<button class="st-bar ${x === cur ? 'on' : ''}" ${x.key > dayKey(today) ? 'disabled' : ''} data-day="${x.key}" aria-pressed="${x === cur}" aria-label="${x.d.toLocaleDateString('en-GB', { weekday: 'long' })} ${dm(x.d)}: screen on ${fmtHm(x.on)}, sleep ${fmtHm(x.z)}" title="Screen on ${fmtHm(x.on)} · Sleep ${fmtHm(x.z)}"><em>${x.l.length ? fmtHm(Math.round(x.on / 60000) * 60000 + Math.round(x.z / 60000) * 60000) : '–'}</em>${seg('z', x.z, 17)}${seg('a', x.on, 24)}</button>`).join('')}</div>
         <div class="st-days">${list.map((x) => `<span class="${x === cur ? 'on' : x.key > dayKey(today) ? 'soon' : ''}">${isToday(x) ? 'Today' : `${x.d.toLocaleDateString('en-GB', { weekday: 'short' })} ${x.d.getDate()}`}</span>`).join('')}</div>
         <div class="st-foot"><span class="st-key"><i></i>Screen on</span><span class="st-key"><i class="z"></i>Sleep</span>${used.length ? `<span class="r">Average screen on <b>${fmtHm(used.reduce((s, x) => s + x.on, 0) / used.length)}</b> a day</span>` : ''}</div></div>
+      ${appsCard(ap, days, cur, isToday(cur), range)}
       ${state.settings.autostart ? '' : `<div class="st-hint">${lineIc('bulb', 'tip')}<span>SysPulse counts only while it runs. To miss nothing, turn on <b>Start with Windows</b>.</span><button class="btn" id="stAuto">Open Setup</button></div>`}`;
       if (html === shown) return; // (nothing new: leave the page as it is)
-      const f = document.activeElement, keep = body.contains(f) ? (f.dataset.day ? `[data-day="${f.dataset.day}"]` : f.dataset.pick ? `[data-pick="${f.dataset.pick}"]` : f.dataset.week ? `[data-week="${f.dataset.week}"]` : f.dataset.calm ? `[data-calm="${f.dataset.calm}"]` : f.id ? '#' + f.id : null) : null;
+      const f = document.activeElement, keep = body.contains(f) ? (f.dataset.day ? `[data-day="${f.dataset.day}"]` : f.dataset.pick ? `[data-pick="${f.dataset.pick}"]` : f.dataset.week ? `[data-week="${f.dataset.week}"]` : f.dataset.calm ? `[data-calm="${f.dataset.calm}"]` : f.dataset.stapps ? `[data-stapps="${f.dataset.stapps}"]` : f.id ? '#' + f.id : null) : null;
       shown = html;
       body.innerHTML = html;
       if (keep) $(keep, body)?.focus({ preventScroll: true });
@@ -3476,7 +3479,10 @@
     };
     $('#stBody').onclick = (e) => {
       const d = e.target.closest('[data-day]'), g = e.target.closest('[data-week]'), p = e.target.closest('[data-pick]'), m = e.target.closest('[data-calm]');
-      if (e.target.closest('#stCalBtn')) calOpen(!state.stCal);
+      const w = e.target.closest('[data-stapps]');
+      if (w) state.stApps = w.dataset.stapps;
+      else if (e.target.closest('#stAll')) state.stAll = !state.stAll;
+      else if (e.target.closest('#stCalBtn')) calOpen(!state.stCal);
       else if (m) { const c = state.stCalM; state.stCalM = new Date(c.getFullYear(), c.getMonth() + Number(m.dataset.calm), 1); }
       else if (p) {
         // open the week (Monday to Sunday) with this day in it
@@ -3514,6 +3520,22 @@
     draw();
     onTick = () => { if (++ticks % 10 === 0) draw(); };
   };
+  // Which apps and games were in front: the whole week, or the day you picked on the chart
+  function appsCard(ap, days, cur, today, range) {
+    if (!ap || (!ap.since && !Object.keys(ap.days).length)) return '';
+    const one = state.stApps !== 'week', sum = new Map();
+    for (const k of one ? [cur.key] : days.map(dayKey)) for (const [n, ms, g] of ap.days[k] || []) { const r = sum.get(n) || [n, 0, 0]; r[1] += ms; r[2] = r[2] || g; sum.set(n, r); }
+    const l = [...sum.values()].filter((r) => r[1] >= 60000).sort((a, b) => b[1] - a[1]), total = (g) => l.filter((r) => !r[2] === !g).reduce((a, r) => a + r[1], 0), show = state.stAll ? l : l.slice(0, 8);
+    const from = (one ? cur.d : days[0]).getTime(), to = dayStart(-1, one ? cur.d : days[6]).getTime(), since = ap.since || Date.now(), D = new Date(since), sd = D.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+    const note = since >= to ? `Only the games of your recorded sessions. Everything else is counted since ${sd}.` : since > from ? `Everything is counted since ${sd}, ${String(D.getHours()).padStart(2, '0')}:${String(D.getMinutes()).padStart(2, '0')}. Before that, only the games of your recorded sessions.` : '';
+    const dn = today ? 'Today' : cur.d.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + cur.d.getDate() + '/' + (cur.d.getMonth() + 1);
+    return `<div class="card st-apps"><div class="st-wh"><div><h2>Apps and games</h2><div class="sub">What you had in front while the screen was on. Only its name is kept, on this PC.</div></div><div class="grow"></div>
+        <div class="seg" role="group" aria-label="Which days">${[['day', dn], ['week', state.stBack ? range : 'This week']].map(([v, n]) => `<button data-stapps="${v}" class="${one === (v === 'day') ? 'on' : ''}" aria-pressed="${one === (v === 'day')}">${n}</button>`).join('')}</div></div>
+      ${l.length ? `<div class="sa-key">${total(1) ? `<span class="st-key"><i></i>Games <b>${fmtHm(total(1))}</b></span>` : ''}${total(0) ? `<span class="st-key"><i class="ap"></i>Other apps <b>${fmtHm(total(0))}</b></span>` : ''}</div>
+      <div class="sa-list">${show.map(([n, ms, g]) => `<span class="nm" title="${esc(n)}">${esc(n)}</span><span class="tr"><i class="${g ? '' : 'ap'}" style="width:${(ms / l[0][1]) * 100}%"></i></span><b>${fmtHm(ms)}</b>`).join('')}</div>
+      ${l.length > 8 ? `<button class="btn" id="stAll">${state.stAll ? 'Show fewer' : `Show all ${l.length}`}</button>` : ''}` : '<div class="empty">Nothing here yet.</div>'}
+      ${note ? `<div class="sub sa-note">${note}</div>` : ''}</div>`;
+  }
   const CAL_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
   // A month, Monday first. Under each day a small bar: screen on that day (full = 12 h). Orange band = the 7 days shown now.
   function calendar(m0, r, today, first, sel) {
@@ -4074,7 +4096,7 @@
       </div>`;
     const answer = (list, q) => {
       $('#askOut').innerHTML = !list.length
-        ? `<div class="ask-ans"><div class="fd">I don't know that one yet. Try: graphics driver, SSD, BIOS, chipset, Wi-Fi, Corsair or Windows — or tap a button above.</div></div>`
+        ? `<div class="ask-ans"><div class="fd">I don't know that one yet. Try: graphics driver, SSD, RAM, BIOS, chipset, Wi-Fi, Corsair or Windows — or tap a button above.</div></div>`
         : list.map((t) => `<div class="ask-ans"><h3>${esc(t.title)}</h3>${t.now ? `<div class="ask-now">${esc(t.now)}</div>` : ''}
             <ol>${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
             ${t.links.length ? `<div class="ask-links">${t.links.map(([l, u]) => `<button class="btn" data-ext="${esc(u)}">${esc(l)} ↗</button>`).join('')}</div>` : ''}</div>`).join('');
@@ -4096,8 +4118,8 @@
     };
   };
 
-  // ---------------- App color (Setup): Standard, White, Reverse, Black (colors.css)
-  const appColorNow = () => document.documentElement.dataset.app || 'standard';
+  // ---------------- App color (Setup): Standard, White, Reverse, Black, Glass, Dark glass (colors.css)
+  const appColorNow = () => window.cpAppColor;
   function showAppColor(id) {
     if ((id || 'standard') === appColorNow()) return false;
     window.cpApplyAppColor(id);
@@ -4198,6 +4220,50 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeModal();
     if ($('#guideBody') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) showGuide(guideAt + (e.key === 'ArrowRight' ? 1 : -1));
+  });
+
+  // ---- "SysPulse on your phone": the QR code and the phones that may look (phonelink.js). Off until you turn it on here.
+  let phoneSeen = null; // the phones known when the window opened: a new one = the code was used
+  const qrSvg = (text) => {
+    const q = window.qrcode(0, 'L'); q.addData(text); q.make();
+    const n = q.getModuleCount(); let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+    return `<svg class="ph-qr" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code for your phone"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  };
+  function drawPhone(p) {
+    const box = $('#phoneBody');
+    if (!box) return;
+    const seen = (t) => (t > Date.now() - 60000 ? 'looking now' : `last seen ${new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
+    const phones = p.phones.length ? `<h3>Connected phones</h3>${p.phones.map((x) => `<div class="field"><div><div class="fl">${esc(x.name || 'Phone')}</div><div class="fd">${p.on ? seen(x.seen) : 'waiting for you to turn it on'}</div></div><button class="btn" data-ph="drop" data-id="${esc(x.id)}">Remove</button></div>`).join('')}` : '';
+    const html = !p.on ? `<p class="ph-t">See your highest temperatures, sessions, screen time, the game with the most FPS, what the BIOS does with your fans and your parts, on your phone.</p>
+        <p class="ph-t">${p.failed ? '<b class="no">It could not start: another program uses its place on the network. Restart the PC and try again.</b>' : 'The phone only reads, over your own Wi-Fi. Your numbers never go to the internet, and only phones that scanned the code can look.'}</p>
+        <div class="modal-btns"><button class="btn primary" data-ph="on">Turn on</button></div>${phones}`
+      : `<div class="ph-row">${p.url ? qrSvg(p.url) : `<div class="ph-qr ph-no">${p.network ? '<span>This code was used or is too old.</span><button class="btn primary" data-ph="new">New code</button>' : '<span>This PC is not on a network. Connect it to the same router as the phone.</span>'}</div>`}
+        <div><ol class="ph-steps"><li>Put the phone on the <b>same Wi-Fi</b> as this PC.</li><li>Scan the code with the <b>camera</b> of the phone and open the link.</li><li>The phone warns that the connection is not private, because this PC made its own certificate. Press <b>Advanced</b>, then <b>Proceed</b>.</li><li>${p.apk ? 'Choose the <b>Android app</b> or the browser.' : 'Press <b>Use it in the browser</b>.'}</li></ol>
+        <p class="fd">The code works once, for ten minutes. If Windows asks whether SysPulse may use the network, press <b>Allow</b>.</p></div></div>
+        ${phones}<div class="modal-btns"><button class="btn" data-ph="off">Turn off</button>${p.url ? '<button class="btn" data-ph="new">New code</button>' : ''}</div>`;
+    if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+    const now = p.phones.map((x) => x.id), fresh = phoneSeen && p.phones.find((x) => !phoneSeen.includes(x.id));
+    if (fresh) toast(`${esc(fresh.name || 'Phone')} is connected`);
+    phoneSeen = now;
+  }
+  async function openPhone() {
+    phoneSeen = null;
+    openModal('SysPulse on your phone', '<div id="phoneBody"></div>');
+    let p = await cp.phoneStatus();
+    if (p.on && !p.url && !p.phones.length) p = await cp.phonePair();
+    drawPhone(p);
+    const t = setInterval(async () => { if (!$('#phoneBody')) return clearInterval(t); drawPhone(await cp.phoneStatus()); }, 2000);
+  }
+  document.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-phone]')) return openPhone();
+    const b = e.target.closest('[data-ph]');
+    if (!b) return;
+    b.disabled = true;
+    const a = b.dataset.ph;
+    if (a === 'drop') phoneSeen = null;
+    drawPhone(await (a === 'on' ? cp.phoneSet(true) : a === 'off' ? cp.phoneSet(false) : a === 'new' ? cp.phonePair() : cp.phoneDrop(b.dataset.id)));
+    b.disabled = false;
   });
 
   // ---- "How to use SysPulse": a short guide in steps (opens only when you press it in Setup)
@@ -4337,6 +4403,9 @@
           <span class="gb-t"><b>Supported games</b><span class="fd">${GAME_SUPPORT[0].games.length} well supported · ${GAME_SUPPORT[1].games.length} supported · other games: set the graphics by hand</span></span>
           <span class="gb-go">See the list ›</span></button>
       </div>
+      <button class="card games-box phone-box" data-phone><span class="gb-ic">${lineIc('phone')}</span>
+        <span class="gb-t"><b>SysPulse on your phone</b><span class="fd" id="phSt">Your records, sessions, screen time, fans and parts, on the same Wi-Fi</span></span>
+        <span class="gb-go">Show the code ›</span></button>
       <div class="card upd-card"><span class="gb-ic">${lineIc('update')}</span>
         <div class="upd-main"><div><b>Updates</b> <span class="upd-ver">· you have SysPulse ${esc(st.version || state.update?.current || '')}</span></div>
           <div class="fd" id="updSt">${updStatusText()}</div>
@@ -4373,6 +4442,7 @@
         <div class="field font-field"><div><div class="fl">Font</div><div class="fd">The letters and numbers of the app, its charts and the overlay.</div></div>
           <div class="font-pick">${window.CP_FONTS.map(([id, name, fam, , note]) => `<button class="font-opt ${window.cpFont.id === id ? 'on' : ''}" data-font="${id}" aria-pressed="${window.cpFont.id === id}" style='font-family: ${fam || 'Bahnschrift'}, sans-serif'><b>79</b><span>${name}</span><i>${note}</i></button>`).join('')}</div></div>
       </div>
+      <div class="card dw-card" id="dwCard">${deskCard()}</div>
       <div class="card"><h2>App</h2>
         <div class="field"><div><div class="fl">Temperature</div><div class="fd">Every temperature in SysPulse and the overlay. Your sessions stay the same: only how they are shown changes.</div></div>
           <div class="seg" id="tempUnit">${[['C', '°C Celsius'], ['F', '°F Fahrenheit']].map(([v, l]) => `<button data-v="${v}" class="${(isF() ? 'F' : 'C') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -4452,6 +4522,7 @@
       window.cpApplyAccent(b.dataset.accent);
       cp.setSettings({ accent: b.dataset.accent }).then((s) => { state.settings = s; render(); });
     }));
+    wireDesk();
     $('#spl').onchange = (e) => cp.setSettings({ splash: e.target.checked }).then((s) => (state.settings = s));
     $('#recSnd').onchange = (e) => cp.setSettings({ recSound: e.target.checked }).then((s) => { state.settings = s; toast(e.target.checked ? 'Recording sound on' : 'Recording sound off — no beep when you start / stop'); });
     $('#openFolder').onclick = () => cp.openSessionsFolder();
@@ -4511,6 +4582,56 @@
     };
     onTick = null;
   };
+
+  // ---------------------------------------------------------------- Setup: desktop widget
+  let dwData = null;
+  function deskCard() {
+    const DW = window.DeskWidget, c = DW.conf(state.settings), now = DW.look(c, state.settings); // now: the colours it really has
+    const seg = (k, list, on, name) => `<div class="seg" role="group" aria-label="${name}">${list.map(([v, n]) => `<button data-dw="${k}" data-v="${v}" class="${String(on) === String(v) ? 'on' : ''}" aria-pressed="${String(on) === String(v)}">${n}</button>`).join('')}</div>`;
+    const dots = (k, list, on) => `<div class="accent-pick">${list.map(([n, v]) => `<button class="accent-sw dw-dot ${on === v ? 'on' : ''}" data-dw="${k}" data-v="${v}" title="${n}" aria-label="${n}" aria-pressed="${on === v}" style="--c:${v};--t:${/^#(f|e|d)/i.test(v) && v !== '#ff5a1f' && v !== '#e53945' ? '#141416' : '#fff'}">${on === v ? '✓' : ''}</button>`).join('')}</div>`;
+    const field = (t, d, x) => `<div class="field"><div><div class="fl">${t}</div>${d ? `<div class="fd">${d}</div>` : ''}</div>${x}</div>`;
+    const list = [...c.show, ...DW.KINDS.map((x) => x[0]).filter((k) => !c.show.includes(k))];
+    return `<h2>Desktop widget</h2><div class="sub">Screen time and temperatures on your Windows desktop, behind your windows.</div>
+      ${field('Show it on the desktop', 'A click on it opens SysPulse. It shows while SysPulse runs, also with its window closed.', `<label class="switch"><input type="checkbox" id="dwOn" ${c.on ? 'checked' : ''}><span></span></label>`)}
+      ${!c.on ? '' : `<div class="dw-prev" id="dwPrev">${DW.html({ ...c, dir: 'row', size: 0.9 }, dwData, state.settings)}</div>
+      <div class="field dw-list-f"><div><div class="fl">Boxes</div><div class="fd">In the order you want. Small leaves out the bars and the line below.</div></div><div class="dw-list">${list.map((k, i) => { const n = DW.KINDS.find((x) => x[0] === k)[1], on = c.show.includes(k), last = c.show.length - 1; return `<div class="${on ? '' : 'off'}">
+        <label class="switch sm"><input type="checkbox" data-dwbox="${k}" ${on ? 'checked' : ''} aria-label="${n}"><span></span></label><b>${n}</b>
+        ${on ? `<div class="seg" role="group" aria-label="Size of ${n}">${[['', 'Full'], ['1', 'Small']].map(([v, t]) => `<button data-dw="small:${k}" data-v="${v}" class="${!!c.small[k] === !!v ? 'on' : ''}" aria-pressed="${!!c.small[k] === !!v}">${t}</button>`).join('')}</div>
+        <button class="btn dw-mv" data-dw="up" data-v="${k}" aria-label="Move ${n} earlier" title="Earlier" ${i ? '' : 'disabled'}>↑</button><button class="btn dw-mv" data-dw="down" data-v="${k}" aria-label="Move ${n} later" title="Later" ${i < last ? '' : 'disabled'}>↓</button>` : ''}</div>`; }).join('')}</div></div>
+      ${c.show.includes('apps') ? field('Apps and games', 'Those you had in front the most.', seg('apps', [['day', 'Today'], ['week', 'This week']], c.apps, 'Apps and games')) : ''}
+      ${field('Scale', '', seg('size', [[0.85, '85%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']], c.size, 'Scale'))}
+      ${field('Dragging', c.together ? 'Drag one box and all of them move.' : 'Drag each box anywhere on the desktop. The others stay.', seg('together', [['', 'Each on its own'], ['1', 'All together']], c.together ? '1' : '', 'Dragging'))}
+      ${field('Line them up', 'Puts them in a line again, top right of the main screen.', `<div class="dw-kinds"><button class="btn" data-dwline="row">Side by side</button><button class="btn" data-dwline="col">Stacked</button></div>`)}
+      ${field('Colors', '', seg('own', [['', 'Like the app'], ['1', 'My own']], c.own ? '1' : '', 'Colors'))}
+      ${!c.own ? '' : `${field('Background', '', dots('bg', DW.BACKS, c.bg))}
+      ${field('How solid', 'Lower: you see your wallpaper through it.', `<div class="dw-solid"><input type="range" id="dwA" min="0" max="100" step="5" value="${c.a}" aria-label="How solid the background is"><b>${c.a}%</b></div>`)}
+      ${field('Bars', '', dots('accent', window.CP_ACCENTS.map(([, n, v]) => [n, v]).filter(([, v]) => window.cpBarShows(c.bg, c.a, now.ink, v)), now.accent))}
+      ${field('Text', '', seg('text', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], c.text, 'Text'))}`}`}`;
+  }
+  function wireDesk() {
+    const card = $('#dwCard'), DW = window.DeskWidget, set = (o) => cp.setSettings({ deskWidget: o }).then((s) => { state.settings = s; draw(); });
+    const draw = () => { if (!card.isConnected) return; const f = document.activeElement, q = card.contains(f) ? (f.dataset.dw ? `[data-dw="${f.dataset.dw}"][data-v="${f.dataset.v}"]` : f.id ? '#' + f.id : null) : null; card.innerHTML = deskCard(); if (q) $(q, card)?.focus({ preventScroll: true }); };
+    if (cp.widgetData) cp.widgetData().then((d) => { dwData = d; const p = $('#dwPrev'); if (p) p.innerHTML = DW.html({ ...DW.conf(state.settings), dir: 'row', size: 0.9 }, d, state.settings); }).catch(() => {});
+    card.onchange = (e) => {
+      if (e.target.id === 'dwOn') { const c = DW.conf(state.settings); set({ on: e.target.checked, ...(e.target.checked && !c.show.length ? { show: ['screen'] } : {}) }); toast(e.target.checked ? 'It is on your desktop, behind your windows' : 'Desktop widget off'); }
+      else if (e.target.id === 'dwA') set({ a: Number(e.target.value) });
+      else if (e.target.dataset.dwbox) {
+        const k = e.target.dataset.dwbox, c = DW.conf(state.settings), l = c.show.includes(k) ? c.show.filter((x) => x !== k) : [...c.show, k];
+        if (!l.length) { e.target.checked = true; return toast('At least one box. To take it away, turn the widget off.'); }
+        set({ show: l });
+      }
+    };
+    card.oninput = (e) => { if (e.target.id !== 'dwA') return; const a = Number(e.target.value); $('.dw-solid b', card).textContent = a + '%'; $('#dwPrev').innerHTML = DW.html({ ...DW.conf(state.settings), a, dir: 'row', size: 0.9 }, dwData, state.settings); };
+    card.onclick = (e) => {
+      const line = e.target.closest('[data-dwline]');
+      if (line) return cp.widgetReset(line.dataset.dwline).then((s) => { state.settings = s; toast('Lined up, top right of the main screen'); });
+      const b = e.target.closest('[data-dw]'); if (!b) return;
+      const { dw, v } = b.dataset, c = DW.conf(state.settings);
+      if (dw === 'up' || dw === 'down') { const l = [...c.show], i = l.indexOf(v), j = i + (dw === 'up' ? -1 : 1); if (i < 0 || !l[j]) return; [l[i], l[j]] = [l[j], l[i]]; set({ show: l }); }
+      else if (dw.startsWith('small:')) set({ small: { [dw.slice(6)]: !!v } });
+      else set({ [dw]: dw === 'own' || dw === 'together' ? !!v : dw === 'size' ? Number(v) : v });
+    };
+  }
 
   // ---------------------------------------------------------------- router
   var lastView = '';
@@ -4787,6 +4908,14 @@
   }
   let stoppedFromButton = false;
   $('#bgBtn').onclick = () => cp.goBackground();
+  // The Wrapped (wrap.js): over the whole app, from what SysPulse counted
+  $('#wrapBtn .wr-star').innerHTML = Wrapped.STAR.replace(/^<svg[^>]*>|<\/svg>$/g, '');
+  $('#wrapBtn').onclick = async () => {
+    const b = $('#wrapBtn'); if (b.disabled) return; b.disabled = true;
+    try { const d = await cp.wrapData(); closeModal(); Wrapped.open({ data: d, saved: d.saved, themes: CP_APP_COLORS, accents: CP_ACCENTS, unit: d.unit, onSave: (w) => cp.wrapKeep(w), onDrop: (id) => cp.wrapDrop(id), onCopy: async (png) => { await cp.wrapCopy(await png.arrayBuffer()); return 'Copied, press Ctrl+V in a chat'; }, onClose: () => b.focus({ preventScroll: true }) }); }
+    catch { toast('The Wrapped could not be read. Try again in a moment.'); }
+    b.disabled = false;
+  };
   $('#recBtn').onclick = async () => {
     stoppedFromButton = state.rec.active;
     await cp.recToggle();
@@ -4917,10 +5046,10 @@
     if (!u) return 'Not checked yet.';
     const when = u.checkedAt ? ` <span class="fd">· checked ${new Date(u.checkedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>` : '';
     if (!u.ok) return (u.why === 'private' ? "Couldn't check: the SysPulse page on GitHub isn't public." : "Couldn't check — no internet connection?") + when;
-    const lk = 'style="border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline"';
+    const lk = 'style="border:0;background:none;padding:0;font:inherit;color:var(--accent-ink, var(--accent));cursor:pointer;text-decoration:underline"';
     const hist = ` · <button class="linkish" data-upd-hist ${lk}>what changed in each version</button>`;
-    if (u.releases?.length) return `<b style="color:var(--accent)">Version ${esc(u.latest)} is available</b> — <button class="linkish" data-upd-open ${lk}>see what's new</button>${hist}${when}`;
-    if (u.engine && cp.installUpdate) return `You have version ${esc(u.current)}. <b style="color:var(--accent)">One step left:</b> the newer Electron, the engine SysPulse runs on${hist}.${when}`;
+    if (u.releases?.length) return `<b style="color:var(--accent-ink, var(--accent))">Version ${esc(u.latest)} is available</b> — <button class="linkish" data-upd-open ${lk}>see what's new</button>${hist}${when}`;
+    if (u.engine && cp.installUpdate) return `You have version ${esc(u.current)}. <b style="color:var(--accent-ink, var(--accent))">One step left:</b> the newer Electron, the engine SysPulse runs on${hist}.${when}`;
     return `You have the latest version (${esc(u.current)})${hist}.${when}`;
   }
   function openUpdate() {

@@ -650,4 +650,6 @@ function friendlyName(proc) {
   return NAMES[p.toLowerCase()] || p.replace(/(-Win64-Shipping|-WinGDK-Shipping)$/i, '').replace(/Client$/i, '') || null;
 }
 
-module.exports = { savedGames, savedGamesIn, readSettings, presentItems, keySettings, friendlyName };
+const isKnownGame = (proc) => Object.hasOwn(NAMES, String(proc || '').replace(/\.exe$/i, '').toLowerCase());
+
+module.exports = { isKnownGame, savedGames, savedGamesIn, readSettings, presentItems, keySettings, friendlyName };

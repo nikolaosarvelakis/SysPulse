@@ -6,7 +6,7 @@
   // reads the colours of the app again (also after you change the App color)
   function recolor() {
     for (let i = 0; i < 8; i++) C.s[i] = v(`--s${i + 1}`);
-    Object.assign(C, { ink: v('--ink'), ink2: v('--ink-2'), muted: v('--muted'), grid: v('--grid'), axis: v('--axis'), surface: v('--surface'), pop: v('--pop'), w: v('--w') });
+    Object.assign(C, { ink: v('--ink'), ink2: v('--ink-2'), muted: v('--muted'), grid: v('--grid'), axis: v('--axis'), surface: document.documentElement.dataset.glass ? v('--solid') : v('--surface'), pop: v('--pop'), w: v('--w') });
     Chart.defaults.color = C.muted;
     Chart.defaults.font.family = window.cpFont.family; // (Setup → Customize → Font)
     Chart.defaults.font.size = Math.round(11 * window.cpFont.k * 10) / 10;

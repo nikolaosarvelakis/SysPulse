@@ -115,6 +115,7 @@ public static class CpMon {
             bool faster = v < interval; interval = v;
             if (faster) wake.Set();
           } else if (l == "now") wake.Set();
+          else if (l.StartsWith("w ")) { long h; if (long.TryParse(l.Substring(2), out h)) Desk(new IntPtr(h)); }
         }
       } catch {}
     });
@@ -166,11 +167,33 @@ public static class CpMon {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
   delegate bool EnumCb(IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, EnumCb cb, IntPtr l);
+  // Your desktop widget (Setup): it belongs to the desktop, under every other window, and stays there when you show the desktop
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
+  [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr w, int i, IntPtr v);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int cx, int cy, uint f);
+  static void Desk(IntPtr w) {
+    try { IntPtr d = FindWindowW("Progman", null); if (d != IntPtr.Zero && IntPtr.Size == 8) SetWindowLongPtrW(w, -8, d); SetWindowPos(w, new IntPtr(1), 0, 0, 0, 0, 0x13); } catch {}
+  }
+  // The app in front, for the time of each app: its name, its program file, the game's folder when it sits in a games folder, "1" = the desktop itself.
+  // Only the program: never the title of the window or what is in it.
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, StringBuilder s, int n);
+  static readonly System.Text.RegularExpressions.Regex games = new System.Text.RegularExpressions.Regex(@"\\(?:steamapps\\common|XboxGames|Epic Games|EA Games|Origin Games|GOG Galaxy\\Games|GOG Games|Ubisoft Game Launcher\\games|Rockstar Games|Riot Games)\\([^\\]+)\\", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+  public static string[] FrontApp() {
+    IntPtr w = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(w, out pid);
+    if (pid == 0) return null;
+    string p = FrontPath(w, pid);
+    if (p == null) { try { return new string[] { "", Process.GetProcessById((int)pid).ProcessName, "", "" }; } catch { return null; } }
+    var c = new StringBuilder(64); GetClassNameW(w, c, 64); var g = games.Match(p); string x = Path.GetFileNameWithoutExtension(p);
+    return new string[] { NameOf(p), x, g.Success ? g.Groups[1].Value : "", x.Equals("explorer", StringComparison.OrdinalIgnoreCase) && c.ToString() != "CabinetWClass" ? "1" : "" };
+  }
   // Store apps sit inside a frame window that belongs to Windows: look inside it for the real one
   public static string Front() {
     IntPtr w = GetForegroundWindow(); uint pid;
     GetWindowThreadProcessId(w, out pid);
-    if (pid == 0) return null;
+    string p = pid == 0 ? null : FrontPath(w, pid);
+    return p == null ? null : NameOf(p);
+  }
+  static string FrontPath(IntPtr w, uint pid) {
     string p = PathOf((int)pid);
     if (p == null) return null;
     if (p.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) {
@@ -178,7 +201,7 @@ public static class CpMon {
       EnumChildWindows(w, (c, l) => { uint q; GetWindowThreadProcessId(c, out q); if (q != pid && q != 0) { real = q; return false; } return true; }, IntPtr.Zero);
       if (real != 0) p = PathOf((int)real) ?? p;
     }
-    return NameOf(p);
+    return p;
   }
 
   // ---- what each app used since the last time: one Windows call for the processor, one for the graphics
@@ -402,6 +425,8 @@ while ($true) {
   $idl = -1
   try { $idl = [CpFg]::Idle() } catch {}
   $out = [ordered]@{ ok = $ok; admin = $isAdmin; err = $err; fg = $fg; cur = $cur; idl = $idl; scr = $(if ($mon) { [CpMon]::Screen } else { -1 }); sensors = $list }
+  # the app in front (only while the screen is on), for the time of each app
+  if ($mon -and [CpMon]::Screen -ne 0) { try { $fa = [CpMon]::FrontApp(); if ($fa) { $out.app = [ordered]@{ n = $fa[0]; x = $fa[1]; g = $fa[2]; d = $fa[3] } } } catch {} }
   # hard disks: how full they are, once a minute
   if (@($static.hardDisks).Count) {
     if (([DateTime]::UtcNow - $hdAt).TotalSeconds -ge 60) {

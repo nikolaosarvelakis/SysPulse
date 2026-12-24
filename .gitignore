@@ -3,3 +3,5 @@ dist/
 design/
 *.log
 *.tmp
+android/key/
+assets/phone/

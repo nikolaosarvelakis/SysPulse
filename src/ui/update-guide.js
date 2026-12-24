@@ -56,6 +56,41 @@
     return null;
   }
 
+  // The speed the RAM was made for. The part number says it surely on G.Skill (F4-3600C16…) and Corsair (CMK32GX4M2D3600C18);
+  // for the rest only a Windows "speed" above the one in use counts: when both are the same, Windows may just not know more.
+  function ramRated(m) {
+    const p = String(m.part || '').trim();
+    const x = /^F[45]-(\d{4,5})[CJ]\d/i.exec(p) || /^CM[A-Z0-9]*GX\dM\d[A-Z](\d{4})[CZ]\d/i.exec(p);
+    if (x) return { v: +x[1], sure: true };
+    return m.speed > m.configured + 100 ? { v: m.speed, sure: true } : { v: null, sure: false };
+  }
+
+  // RAM: no drivers. What can be changed is its speed (XMP / EXPO in the BIOS), and only on a desktop PC
+  function ramTopic(sp) {
+    const mods = (sp.ram?.modules || []).filter(Boolean), type = sp.ram?.type || '', laptop = !!sp.system?.laptop;
+    const speeds = mods.map((m) => m.configured || 0), run = speeds.length && speeds.every((x) => x > 0) ? Math.min(...speeds) : null;
+    const rates = mods.map(ramRated), rated = run && rates.every((r) => r.sure) ? Math.min(...rates.map((r) => r.v)) : null;
+    const half = rated && Math.abs(run * 2 - rated) <= 20; // some boards give half the number: nothing sure to say
+    const state = laptop || !rated || half ? null : run >= rated - 100 ? 'full' : 'slow';
+    const same = mods.every((m) => m.sizeGB === mods[0].sizeGB);
+    const what = mods.length ? `${same ? `${mods.length} × ${Math.round(mods[0].sizeGB)} GB` : mods.map((m) => `${Math.round(m.sizeGB)} GB`).join(' + ')}${type ? ' ' + type : ''}` : null;
+    return {
+      id: 'ram', title: 'Memory (RAM)', keys: [],
+      words: ['ram', 'rams', 'ραμ', 'memory', 'μνημη', 'μνημης', 'μνημες', 'xmp', 'expo', 'docp', 'ddr3', 'ddr4', 'ddr5', 'dimm'],
+      now: what ? `Your RAM: ${what}${run && !half ? `, running at ${run} MT/s` : ''}.${state === 'full' ? ' That is its full speed.' : state === 'slow' ? ` It is made for ${rated} MT/s.` : ''}` : null,
+      steps: [
+        'RAM has no drivers. There is nothing to download or keep up to date.',
+        ...(laptop ? ['On a laptop its speed is set by the laptop maker. There is normally nothing to change.']
+          : state === 'full' ? ['Its speed is already right, so there is nothing to turn on in the BIOS.']
+          : [state === 'slow' ? 'To get its full speed: restart → press DEL or F2 to enter the BIOS → turn on "XMP" (some boards call it A-XMP, DOCP or EXPO) → save and exit.'
+            : `Look at the speed on the box or the sticker of your RAM. If it is higher than ${run && !half ? `${run} MT/s` : 'the one in Task Manager → Performance → Memory'}: restart → press DEL or F2 to enter the BIOS → turn on "XMP" (some boards call it A-XMP, DOCP or EXPO) → save and exit.`,
+            'If the PC is not stable after that, turn it off again in the same place.']),
+        'Crashes or blue screens? Open Start, type "Windows Memory Diagnostic" and let it test the RAM. Save your work first: it restarts the PC.',
+      ],
+      links: [],
+    };
+  }
+
   // Builds the list of topics for this PC
   function topics(sp) {
     const out = [];
@@ -169,6 +204,8 @@
       });
     }
 
+    out.push(ramTopic(sp));
+
     // Network: Intel and Realtek are the common ones
     const nets = (sp.network || []).filter((n) => !/bluetooth|virtual|vpn|hyper-v/i.test(n.name));
     if (nets.length) {
@@ -193,7 +230,7 @@
     const corsairRam = (sp.ram?.modules || []).some((m) => /^CM/.test(m.part || ''));
     if (corsairRam || sp.corsairUsb) {
       out.push({
-        id: 'corsair', title: 'Corsair (iCUE devices)', keys: ['corsair', 'icue', 'aio', 'pump', 'ram', 'rgb', 'αντλια', 'μνημη', 'ψυξη'],
+        id: 'corsair', title: 'Corsair (iCUE devices)', keys: ['corsair', 'icue', 'aio', 'pump', 'rgb', 'αντλια', 'ψυξη'], words: corsairRam ? ['ram', 'ραμ', 'μνημη', 'μνημης'] : [],
         now: [corsairRam && 'Your RAM is Corsair', sp.corsairUsb && 'Corsair USB devices are plugged in'].filter(Boolean).join('; ') + '.',
         steps: ['Open iCUE → Settings → "Check for updates" (updates iCUE itself).', 'In iCUE, open each device (pump, hub, RAM, keyboard…) → "Device Settings" → "Update" firmware if offered.'],
         links: [['Corsair iCUE', 'https://www.corsair.com/us/en/s/downloads']],
@@ -213,7 +250,11 @@
   function ask(question, list) {
     const q = strip(question);
     if (!q.trim()) return [];
-    const scored = list.map((t) => ({ t, score: t.keys.reduce((s, k) => s + (q.includes(strip(k)) ? k.length : 0), 0) }));
+    // (words count only when they stand alone: "ram" is not "program" or "vram")
+    const qw = new Set(q.replace(/(video|graphics) memory/g, ' ').split(/[^\p{L}\p{N}]+/u)), hit = (t) => (t.words || []).filter((w) => qw.has(w)).length;
+    // "driver for my RAM" is about the RAM: a part found only by the word "driver" is not an answer then
+    const aboutRam = list.some((t) => t.id === 'ram' && hit(t)), LOOSE = ['driver', 'drivers', 'drive', 'οδηγ'];
+    const scored = list.map((t) => ({ t, score: t.keys.reduce((s, k) => s + (q.includes(strip(k)) && !(aboutRam && LOOSE.includes(k)) ? k.length : 0), 0) + hit(t) * (t.id === 'ram' ? 10 : 5) }));
     const best = scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
     return best.length ? best.slice(0, 3).map((x) => x.t) : [];
   }

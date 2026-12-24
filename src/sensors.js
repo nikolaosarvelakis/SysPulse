@@ -37,6 +37,7 @@ class Sensors extends EventEmitter {
     this._tell('i ' + ms);
   }
   readNow() { this._tell('now'); }
+  toDesktop(hwnd) { this._tell('w ' + hwnd); } // the desktop widget: under every other window
   _tell(line) {
     try { if (this.proc?.stdin?.writable) this.proc.stdin.write(line + '\n'); } catch {}
   }
@@ -264,6 +265,7 @@ class Sensors extends EventEmitter {
     }
     // on battery only: the app in front and what each app used (for "where the battery went"; not sent to the windows)
     this.use = { front: j.fgn || null, apps: j.apps || null };
+    this.front = j.app || null; // the program in front (for the time of each app)
 
     return {
       t: Date.now(),
