@@ -4,8 +4,9 @@
 put an overlay on top of your game, record your gaming sessions and compare them — and find out whether your
 processor or your graphics card is holding your games back.
 
-**[⬇ Download the latest version](../../releases/latest)** — unzip it and open `SysPulse.exe`. No installer needed.
-For your phone (Android 10 or newer) there is **SysPulse-phone.apk** in the same place.
+**[⬇ Download the latest version for PC](../../releases/latest)** — unzip it and open `SysPulse.exe`. No installer needed.
+
+**[⬇ Download the latest version for your phone](../../releases/latest/download/SysPulse-phone.apk)** — an app for Android 10 or newer. On an iPhone open it in the browser, with the code in **Setup → SysPulse on your phone**.
 
 **[Website](https://syspulse.pages.dev)** — a short tour of what SysPulse does.
 
