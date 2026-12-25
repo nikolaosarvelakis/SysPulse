@@ -45,7 +45,7 @@ ray tracing, frame generation, resolution), so you can see what changed between 
 - EA SPORTS FC 26
 
 **Read the same way, not tested in-game yet:** GTA V (Legacy), Red Dead Redemption 2, Cyberpunk 2077,
-Call of Duty, Battlefield 2042, Battlefield V, Battlefield 1, Battlefield 4, Minecraft (Java), EA SPORTS FC 25,
+Call of Duty, Battlefield 2042, Battlefield V, Battlefield 1, Battlefield 4, NBA 2K27, NBA 2K26, NBA 2K25, Minecraft (Java), EA SPORTS FC 25,
 EA SPORTS FC 24, League of Legends, Rainbow Six Siege, Forza Horizon 6, Forza Horizon 5, Forza Horizon 4.
 
 Other Unreal Engine games: partly (resolution, display mode, FPS limit, quality levels).

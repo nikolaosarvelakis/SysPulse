@@ -4171,7 +4171,7 @@
       games: ['Fortnite', 'GTA V Enhanced', 'Battlefield 6', 'Apex Legends', 'Rocket League', 'STAR WARS Battlefront', 'STAR WARS Battlefront II', 'EA SPORTS FC 26'] },
     { cls: 'mid', title: 'Supported', note: 'read the same way, not checked in-game yet — tell us if something looks wrong',
       games: ['GTA V (Legacy)', 'Red Dead Redemption 2', 'Cyberpunk 2077', 'Call of Duty', 'Battlefield 2042', 'Battlefield V', 'Battlefield 1', 'Battlefield 4',
-        'Minecraft (Java)', 'EA SPORTS FC 25', 'EA SPORTS FC 24', 'League of Legends', 'Rainbow Six Siege',
+        'NBA 2K27', 'NBA 2K26', 'NBA 2K25', 'Minecraft (Java)', 'EA SPORTS FC 25', 'EA SPORTS FC 24', 'League of Legends', 'Rainbow Six Siege',
         'Forza Horizon 6', 'Forza Horizon 5', 'Forza Horizon 4'] },
     { cls: 'part', title: 'Partly supported', note: 'other Unreal Engine games — resolution, display mode, FPS limit and quality levels; DLSS and ray tracing names differ per game, so they may be missing',
       games: [] },

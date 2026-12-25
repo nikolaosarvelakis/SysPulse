@@ -2,6 +2,12 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-25 — NBA 2K27 (v1.2.3)
+
+### PC
+
+- **NBA 2K27, 2K26 and 2K25:** their graphics settings are read by themselves when you record a session, with DLSS 5, frame generation and ray tracing.
+
 ## 2026-12-25 — Average temperatures in Wrapped (v1.2.2, phone app 1.2.3)
 
 ### Phone

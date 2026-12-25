@@ -550,6 +550,47 @@ function readForza(file, n) {
   return items;
 }
 
+// ---------- NBA 2K25-2K27: VideoSettings.cfg (JSON). The game puts its own guide next to it, VideoSettingsHelp.txt, with what every number means.
+const nbaFile = (n) => newest([path.join(LOCAL, '2K Sports', 'NBA 2K' + n, 'VideoSettings.cfg')]);
+function readNba(file) {
+  const r = JSON.parse(read(file)), has = (k) => r[k] != null, items = [];
+  const L = ['High', 'Medium', 'Low'], U = ['Ultra', ...L]; // (0 is the highest)
+  const is = (k, id) => push(items, k, has(id) ? onOff(r[id]) : null), of = (k, id, list) => push(items, k, has(id) ? list[Number(r[id])] : null);
+  if (r.WIDTH && r.HEIGHT) push(items, 'Resolution', r.WIDTH + ' x ' + r.HEIGHT);
+  push(items, 'Display mode', { 1: 'Windowed', 2: 'Borderless' }[r.WINDOWMODE]);
+  is('V-Sync', 'VSYNC'); is('HDR', 'HDR');
+  of('Textures', 'TEXTURELOD', L);
+  if (has('MAXANISOTROPY')) push(items, 'Anisotropic filtering', r.MAXANISOTROPY + 'x');
+  // with a preset the game ignores every setting that comes after it in its guide, so those numbers would be wrong
+  const preset = Number(r.OVERALL_QUALITY) || 0;
+  if (preset) push(items, 'Quality preset', [null, 'Ultra', 'High', 'Steam Deck', 'Medium', 'Low'][preset]);
+  else {
+    // upscaling: the numbers of Quality / Balanced… are not the same in every year, so the names come from the guide of this game
+    const tech = [null, ['FSR', 'AMD FSR'], ['DLSS', 'NVIDIA DLSS'], ['XeSS', 'Intel XeSS']][r.RESOLUTION_SCALING_TECHNIQUE];
+    const guide = tech && new RegExp('^ *' + tech[1] + '\\b[^\\n=]*\\n((?: *SCALING_QUALITY=.*\\n?)+)', 'm').exec((read(path.join(path.dirname(file), 'VideoSettingsHelp.txt')) || '').replace(/\r/g, ''))?.[1];
+    const q = guide && new RegExp('SCALING_QUALITY=' + Number(r.SCALING_QUALITY) + '\\s+-\\s+([^.\\n]+)').exec(guide)?.[1].trim();
+    push(items, 'Upscaling', Number(r.RESOLUTION_SCALING_TECHNIQUE) === 0 ? 'Off' : tech ? (q === 'DLAA' ? q : [tech[0], q].filter(Boolean).join(' ')) : null);
+    if (r.DLSS_NEURAL_RENDERING === false || tech?.[0] === 'DLSS') is('DLSS 5 (neural rendering)', 'DLSS_NEURAL_RENDERING'); // (on, but without DLSS: not known what the game does)
+    if (has('FRAME_GENERATION_ENABLED')) {
+      const by = { NVIDIA: 'DLSS', AMD: 'FSR', INTEL: 'XeSS' }[r.FRAME_GENERATION_VENDOR] || '', n = r.FRAME_GENERATION_GENERATED_FRAME_COUNT;
+      push(items, 'Frame generation', !r.FRAME_GENERATION_ENABLED ? 'Off' : `${by} ${n == null ? 'On' : Number(n) === 0 ? 'Auto / Dynamic' : /* (the file has one number for both) */ `${Number(n) + 1}x`}`.trim());
+    }
+    of('Latency reduction', 'LATENCY_REDUCTION_METHOD', ['Off', 'AMD Anti-Lag 2', 'NVIDIA Reflex', 'NVIDIA Reflex + Boost', 'Intel Xe Low Latency']);
+    is('Ray tracing', 'RAY_TRACED_REFLECTIONS');
+    if (r.RAY_TRACED_REFLECTIONS === true) of('Ray-traced reflections', 'RAY_TRACED_REFLECTIONS_DETAIL', U);
+    of('Shaders', 'SHADER_DETAIL', L); of('Shadows', 'SHADOW_DETAIL', U); of('Global illumination', 'GLOBAL_ILLUMINATION', L);
+    of('Reflections', 'REFLECTIONS_DETAIL', ['All', 'Floor and mirrors', 'Off']); of('Volumetric effects', 'VOLUMETRIC_EFFECTS', ['All', 'Fog only', 'Off']);
+    of('Players', 'PLAYERLOD', L); of('Crowd', 'CROWDLOD', [...L, 'Off']); of('People in the arena and the City', 'NPC_DENSITY', L);
+    is('Cloth simulation', 'CLOTH_SIM'); is('Ambient occlusion', 'AMBIENT_OCCLUSION'); is('Temporal anti-aliasing', 'TEMPORALAA');
+    is('Depth of field', 'DEPTH_OF_FIELD'); is('Motion blur', 'MOTION_BLUR'); is('Bloom', 'BLOOM');
+    of('Era filters', 'ERA_FILTERS', ['Full resolution', 'Half resolution', 'Off']);
+    is('Half-rate online matches', 'HALF_RATE_ONLINE_MATCHES'); is('Spectators in online matches', 'SPECTATORS_IN_ONLINE_MATCHES');
+  }
+  items.raw = rawList(r, (k) => typeof r[k] !== 'object' && !/^(ADAPTER|CPU_|SYSTEM_|SHADER_BUILD|SHADER_ERROR|LATEST_|INSTALLED_|WINDOWS_|WINDOW_[XY]|CURSOR|VIBRATION|CONTROLLER|MONITOR)/.test(k))
+    .map((x) => ({ k: x.k.toLowerCase().replace(/^./, (c) => c.toUpperCase()), v: x.v }));
+  return items;
+}
+
 // ---------- which reader for which game (process name without ".exe", any case)
 function locate(proc) {
   const p = String(proc || '').replace(/\.exe$/i, '');
@@ -565,6 +606,8 @@ function locate(proc) {
   if (lp === 'javaw' || lp === 'minecraft') { const f = minecraftFile(); return f && { game: 'Minecraft', file: f, reader: readMinecraft }; }
   const fc = /^fc(2[4-6])(_trial|_showcase)?$/.exec(lp);
   if (fc) { const f = fcFile(fc[1]); return f && { game: 'EA SPORTS FC ' + fc[1], file: f, reader: readFc }; }
+  const nba = /^nba2k(2[5-7])$/.exec(lp);
+  if (nba) { const f = nbaFile(nba[1]); return f && { game: 'NBA 2K' + nba[1], file: f, reader: readNba }; }
   if (lp === 'league of legends') { const f = lolFile(); return f && { game: 'League of Legends', file: f, reader: readLol }; }
   if (/^rainbowsix(_vulkan|_dx11|_dx12)?$/.test(lp)) { const f = siegeFile(); return f && { game: 'Rainbow Six Siege', file: f, reader: readSiege }; }
   const fh = /^forzahorizon([456])$/.exec(lp);
@@ -644,7 +687,7 @@ const NAMES = { ...FROSTBITE, gta5: 'GTA V', gta5_enhanced: 'GTA V Enhanced', pl
   fc24: 'EA SPORTS FC 24', fc25: 'EA SPORTS FC 25', fc26: 'EA SPORTS FC 26', 'league of legends': 'League of Legends',
   rainbowsix: 'Rainbow Six Siege', rainbowsix_vulkan: 'Rainbow Six Siege', rainbowsix_dx11: 'Rainbow Six Siege', rainbowsix_dx12: 'Rainbow Six Siege',
   forzahorizon4: 'Forza Horizon 4', forzahorizon5: 'Forza Horizon 5', forzahorizon6: 'Forza Horizon 6',
-  'tslgame': 'PUBG', 'escapethebackrooms-win64-shipping': 'Escape the Backrooms', 'nba2k25': 'NBA 2K25', 'ror2': 'Risk of Rain 2', 'riskofrain2': 'Risk of Rain 2' };
+  'tslgame': 'PUBG', 'escapethebackrooms-win64-shipping': 'Escape the Backrooms', nba2k25: 'NBA 2K25', nba2k26: 'NBA 2K26', nba2k27: 'NBA 2K27', 'ror2': 'Risk of Rain 2', 'riskofrain2': 'Risk of Rain 2' };
 function friendlyName(proc) {
   const p = String(proc || '').replace(/\.exe$/i, '');
   return NAMES[p.toLowerCase()] || p.replace(/(-Win64-Shipping|-WinGDK-Shipping)$/i, '').replace(/Client$/i, '') || null;
