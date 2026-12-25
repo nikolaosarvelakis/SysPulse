@@ -1,6 +1,9 @@
 // What each version of the phone app brought, newest first. The app shows it (Settings, "What changed"), and android/build.js puts the newest
 // ones next to the APK, so an older app can show what the update brings before you take it. **bold** works. v: the version, d: its day
 (typeof module === 'undefined' ? window : module.exports).CHANGES = [
+  { v: '1.2.3', d: '2026-12-25', items: [
+    '**Wrapped:** the average temperatures have their page also with only a few sessions, day by day.',
+  ] },
   { v: '1.2.2', d: '2026-12-25', items: [
     '**The colors of the widgets:** the background is painted in another way, because on Xiaomi phones it stayed grey whatever you picked.',
     '**What changed:** this list. Before an update you also see what it brings.',

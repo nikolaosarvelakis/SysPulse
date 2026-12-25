@@ -61,9 +61,10 @@
     for (const [k, sk] of [['cpu', 'ct'], ['gpu', 'gt']]) {
       let hi = null, s = 0, n = 0; const up = (v, app, t) => { if (v != null && (!hi || v > hi[0])) hi = [v, app || null, t]; };
       for (const x of list) if (x[sk]) { up(x[sk][1], x.game, x.at); if (!d.log?.since || x.at < d.log.since) { s += x[sk][0] * x.secs; n += x.secs; } }
-      for (const day of Object.keys(log)) if (day >= from && day <= to && log[day][k]) { const [v, t, app, sum, secs] = log[day][k]; up(v, app, t); s += sum; n += secs; }
+      const each = []; // (the average of every day, for a PC with few sessions)
+      for (const day of Object.keys(log).sort()) if (day >= from && day <= to && log[day][k]) { const [v, t, app, sum, secs] = log[day][k]; up(v, app, t); s += sum; n += secs; if (secs > 0) each.push(Math.round((sum / secs) * 10) / 10); }
       const p = d.peaks?.[k]; if (p && p.t >= a && p.t < z) up(p.v, p.app, p.t);
-      if (hi) R[k] = { hi, avg: n ? Math.round((s / n) * 10) / 10 : null, line: thin(list.filter((x) => x[sk]).map((x) => x[sk][1])), mid: thin(list.filter((x) => x[sk]).map((x) => x[sk][0])) };
+      if (hi) R[k] = { hi, avg: n ? Math.round((s / n) * 10) / 10 : null, line: thin(list.filter((x) => x[sk]).map((x) => x[sk][1])), mid: thin(list.filter((x) => x[sk]).map((x) => x[sk][0])), each: thin(each) };
     }
     { // the games that heat it the most, by their average (the graphics card; the processor if that one has no sensor)
       const sk = R.gpu ? 'gt' : 'ct', by = new Map(); for (const s of played) if (s[sk]) by.set(s.game, [...(by.get(s.game) || []), s]);
@@ -158,12 +159,13 @@
       page('', f.hi ? `${f.hi[0]} FPS was your highest` : `${f.avg} FPS on average`, `${f.hi ? `${at(f.hi[1], f.hi[2])}. ` : ''}${f.hi ? `On average you played at ${f.avg} FPS.` : ''}`, (f.line.length > 2 ? chart(drawn(pts(f.line, lo * 0.8, hi))) + '<span class="wr-cap">Average FPS, session by session</span>' : '') + (f.list.length > 1 ? `<div class="wr-side"><h3>Highest average</h3>${f.list.slice(0, 3).map(([g, v], i, a) => `<div><span><em>${place(a, i)}</em>${esc(g)}</span><b>${v}</b></div>`).join('')}</div>` : ''));
     }
     if (R.cpu || R.gpu) {
-      const both = [R.cpu, R.gpu].filter(Boolean), l = both.flatMap((x) => x.line), lo = Math.min(...l) - 6, hi = Math.max(...l), hot = both.reduce((x, y) => (y.hi[0] > x.hi[0] ? y : x)), avg = both.some((x) => x.avg != null && x.mid?.length > 3);
+      const both = [R.cpu, R.gpu].filter(Boolean), l = both.flatMap((x) => x.line), lo = Math.min(...l) - 6, hi = Math.max(...l), hot = both.reduce((x, y) => (y.hi[0] > x.hi[0] ? y : x)), avg = both.some((x) => x.avg != null && x.mid);
       const one = (n, x, c) => (x ? `<div class="${c}"><h3>${n}</h3><strong>${T(x.hi[0])}</strong><span>${at(x.hi[1], x.hi[2])}</span>${x.avg != null && !avg ? `<span>${T(x.avg)} on average</span>` : ''}</div>` : '');
       S.push(`<section class="wr-page wr-heat"><div class="wr-txt"><h2>${T(hot.hi[0])} was the hottest it got</h2><div class="wr-two">${one('CPU', R.cpu, 'c')}${one('GPU', R.gpu, 'g')}</div></div><div class="wr-art">${l.length > 3 ? chart((R.gpu?.line.length > 1 ? drawn(pts(R.gpu.line, lo, hi), 'g') : '') + (R.cpu?.line.length > 1 ? drawn(pts(R.cpu.line, lo, hi)) : '')) + '<span class="wr-cap">The highest of each session</span>' : ''}</div></section>`);
       if (avg) { // the averages have a page of their own (a Wrapped saved before that shows them above)
-        const m = both.flatMap((x) => x.mid || []), a = Math.min(...m) - 6, z = Math.max(...m), num = (n, x, c) => (x?.avg != null ? `<div class="${c}"><h3>${n}</h3><strong>${T(x.avg)}</strong></div>` : '');
-        S.push(`<section class="wr-page wr-mid"><div class="wr-txt"><h2>On average it was cooler</h2><div class="wr-two">${num('CPU', R.cpu, 'c')}${num('GPU', R.gpu, 'g')}</div></div><div class="wr-art">${R.warm ? `<div class="wr-side"><h3>Hottest games for the ${R.warm.of}</h3>${R.warm.list.map(([g, v], i, l) => `<div><span><em>${place(l.map(([n, x]) => [n, parseInt(T(x), 10)]), i)}</em>${esc(g)}</span><b>${T(v)}</b></div>`).join('')}</div>` : ''}${chart((R.gpu?.mid?.length > 1 ? drawn(pts(R.gpu.mid, a, z), 'g') : '') + (R.cpu?.mid?.length > 1 ? drawn(pts(R.cpu.mid, a, z)) : ''))}<span class="wr-cap">The average of each session</span></div></section>`);
+        // the line: every session, or every day when there are only a few sessions
+        const day = !both.some((x) => x.mid?.length > 3), of = (x) => (day ? x?.each : x?.mid) || [], min = day ? 0 : 1, m = both.flatMap(of), a = Math.min(...m) - 6, z = Math.max(...m), num = (n, x, c) => (x?.avg != null ? `<div class="${c}"><h3>${n}</h3><strong>${T(x.avg)}</strong></div>` : '');
+        S.push(`<section class="wr-page wr-mid"><div class="wr-txt"><h2>On average it was cooler</h2><div class="wr-two">${num('CPU', R.cpu, 'c')}${num('GPU', R.gpu, 'g')}</div></div><div class="wr-art">${R.warm ? `<div class="wr-side"><h3>Hottest games for the ${R.warm.of}</h3>${R.warm.list.map(([g, v], i, l) => `<div><span><em>${place(l.map(([n, x]) => [n, parseInt(T(x), 10)]), i)}</em>${esc(g)}</span><b>${T(v)}</b></div>`).join('')}</div>` : ''}${both.some((x) => of(x).length > min) ? chart((of(R.gpu).length > min ? drawn(pts(of(R.gpu), a, z), 'g') : '') + (of(R.cpu).length > min ? drawn(pts(of(R.cpu), a, z)) : '')) + `<span class="wr-cap">The average of each ${day ? 'day' : 'session'}</span>` : ''}</div></section>`);
       }
     }
     if (R.held) {

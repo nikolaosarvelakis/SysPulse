@@ -2,6 +2,16 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-25 — Average temperatures in Wrapped (v1.2.2, phone app 1.2.3)
+
+### Phone
+
+- **Wrapped:** the average temperatures have their page also with only a few sessions, day by day.
+
+### PC
+
+- **Wrapped:** the page with your average temperatures was missing on a PC with fewer than 4 recorded sessions. Now it shows there too, day by day.
+
 ## 2026-12-25 — Widget colors, shortcuts, window size (v1.2.1, phone app 1.2.2)
 
 ### Phone
