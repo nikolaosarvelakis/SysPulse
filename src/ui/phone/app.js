@@ -369,12 +369,25 @@ function verCard() {
   const last = mem('checked'), at = last?.t, own = native?.app?.() || native?.version(), ago = at ? `Checked ${when(at).toLowerCase()}, ${time(at)}.` : '', out = data?.newest && newer(data.newest, data.version);
   const row = (n, v, say, more = '') => `<div class="row"><span class="t"><b>${n} ${esc(v)}</b><span>${say}</span></span>${more}</div>`;
   const app = !native || upd ? '' : row('Phone app', own, looking ? 'Looking for a newer one…' : !native.update ? 'Cannot see if there is a newer one. Update it once by hand.' : native.newest ? (gitBad ? `GitHub did not answer. ${ago}` : at ? `Up to date. ${ago}` : 'Not checked yet.') : !online ? `The PC is not found, so it cannot look for a newer one. ${!at ? '' : newer(last.v, own) ? `${esc(last.v)} was ready the last time. ${ago}` : `Up to date the last time. ${ago}`}` : at ? `Up to date. ${ago}` : 'Not checked yet.', native.update ? `<button class="pill" data-act="lookNow" ${looking || (!online && !native.newest) ? 'disabled' : ''}>Check</button>` : '');
-  return `<div class="card vers">${app}${data?.version ? row('SysPulse on the PC', data.version, out ? `${esc(data.newest)} is out. Update it on the PC, in Setup.` : data.newest ? 'Up to date.' : 'The PC has not checked for a newer one.') : ''}</div>`;
+  const what = `<button class="btn" data-act="changes">What changed in each version</button>`;
+  return `<div class="card vers">${app}${data?.version ? row('SysPulse on the PC', data.version, out ? `${esc(data.newest)} is out. Update it on the PC, in Setup.` : data.newest ? 'Up to date.' : 'The PC has not checked for a newer one.') : ''}${what}</div>`;
 }
+// what each version of the phone app brought: those this app knows, and the newer ones that came with the update
+const noteLine = (t) => `<li>${esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</li>`;
+function changeList() {
+  const more = (Array.isArray(upd?.notes) ? upd.notes : []).filter((c) => c && /^\d+\.\d+\.\d+$/.test(c.v) && Array.isArray(c.items) && !CHANGES.some((x) => x.v === c.v));
+  return [...more, ...CHANGES].sort((a, b) => (newer(a.v, b.v) ? -1 : 1));
+}
+const notesHtml = (c) => `<ul class="notes">${c.items.slice(0, 12).map(noteLine).join('')}</ul>`;
+function openChanges() {
+  const own = native?.app?.() || CHANGES[0].v, l = changeList(), at = l.findIndex((c) => !newer(c.v, own)); // (the version you have, or the last one before it)
+  openSheet('What changed', `<p class="sub">You have version ${esc(own)} of the phone app.</p>${l.map((c, i) => `<div class="card"><div class="head"><h2>${esc(c.v)}${i < at || at < 0 ? '<span class="vtag new">New</span>' : c.v === own ? '<span class="vtag">You have this</span>' : ''}</h2><span class="sub">${/^\d{4}-\d\d-\d\d$/.test(c.d) ? date(c.d + 'T12:00') : ''}</span></div>${notesHtml(c)}</div>`).join('')}`);
+}
+const updNotes = () => { const c = changeList().find((x) => x.v === upd.version); return c ? notesHtml(c) : ''; };
 function updCard() {
   if (!native) return '';
   if (!native.update) return '<div class="card upd"><h2>Update the app once by hand</h2><p>From then on it updates itself, with a button here.</p><p>On the PC open <b>Setup</b>, <b>SysPulse on your phone</b>. Scan the code with the camera of the phone and press <b>Get the Android app</b>. Do not delete this one: the new one goes over it, and your widgets stay.</p></div>';
-  return upd ? `<div class="card upd"><h2>SysPulse ${esc(upd.version)} is ready</h2><p>You have ${esc(native.app())}. The new one comes from ${(!online && offers.github ? offers.github : upd).from === 'github' ? 'GitHub' : 'your PC'} and goes over this one. Your widgets and settings stay.</p>${updSay ? `<p role="status"><b>${esc(updSay)}</b></p>` : ''}<button class="btn go" data-act="update" ${updBusy ? 'disabled' : ''}>${updBusy ? 'Updating…' : 'Update'}</button></div>` : '';
+  return upd ? `<div class="card upd"><h2>SysPulse ${esc(upd.version)} is ready</h2><p>You have ${esc(native.app())}. The new one comes from ${(!online && offers.github ? offers.github : upd).from === 'github' ? 'GitHub' : 'your PC'} and goes over this one. Your widgets and settings stay.</p>${updNotes()}${updSay ? `<p role="status"><b>${esc(updSay)}</b></p>` : ''}<button class="btn go" data-act="update" ${updBusy ? 'disabled' : ''}>${updBusy ? 'Updating…' : 'Update'}</button></div>` : '';
 }
 
 // ---------- over the page: a session, the look
@@ -665,7 +678,7 @@ const act = {
   close: () => history.back(), games: () => { allGames = !allGames; paint(); }, apps: () => { allApps = !allApps; paint(); }, weekBack: () => { week++; day = null; paint(); }, weekNext: () => { week = Math.max(0, week - 1); day = null; paint(); },
   edit: () => setEdit(!editing, true), undo, cancel: () => setEdit(false), wrap: openWrap, records: () => { allRecords = !allRecords; paint(); }, bat: () => toast(batWords()),
   scan: () => { devMenu(false); scan(); }, devices: () => devMenu($('#devs').hidden), pcLook: () => { localStorage.removeItem('syspulse:look'); openLook(); paint(true); pushLook(); },
-  update, lookNow, wAll: () => { const m = myKind(wk); for (const [k] of WIDGETS) wl.kinds[k] = { ...m }; mem('widgets', wl); pushLook(); toast('All your widgets look like this now.'); }, here: async (b) => { b.disabled = true; if (!(await connect(arrived.qr))) b.disabled = false; },
+  update, lookNow, changes: openChanges, wAll: () => { const m = myKind(wk); for (const [k] of WIDGETS) wl.kinds[k] = { ...m }; mem('widgets', wl); pushLook(); toast('All your widgets look like this now.'); }, here: async (b) => { b.disabled = true; if (!(await connect(arrived.qr))) b.disabled = false; },
   noScan: () => { stopCamera(); arrived.qr = null; if (Link.ready() && data) { if ($('.page')) { $('#first').hidden = true; applyLook(); } else start(); askLive(); } else welcome(); },
   forget: (b) => { if (b.dataset.sure) { Link.forget(); const next = Link.devices()[0]; if (next) showDevice(next.id); else location.reload(); } else { b.dataset.sure = 1; b.textContent = Link.devices().length > 1 ? 'Press again to remove it' : 'Press again to disconnect'; setTimeout(() => { delete b.dataset.sure; b.innerHTML = forgetWords(); }, 3500); } },
 };

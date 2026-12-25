@@ -206,18 +206,20 @@ const backOf = (id) => (isGlass(id) ? (WIN_GLASS ? '#00000000' : '#060607') : ba
 const glassTint = (id) => { require('electron').nativeTheme.themeSource = isGlass(id) && WIN_GLASS ? 'dark' : 'system'; }; // (the blur of Windows is light when Windows is)
 const barOf = (id) => (Object.hasOwn(BARS, id) ? BARS[id] : BARS.standard);
 function createMain(show) {
-  // a bit bigger when the screen has room (so a session's 8 boxes fit comfortably), never bigger than the screen
-  const wa = screen.getPrimaryDisplay().workAreaSize;
+  // as big as you left it; the first time a bit bigger when the screen has room (so a session's 8 boxes fit comfortably). Never bigger than the screen
+  const wa = screen.getPrimaryDisplay().workAreaSize, had = store.settings.win || {};
+  const side = (v, def, min, max) => Math.max(min, Math.min(Number.isFinite(v) ? v : def, max));
   const bar = barOf(store.settings.appColor); // (the colours of the chosen App color)
   glassTint(store.settings.appColor);
   mainWin = new BrowserWindow({
-    width: Math.max(980, Math.min(1460, wa.width - 40)), height: Math.max(640, Math.min(880, wa.height - 40)), minWidth: 980, minHeight: 640, show,
+    width: side(had.w, Math.min(1460, wa.width - 40), 980, wa.width), height: side(had.h, Math.min(880, wa.height - 40), 640, wa.height), minWidth: 980, minHeight: 640, show,
     backgroundColor: backOf(store.settings.appColor), ...(isGlass(store.settings.appColor) && WIN_GLASS ? { backgroundMaterial: 'acrylic' } : {}), title: 'SysPulse', icon: ICON,
     titleBarStyle: 'hidden',
     titleBarOverlay: { ...bar, height: 38 },
     webPreferences: { preload: PRELOAD },
   });
   pinDetails(mainWin);
+  rememberSize(mainWin, had.max === true, show);
   if (process.argv.includes('--front')) {
     mainWin.once('show', () => {
       if (!mainWin || mainWin.isDestroyed()) return;
@@ -241,6 +243,20 @@ function createMain(show) {
     }
     updateTray();
   });
+}
+
+// The size of the window is kept (settings.win), also if it was maximised
+function rememberSize(win, max, show) {
+  if (max) { if (show) win.maximize(); else win.once('show', () => win.maximize()); } // (maximize also shows it, so not before its time)
+  let timer = null;
+  const keep = () => {
+    clearTimeout(timer);
+    if (win.isDestroyed() || win.isMinimized() || !win.isVisible() || win.isFullScreen()) return;
+    const b = win.getNormalBounds(), old = store.settings.win || {}, now = { w: b.width, h: b.height, max: win.isMaximized() };
+    if (old.w !== now.w || old.h !== now.h || old.max !== now.max) store.setSettings({ win: now });
+  };
+  for (const ev of ['resize', 'maximize', 'unmaximize']) win.on(ev, () => { clearTimeout(timer); timer = setTimeout(keep, 600); });
+  win.on('close', keep);
 }
 
 function openMain() {
@@ -411,8 +427,10 @@ function setOverlayVisible(v) {
 }
 
 // ---------- keyboard shortcuts (work everywhere, also inside games)
-let hotkeyStatus = {};
+let hotkeyStatus = {}, hkPaused = false;
+const hkSeen = new WeakSet();
 function registerHotkeys() {
+  hkPaused = false;
   globalShortcut.unregisterAll();
   const hk = store.settings.hotkeys;
   const actions = { record: toggleRecording, overlay: () => setOverlayVisible(!store.settings.overlay.visible), panel: togglePanel };
@@ -770,7 +788,14 @@ function setupIpc() {
   ipcMain.handle('history', () => history);
   ipcMain.handle('hotkeys:status', () => hotkeyStatus);
   // While you type a new shortcut, the old ones are paused so they don't fire
-  ipcMain.handle('hotkeys:pause', (_e, paused) => (paused ? globalShortcut.unregisterAll() : registerHotkeys()));
+  // (and they come back by themselves when the window that asked for it closes or loads again)
+  ipcMain.handle('hotkeys:pause', (e, paused) => {
+    if (!paused) return registerHotkeys();
+    hkPaused = true; globalShortcut.unregisterAll();
+    if (hkSeen.has(e.sender)) return;
+    hkSeen.add(e.sender);
+    for (const ev of ['destroyed', 'did-start-navigation']) e.sender.on(ev, () => { if (hkPaused && !quitting) registerHotkeys(); });
+  });
   ipcMain.handle('fancurves', () => curves.points());
   ipcMain.handle('specs', fullSpecs);
   ipcMain.handle('phone:status', () => phone.status());

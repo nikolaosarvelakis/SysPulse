@@ -2,6 +2,18 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-25 — Widget colors, shortcuts, window size (v1.2.1, phone app 1.2.2)
+
+### Phone
+
+- **The colors of the widgets:** the background is painted in another way, because on Xiaomi phones it stayed grey whatever you picked.
+- **What changed:** a list in Settings of what each version brought. Before an update you also see what it brings.
+
+### PC
+
+- **Shortcuts keep working:** if you left the Overlay page while choosing new keys, all of them stopped until the next start.
+- **The window remembers its size,** also when it fills the screen.
+
 ## 2026-12-24 — More than one PC on the phone, an easier code (v1.2.0)
 
 ### Phone

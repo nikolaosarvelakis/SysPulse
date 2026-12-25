@@ -206,6 +206,8 @@ nav .tab span::before { right: 100%; background: radial-gradient(circle at 0 100
 
 /* the colours of the widgets, with a small home screen to see them on */
 .vers { margin: 0 0 26px; padding-top: 6px; padding-bottom: 6px; } .vers .pill:disabled { opacity: 0.5; }
+.vers .btn { margin: 6px 0 12px; } .notes { margin: 10px 0 0; padding-left: 18px; font-size: 14.5px; line-height: 1.45; color: var(--ink-2); } .notes li + li { margin-top: 7px; } .notes b { color: var(--ink); font-weight: 650; }
+.vtag { margin-left: 9px; padding: 3px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; vertical-align: 2px; color: var(--ink-2); background: rgba(var(--w), 0.1); } .vtag.new { color: var(--on-accent, #fff); background: var(--accent-fill, var(--accent)); }
 .upd { margin: 0 0 26px; box-shadow: inset 0 0 0 1.5px var(--accent); } .upd p { margin-top: 8px; }
 #nav.new button:last-of-type::after { content: ''; position: absolute; top: 9px; left: calc(50% + 11px); width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
 .wa { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; font-size: 12.5px; line-height: 1.3; margin-top: 8px; } .wa > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wa em { font-style: normal; font-weight: 700; } .wa i { grid-column: 1 / -1; position: relative; height: 4px; margin-top: 2px; border-radius: 2px; overflow: hidden; } .wa i::before { content: ''; position: absolute; inset: 0; background: var(--ink); opacity: 0.16; } .wa u { position: relative; display: block; height: 100%; border-radius: 2px; background: var(--ink); opacity: 0.5; } .wa.g u { background: var(--acc); opacity: 1; }

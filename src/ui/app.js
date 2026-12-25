@@ -2766,6 +2766,9 @@
       btn.textContent = 'Press the keys… (Esc = cancel)';
       await cp.pauseHotkeys(true);
     }));
+    // left without choosing (another page, another program): the shortcuts work again
+    pageAC.signal.addEventListener('abort', () => { if (capturing) { capturing = null; cp.pauseHotkeys(false); } });
+    on(window, 'blur', () => { if (capturing) stopCapture($(`.hk-btn[data-hk="${capturing}"]`), hk()[capturing]); });
     on(window, 'keydown', async (e) => {
       if (!capturing) return;
       e.preventDefault();

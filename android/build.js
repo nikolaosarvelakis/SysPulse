@@ -36,6 +36,6 @@ const out = test ? path.join(root, 'dist', 'SysPulse-phone-test.apk') : path.joi
 jar('apksigner.jar', ['com.android.apksigner.ApkSignerTool', 'sign', '--ks', keyFile, '--ks-pass', 'file:' + wordFile, '--ks-key-alias', 'syspulse', '--out', at('c.apk'), at('b.apk')]);
 jar('apksigner.jar', ['com.android.apksigner.ApkSignerTool', 'verify', at('c.apk')]);
 fs.copyFileSync(at('c.apk'), out); fs.rmSync(work, { recursive: true, force: true });
-// what the PC tells the phones about it, so they can update themselves
-const whole = fs.readFileSync(out); fs.writeFileSync(out.replace(/\.apk$/, '.json'), JSON.stringify({ version, size: whole.length, sha256: crypto.createHash('sha256').update(whole).digest('hex') }));
+// what the PC tells the phones about it, so they can update themselves (+ what the last versions brought)
+const whole = fs.readFileSync(out); fs.writeFileSync(out.replace(/\.apk$/, '.json'), JSON.stringify({ version, size: whole.length, sha256: crypto.createHash('sha256').update(whole).digest('hex'), notes: require('../src/ui/phone/changes').CHANGES.slice(0, 5) }));
 console.log(out, version, Math.round(fs.statSync(out).size / 1024) + ' KB');

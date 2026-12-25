@@ -13,6 +13,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.TypedValue;
@@ -96,8 +97,7 @@ final class Widgets {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         JSONObject own = looks.optJSONObject(k == Screen.class ? "screen" : k == Apps.class ? "apps" : k == Cpu.class ? "cpu" : "gpu"), look = own == null ? looks : own;
         int bg = color(look, "bg", 0xff303135), ink = color(look, "ink", 0xfff0efec), soft = color(look, "soft", 0xffa6a5a0), accent = color(look, "accent", 0xffff5a1f);
-        v.setInt(R.id.back, "setColorFilter", bg);
-        v.setInt(R.id.back, "setImageAlpha", Math.round(2.55f * Math.max(0, Math.min(100, look.optInt("a", 100)))));
+        back(c, v, (bg & 0xffffff) | Math.round(2.55f * Math.max(0, Math.min(100, look.optInt("a", 100)))) << 24, size);
         v.setTextColor(R.id.label, soft); v.setTextColor(R.id.value, ink); v.setTextColor(R.id.small, soft); v.setTextColor(R.id.stamp, soft);
         boolean screen = k == Screen.class; String label, value = "--", small = "Open SysPulse once";
         int[] week = null; int[] range = null; JSONArray rows = null;
@@ -155,6 +155,18 @@ final class Widgets {
         Intent open = new Intent(c, Main.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         return v;
+    }
+
+    /** The background, in one plain colour with its own transparency. Not a colour filter over a white shape: on Xiaomi phones (HyperOS) that stays grey. */
+    private static void back(Context c, RemoteViews v, int argb, Bundle size) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            v.setInt(R.id.back, "setBackgroundColor", argb);
+            v.setViewOutlinePreferredRadius(R.id.back, 24, TypedValue.COMPLEX_UNIT_DIP); v.setBoolean(R.id.back, "setClipToOutline", true); return;
+        }
+        float px = c.getResources().getDisplayMetrics().density; // (Android 10 and 11 cannot round it by themselves: a drawn one)
+        int w = Math.round(px * Math.max(110, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160))), h = Math.round(px * Math.max(40, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150)));
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(argb); new Canvas(b).drawRoundRect(0, 0, w, h, 24 * px, 24 * px, p);
+        v.setInt(R.id.back, "setBackgroundColor", 0); v.setImageViewBitmap(R.id.back, b);
     }
 
     /** The last seven days as bars, or where the average is between the lowest and the highest. */

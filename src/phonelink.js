@@ -16,8 +16,8 @@ const FIRST_PORT = 5297, CODE_LIFE = 10 * 60000, HOST = process.env.SYSPULSE_PHO
 const LEVEL = 1; // what the Android app must be able to do for these pages (Pages.LEVEL there)
 const UI = path.join(__dirname, 'ui'), ASSETS = path.join(__dirname, '..', 'assets');
 const APK = process.env.SYSPULSE_APK || path.join(ASSETS, 'phone', 'SysPulse.apk'); // (the other one is for tests)
-// { version, size, sha256 } of the Android app this PC has, so an older one on the phone can update itself. null: none, or not whole
-function apkInfo() { try { const a = JSON.parse(fs.readFileSync(APK.replace(/\.apk$/, '.json'), 'utf8')); return fs.statSync(APK).size === a.size ? { version: a.version, size: a.size, sha256: a.sha256 } : null; } catch { return null; } }
+// { version, size, sha256, notes } of the Android app this PC has, so an older one on the phone can update itself. null: none, or not whole
+function apkInfo() { try { const a = JSON.parse(fs.readFileSync(APK.replace(/\.apk$/, '.json'), 'utf8')); return fs.statSync(APK).size === a.size ? { version: a.version, size: a.size, sha256: a.sha256, notes: a.notes } : null; } catch { return null; } }
 
 // The pages of the phone: name -> file. Nothing outside this list can be asked for.
 function pageFiles() {
