@@ -6,7 +6,8 @@
   const t0 = Date.now();
   const updProg = [];
   const MOCK_PHONE_URL = 'https://192.168.1.20:5297/#p=' + 'demo-code-'.repeat(2) + '&c=' + '0123456789abcdef'.repeat(4);
-  const MOCK_PHONE = { on: false, url: null, until: null, network: true, apk: true, phones: [{ id: 'a', name: 'Xiaomi 15', since: Date.now() - 864e5, seen: Date.now() - 36e5 }] };
+  const MOCK_IPHONE_URL = 'http://192.168.1.20:5317/#i=' + 'demo-code-'.repeat(2);
+  const MOCK_PHONE = { iphone: { on: false, url: null }, on: false, url: null, until: null, network: true, apk: true, phones: [{ id: 'a', name: 'Xiaomi 15', since: Date.now() - 864e5, seen: Date.now() - 36e5 }] };
   const MOCK_UPDATE = {
     ok: true, current: '0.1.1', latest: '0.2.0', checkedAt: Date.now(), url: 'https://github.com/nikolaosarvelakis/SysPulse/releases/tag/v0.2.0',
     quick: { size: 431000, files: [], needTools: false },
@@ -269,7 +270,8 @@
     adminOnceGet: async () => ({ enabled: settings.adminOnce === true, here: true }),
     adminOnceSet: async (on) => { settings.adminOnce = on; return { ok: true, enabled: on, here: true }; },
     autostartSet: async (on) => { settings.autostart = on; return { ok: true, enabled: on, here: true }; },
-    phoneStatus: async () => MOCK_PHONE, phoneSet: async (on) => Object.assign(MOCK_PHONE, { on, url: on ? MOCK_PHONE_URL : null }), phonePair: async () => Object.assign(MOCK_PHONE, { url: MOCK_PHONE_URL }),
+    phoneStatus: async () => MOCK_PHONE, phoneSet: async (on) => Object.assign(MOCK_PHONE, { on, url: on ? MOCK_PHONE_URL : null }), phonePair: async (kind) => (kind === 'iphone' ? Object.assign(MOCK_PHONE, { iphone: { on: true, url: MOCK_IPHONE_URL } }) : Object.assign(MOCK_PHONE, { url: MOCK_PHONE_URL })),
+    phoneIphone: async (on) => Object.assign(MOCK_PHONE, { iphone: { on, url: on ? MOCK_IPHONE_URL : null }, on: on || MOCK_PHONE.on }),
     phoneDrop: async (id) => Object.assign(MOCK_PHONE, { phones: MOCK_PHONE.phones.filter((p) => p.id !== id) }),
     uninstallInfo: async () => ({ packaged: false, appDir: null, devDir: 'C:\\Users\\you\\pc-monitor', dataDir: 'C:\\Users\\you\\AppData\\Roaming\\SysPulse', shortcut: true, pawnio: true }),
     uninstall: async (o) => { console.log('MOCK uninstall', JSON.stringify(o)); return true; },

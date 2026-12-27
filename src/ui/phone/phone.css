@@ -218,6 +218,7 @@ input[type="range"] { display: block; width: 100%; height: 40px; margin-top: 4px
 
 /* first time */
 .first { position: fixed; inset: 0; z-index: 6; overflow-y: auto; background: var(--page); display: grid; align-content: safe center; padding: calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom)); } .first > div { width: 100%; max-width: 420px; margin: auto; }
+.steps { margin: 0; padding-left: 20px; color: var(--ink-2); } .steps li { padding: 4px 0 4px 4px; } .steps b { color: var(--ink); }
 .first img { border-radius: 18px; margin-bottom: 18px; display: block; } .first h1 { margin-bottom: 10px; } .first ol { margin: 14px 0 6px; padding-left: 22px; color: var(--ink-2); } .first li { padding: 4px 0 4px 4px; } .first li b { color: var(--ink); }
 /* the very first screen: a drawing, what to do, and the button where the thumb is */
 .first.hi { align-content: stretch; padding-top: calc(16px + env(safe-area-inset-top)); } .hi > div { display: flex; flex-direction: column; min-height: 100%; margin: 0 auto; }
@@ -255,3 +256,6 @@ input[type="range"] { display: block; width: 100%; height: 40px; margin-top: 4px
 .rd { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-left: 9px; } .rd.good { background: #3fbf6f; } .rd.mid { background: #dba520; } .rd.bad { background: #e5484d; }
 .why { margin-top: 5px; font-size: 13.5px; line-height: 1.4; } .why.good { color: var(--good-t); } .why.mid { color: var(--mid-t); } .why.bad { color: var(--bad-t); }
 .dots3 { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -4px 0 14px; font-size: 12.5px; color: var(--muted); } .dots3 .rd { width: 9px; height: 9px; margin: 0 6px 0 0; }
+/* the picture of the Wrapped on an iPhone: hold it */
+.holdpng { position: fixed; inset: 0; z-index: 960; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; gap: 14px; padding: calc(18px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom)); background: #0b0b0d; color: #f0efec; text-align: center; }
+.holdpng img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 14px; user-select: auto; -webkit-user-select: auto; -webkit-touch-callout: default; } .holdpng .btn { width: 100%; }

@@ -6,7 +6,7 @@ processor or your graphics card is holding your games back.
 
 **[⬇ Download the latest version for PC](../../releases/latest)** — unzip it and open `SysPulse.exe`. No installer needed.
 
-**[⬇ Download the latest version for your phone](../../releases/latest/download/SysPulse-phone.apk)** — an app for Android 10 or newer. On an iPhone open it in the browser, with the code in **Setup → SysPulse on your phone**.
+**[⬇ Download the latest version for your phone](../../releases/latest/download/SysPulse-phone.apk)** — an app for Android 10 or newer. On an iPhone there is nothing to download: on the PC open **Setup → SysPulse on your phone → iPhone**, scan the code, press **Connect**, then **Share → Add to Home Screen**. It gets its own icon and works while the PC is on.
 
 **[Website](https://syspulse.pages.dev)** — a short tour of what SysPulse does.
 
@@ -18,7 +18,7 @@ processor or your graphics card is holding your games back.
 - **Sessions** — record a game session with one key, then read its charts and its graphics settings, zoom in on its charts, leave menus, loading screens and cutscenes out of the average FPS, find a game with the search box, or compare two sessions and make a **comparison card** to share (copy it, or save it as a picture or a PDF), and keep your cards in the app to change them later.
 - **Bottleneck** — is the processor or the graphics card the limit, and by how much, at 1080p, 1440p and 4K: as a hardware balance, or measured against your screen's Hz and the game's FPS limit.
 - **Fans, Drives, Laptop** — every fan, SSD health and temperature, how full each drive is, battery charge and health, and about how much battery each app used.
-- **On your phone** — averages and records, sessions, screen time, fans, parts and your Wrapped, over your own Wi-Fi, with widgets for the home screen. With more than one PC you choose which one it shows. An Android app, or the browser (iPhone too). It only reads, and your numbers never go to the internet.
+- **On your phone** — averages and records, sessions, screen time, fans, parts and your Wrapped, over your own Wi-Fi, with widgets for the home screen. With more than one PC you choose which one it shows. An Android app, or a page with its own icon on an iPhone. It only reads, and your numbers never go to the internet.
 - **Wrapped** — your most played games, highest FPS, temperatures and hours of a month, a year or the dates you pick, in cards you can keep or copy as a picture.
 - **Screen time** — how long the screen is on each day, with sleep apart, and which apps and games you had in front, week by week, or jump to any date.
 - **Desktop widget** — screen time, apps and temperatures on your Windows desktop, behind your windows.
@@ -148,7 +148,7 @@ With the last two your desktop shows through on Windows 11, blurred by Windows (
 - SysPulse asks for **administrator rights** when it starts: FPS, CPU temperature, fans and drives need them. To be asked only once, turn on **Setup → Ask for administrator rights only once**.
 - The processor's temperature, watts and clock speed, the RAM temperature and the motherboard sensors (fans, temperatures) also need the free **[PawnIO](https://pawnio.eu)** driver — the Setup page shows how. Everything else works without it.
 - The app isn't code-signed, so Windows may warn the first time: **More info → Run anyway**.
-- Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`. A phone sees them only after it scanned the code in Setup, on the same Wi-Fi.
+- Your settings and sessions stay on your PC, in `%APPDATA%\SysPulse`. A phone sees them only after it scanned the code in Setup, on the same Wi-Fi. The connection to an Android phone is encrypted. The one to an iPhone is not, so it stays off until you turn it on, and is only for your home Wi-Fi.
 - SysPulse, on the PC and on the phone, asks GitHub if there is a newer version. It sends nothing about you.
 
 ## Run from the source

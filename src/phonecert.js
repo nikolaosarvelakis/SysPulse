@@ -6,7 +6,8 @@ const seq = (...p) => der(0x30, ...p), hex = (s) => Buffer.from(s, 'hex'), oid =
 const time = (d) => der(0x18, Buffer.from(d.toISOString().replace(/[-:T]|\.\d+/g, '')));
 const ext = (id, value, critical) => seq(oid(id), ...(critical ? [hex('0101ff')] : []), der(4, value));
 
-module.exports = function makeCert(addresses, days = 1095) {
+// (Apple allows at most 825 days)
+module.exports = function makeCert(addresses, days = 820) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const algorithm = seq(oid('2a8648ce3d040302')); // ecdsa with sha256
   const name = seq(der(0x31, seq(oid('550403'), der(0x0c, Buffer.from('SysPulse')))));

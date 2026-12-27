@@ -229,6 +229,7 @@ function createMain(show) {
     });
   }
   for (const ev of ['show', 'hide', 'minimize', 'restore']) mainWin.on(ev, () => pace());
+  for (const ev of ['show', 'restore', 'focus']) mainWin.on(ev, checkAgain);
   mainWin.loadFile(path.join(UI, 'index.html'));
   // Closing the window = background mode: the window is destroyed (frees its memory),
   // the sensors and the overlay keep running, and SysPulse stays in the tray next to the clock.
@@ -584,7 +585,8 @@ function refineBound(f) {
   f.boundWhy = x.why;
   f.hz = hz;
 }
-// ---------- New version on GitHub: checked 20 s after start and every 6 hours (unless switched off in Setup).
+// ---------- New version on GitHub: checked 20 s after start, every half hour and when you open the window
+//            (unless switched off in Setup). GitHub answers 60 questions an hour: this asks 6 at most.
 //            Only the list of versions is asked for; the main window shows "New version" with what changed.
 let updateInfo = null;
 let updateBusy = false;
@@ -605,6 +607,8 @@ async function installUpdate() {
   updateBusy = true;
   const updates = require('./updates');
   try {
+    // an even newer one may have come out since the last look: always take the newest
+    if (Date.now() - updateAsked > 60000) { await checkUpdates(true); if (!(updateInfo?.quick || updateInfo?.engine)) throw new Error('GitHub has no file for this copy any more. Try again later.'); }
     const p = await updates.prepare(updateInfo, resDir(), (x) => send(mainWin, 'update:progress', x));
     send(mainWin, 'update:progress', { stage: 'restart', pct: 100 });
     // (opened again the way it was opened: same data folder; no second Windows question if it was already answered)
@@ -621,9 +625,12 @@ async function installUpdate() {
     return { ok: false, why: e.message || String(e) };
   }
 }
+let updateAsked = 0; // when GitHub was last asked
+const checkAgain = () => { if (updateAsked && !updateBusy && Date.now() - updateAsked > 10 * 60000) checkUpdates(); }; // (you look at the window; not before the first check)
 async function checkUpdates(force) {
   if (process.env.SYSPULSE_SHOT) return updateInfo; // (test runs stay offline)
   if (!force && store?.settings.updateCheck === false) return updateInfo;
+  updateAsked = Date.now();
   const r = await require('./updates').check(app.getVersion(), updateHere()).catch(() => null);
   if (r) {
     // a failed check (offline) keeps what the last good one found
@@ -800,7 +807,8 @@ function setupIpc() {
   ipcMain.handle('specs', fullSpecs);
   ipcMain.handle('phone:status', () => phone.status());
   ipcMain.handle('phone:set', (_e, on) => phone.set(on === true));
-  ipcMain.handle('phone:pair', () => phone.pair());
+  ipcMain.handle('phone:pair', (_e, kind) => phone.pair(kind === 'iphone' ? 'iphone' : ''));
+  ipcMain.handle('phone:iphone', (_e, on) => phone.iphone(on === true));
   ipcMain.handle('phone:drop', (_e, id) => phone.drop(String(id)));
   ipcMain.handle('rec:state', () => recorder.state());
   ipcMain.handle('rec:toggle', () => {
@@ -1211,7 +1219,7 @@ app.whenReady().then(async () => {
   if (updateHere()) updateDone = require('./updates').afterStart(resDir());
   setTimeout(fixOldSessions, 3000); // (once: older sessions get the smarter bottleneck too)
   setTimeout(() => checkUpdates(), 20000);
-  setInterval(() => checkUpdates(), 6 * 3600 * 1000);
+  setInterval(() => { if (!updateBusy) checkUpdates(); }, 30 * 60000);
   // You turned on "Start with Windows" and then moved the SysPulse folder: point the task at this copy
   // (only if YOU turned it on — it is never created otherwise)
   if (store.settings.autostart === true && !process.env.SYSPULSE_SHOT) {

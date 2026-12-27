@@ -1,4 +1,6 @@
-// SysPulse on your phone: this PC answers the phone over your own Wi-Fi, always through https. Off until you turn it on in Setup.
+// SysPulse on your phone: this PC answers the phone over your own Wi-Fi, through https. Off until you turn it on in Setup.
+// An iPhone has no app of ours, and Safari neither keeps the PC's own certificate for an icon on the Home Screen nor shows its picture.
+// So there is a second door for it, plain http (not encrypted), with its own port, codes and keys. It stays shut until you open it apart.
 // The QR code carries a code that works once and for ten minutes. With it the phone gets a key of its own, which you can take
 // back at any time; only a fingerprint of that key is kept here. The phone can only READ: there is no request that changes anything.
 const http = require('http');
@@ -12,7 +14,7 @@ const crypto = require('crypto');
 const makeCert = require('./phonecert');
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
-const FIRST_PORT = 5297, CODE_LIFE = 10 * 60000, HOST = process.env.SYSPULSE_PHONE_HOST || '0.0.0.0';
+const FIRST_PORT = 5297, PLAIN_PORT = 5317, CODE_LIFE = 10 * 60000, HOST = process.env.SYSPULSE_PHONE_HOST || '0.0.0.0';
 const LEVEL = 1; // what the Android app must be able to do for these pages (Pages.LEVEL there)
 const UI = path.join(__dirname, 'ui'), ASSETS = path.join(__dirname, '..', 'assets');
 const APK = process.env.SYSPULSE_APK || path.join(ASSETS, 'phone', 'SysPulse.apk'); // (the other one is for tests)
@@ -34,17 +36,21 @@ const pagesVersion = () => JSON.parse(fs.readFileSync(path.join(UI, 'phone', 've
 function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
   const file = path.join(dir, 'phone.json');
   let server = null, port = 0, code = null, tries = [];
-  let conf = { on: false, phones: [], tls: null, port: 0 };
-  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); conf = { on: !!c.on, phones: Array.isArray(c.phones) ? c.phones : [], tls: c.tls || null, port: c.port || 0 }; } catch {}
+  let door = null, doorPort = 0, doorCode = null; // the one for the iPhone
+  let conf = { on: false, phones: [], tls: null, port: 0, iphone: false, iport: 0 };
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); conf = { on: !!c.on, phones: Array.isArray(c.phones) ? c.phones : [], tls: c.tls || null, port: c.port || 0, iphone: !!c.on && c.iphone === true, iport: c.iport || 0 }; } catch {}
   const keep = () => { fs.writeFileSync(file + '.tmp', JSON.stringify(conf)); fs.renameSync(file + '.tmp', file); };
   const secret = () => crypto.randomBytes(24).toString('base64url');
   const print = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
   const equal = (a, b) => crypto.timingSafeEqual(Buffer.from(print(a)), Buffer.from(print(b)));
-  const sockets = new Set();
+  const sockets = new Set(), doorSockets = new Set();
 
-  const phoneOf = (req) => { const p = print(String(req.headers.authorization || '').replace(/^Bearer /, '')); return conf.phones.find((x) => x.print === p); };
-  const newCode = () => { code = { value: crypto.randomBytes(15).toString('base64url'), until: clock() + CODE_LIFE }; };
+  // (a key that was given over plain http opens only that door, and the keys of https never open it)
+  const phoneOf = (req, plain) => { const p = print(String(req.headers.authorization || '').replace(/^Bearer /, '')); return conf.phones.find((x) => x.print === p && !!x.plain === plain); };
+  const makeCode = () => ({ value: crypto.randomBytes(15).toString('base64url'), until: clock() + CODE_LIFE });
+  const newCode = () => { code = makeCode(); };
   const goodCode = () => { if (code && clock() > code.until) code = null; return code; };
+  const goodDoorCode = () => { if (doorCode && clock() > doorCode.until) doorCode = null; return doorCode; };
   const pinOf = () => crypto.createHash('sha256').update(new crypto.X509Certificate(conf.tls.cert).raw).digest('hex');
   const homeOf = async () => { const main = await mainAddress(), l = localAddresses(main), real = l.filter((a) => a.score >= 0 || a.address === main); return (real.length ? real : l).map((a) => a.address); }; // (without those of virtual machines: the phone would only lose time there)
   const hostsOf = async () => { const own = os.hostname(), home = (await homeOf()).slice(0, 3); return [...home, ...(/^[A-Za-z0-9-]{1,63}$/.test(own) ? [`${own}.local`] : [])]; };
@@ -59,12 +65,13 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
     req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no);
   });
 
-  async function handle(req, res) {
+  async function handle(req, res, plain = false) {
     const url = new URL(req.url, 'http://phone');
     res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('x-frame-options', 'DENY');
     if (!url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && !(req.method === 'HEAD' && url.pathname === '/SysPulse.apk')) { res.writeHead(405); return res.end(); }
-      if (url.pathname === '/SysPulse.apk' && fs.existsSync(APK)) {
+      if (url.pathname === '/icon-ios.png') { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' }); return res.end(fs.readFileSync(path.join(ASSETS, 'icon-ios.png'))); }
+      if (!plain && url.pathname === '/SysPulse.apk' && fs.existsSync(APK)) {
         res.writeHead(200, { 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename="SysPulse.apk"', 'content-length': fs.statSync(APK).size });
         return req.method === 'HEAD' ? res.end() : fs.createReadStream(APK).pipe(res);
       }
@@ -73,17 +80,20 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
       res.writeHead(200, { 'content-type': TYPES[path.extname(name)], 'cache-control': 'no-cache' });
       return res.end(fs.readFileSync(full));
     }
-    const known = phoneOf(req);
+    const known = phoneOf(req, plain);
     if (req.method === 'POST' && url.pathname === '/api/pair') {
       tries = tries.filter((t) => clock() - t < 60000);
       if (tries.length >= 10) return json(res, 429, {});
       tries.push(clock());
       const b = JSON.parse(await readBody(req, 1000));
-      if (!goodCode() || typeof b.code !== 'string' || !equal(b.code, code.value)) return json(res, 403, {});
-      code = null;
+      const want = plain ? goodDoorCode() : goodCode();
+      if (!want || typeof b.code !== 'string' || !equal(b.code, want.value)) return json(res, 403, {});
+      if (plain) doorCode = null; else code = null;
+      // (its icon on the Home Screen has the key inside, so an iPhone that scans again keeps the one it has)
+      if (plain && known) { known.seen = clock(); keep(); return json(res, 200, { same: true, name: pcName() }); }
       const key = secret();
       // (the same phone scanning again replaces its old key)
-      conf.phones = conf.phones.filter((p) => p !== known).concat({ id: crypto.randomUUID(), name: String(b.name || '').replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 40), print: print(key), since: clock(), seen: clock() });
+      conf.phones = conf.phones.filter((p) => p !== known).concat({ id: crypto.randomUUID(), name: String(b.name || '').replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 40), print: print(key), since: clock(), seen: clock(), ...(plain ? { plain: true } : {}) });
       keep();
       return json(res, 200, { key, name: pcName() });
     }
@@ -93,8 +103,9 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
     // (calm: the phone is not on the live page, no need to read faster for it)
     if (url.pathname === '/api/live') { if (!url.searchParams.has('calm')) onLook(); return json(res, 200, data.live()); }
     if (url.pathname === '/api/widget') return json(res, 200, data.widget());
-    if (url.pathname === '/api/all') { const a = await data.all(); return json(res, 200, url.searchParams.get('rev') === a.rev ? { same: true, at: a.at } : a); }
+    if (url.pathname === '/api/all') { const a = await data.all(); return json(res, 200, url.searchParams.get('rev') === a.rev ? { same: true, at: a.at } : plain ? { ...a, pc: pcName() } : a); }
     if (url.pathname === '/api/session') { const s = data.session(url.searchParams.get('id')); return json(res, s ? 200 : 404, s || {}); }
+    if (plain && /^\/api\/(app|apk|file)$/.test(url.pathname)) return json(res, 404, {}); // (only the Android app needs these)
     if (url.pathname === '/api/app') return json(res, 200, { version: pagesVersion(), level: LEVEL, name: pcName(), hosts: await hostsOf(), files: listPages(), apk: apkInfo() });
     if (url.pathname === '/api/apk') {
       if (!apkInfo()) return json(res, 404, {});
@@ -137,8 +148,28 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
       s.listen(ports[0], HOST);
     });
   }
-  const cut = () => { for (const c of sockets) c.destroy(); };
-  function stop() { code = null; if (server) { server.close(); cut(); server = null; } }
+  const HOME = /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+  function openDoor() {
+    if (door) return Promise.resolve(true);
+    return new Promise((done) => {
+      const s = http.createServer((req, res) => {
+        // only from this home, and only by the address of the PC (a page on the internet cannot pretend to be it)
+        if (!HOME.test(req.socket.remoteAddress || '') || !/^(localhost|\d+(\.\d+){3}):\d+$/.test(req.headers.host || '')) { res.writeHead(403, { connection: 'close' }); return res.end(); }
+        handle(req, res, true).catch(() => { if (!res.headersSent) res.writeHead(400); res.end(); });
+      });
+      s.on('connection', (c) => { doorSockets.add(c); c.on('close', () => doorSockets.delete(c)); c.on('error', () => {}); c.setTimeout(60000, () => c.destroy()); });
+      s.maxConnections = 20;
+      // (the port of last time first: the icon on the iPhone knows only that one)
+      const ports = [...new Set([conf.iport || PLAIN_PORT, ...Array.from({ length: 10 }, (_, i) => PLAIN_PORT + i)])];
+      let i = 0, again = conf.phones.some((p) => p.plain) ? 8 : 0;
+      s.on('error', () => { if (i === 0 && again-- > 0) setTimeout(() => s.listen(ports[0], HOST), 700); else if (++i < ports.length) s.listen(ports[i], HOST); else done(false); });
+      s.on('listening', () => { door = s; doorPort = conf.iport = ports[i]; done(true); });
+      s.listen(ports[0], HOST);
+    });
+  }
+  const cut = () => { for (const c of [...sockets, ...doorSockets]) c.destroy(); };
+  function shutDoor() { doorCode = null; if (door) { door.close(); for (const c of doorSockets) c.destroy(); door = null; } }
+  function stop() { code = null; shutDoor(); if (server) { server.close(); cut(); server = null; } }
 
   // The address Windows itself would use to go out; no data is sent.
   const mainAddress = () => new Promise((ok) => {
@@ -155,20 +186,27 @@ function createPhoneLink({ dir, data, onLook = () => {}, clock = Date.now }) {
     return list.sort((a, b) => b.score - a.score);
   }
   async function status() {
-    const c = server && goodCode(), pin = c ? pinOf() : '', all = server ? await homeOf() : [];
-    return { on: !!server, phones: conf.phones.map(({ id, name, since, seen }) => ({ id, name, since, seen })), until: c ? c.until : null, network: all.length > 0, apk: fs.existsSync(APK),
+    const c = server && goodCode(), i = door && goodDoorCode(), pin = c ? pinOf() : '', all = server ? await homeOf() : [];
+    return { on: !!server, phones: conf.phones.map(({ id, name, since, seen, plain }) => ({ id, name, since, seen, plain: !!plain })), until: c ? c.until : null, network: all.length > 0, apk: fs.existsSync(APK),
       // (short, so the squares of the code are big: one more address at most, the phone learns the others once it is connected)
-      url: c && all.length ? `https://${all[0]}:${port}/#p=${c.value}&c=${pin}${all[1] ? '&h=' + all[1] : ''}` : null };
+      url: c && all.length ? `https://${all[0]}:${port}/#p=${c.value}&c=${pin}${all[1] ? '&h=' + all[1] : ''}` : null,
+      iphone: { on: !!door, url: i && all.length ? `http://${all[0]}:${doorPort}/#i=${i.value}` : null } };
   }
   return {
     status,
     async set(on) {
       if (on) { const ok = await start(); conf.on = ok; if (ok && !goodCode()) newCode(); keep(); return { ...(await status()), failed: !ok }; }
-      stop(); conf.on = false; keep(); return status();
+      stop(); conf.on = conf.iphone = false; keep(); return status(); // (turning it on again does not open the door of the iPhone by itself)
     },
-    pair() { if (server) newCode(); return status(); }, // a new QR code
+    async iphone(on) {
+      if (!on) { shutDoor(); conf.iphone = false; keep(); return status(); }
+      const had = !!server, ok = (await start()) && (await openDoor());
+      if (ok) { conf.on = conf.iphone = true; if (!goodDoorCode()) doorCode = makeCode(); keep(); } else if (!had) stop();
+      return { ...(await status()), failed: !ok };
+    },
+    pair(kind) { if (kind === 'iphone') { if (door) doorCode = makeCode(); } else if (server) newCode(); return status(); }, // a new QR code
     drop(id) { conf.phones = conf.phones.filter((p) => p.id !== id); keep(); cut(); return status(); }, // this phone is locked out at once
-    begin() { return conf.on ? start().then((ok) => { if (ok) keep(); return ok; }) : Promise.resolve(false); },
+    begin() { return conf.on ? start().then(async (ok) => { if (ok && conf.iphone) await openDoor(); if (ok) keep(); return ok; }) : Promise.resolve(false); },
     stop() { try { if (conf.phones.length) keep(); } catch {} stop(); },
   };
 }

@@ -2,6 +2,19 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-27 — SysPulse on an iPhone (v1.2.5, phone app 1.2.5)
+
+### PC
+
+- **SysPulse on an iPhone:** its own code in Setup, without the warning, and its own icon on the Home Screen. This connection is not encrypted, so it is off until you turn it on.
+- **New versions sooner:** it looks for a newer one every half hour and when you open the window, and Update now always takes the newest.
+- **Glass and Dark glass:** the drawing of your case no longer turns black while Place fans opens.
+
+### Phone
+
+- **New versions sooner:** the app looks for a newer one every time you open it, not every six hours.
+- **iPhone:** a code of its own on the PC. It opens without the warning and can have its icon on the Home Screen.
+
 ## 2026-12-27 — The phone refreshes by itself (v1.2.4, phone app 1.2.4)
 
 ### Phone

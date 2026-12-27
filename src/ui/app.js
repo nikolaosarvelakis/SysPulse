@@ -879,12 +879,12 @@
         box.style.transformOrigin = '0 0';
         box.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.w / b.w})` }, { transform: 'none' }], { duration: 440, easing: ease });
         c.style.overflow = 'hidden';
-        c.classList.add('moving');
+        c.classList.add('swapping');
         const done = [c.animate([{ height: `${a.h}px` }, { height: `${b.h}px` }], { duration: 440, easing: ease }),
           ...parts(!editing).map((el, i) => el.animate([{ opacity: 0, transform: 'translateX(70px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 60 + i * 45, easing: ease, fill: 'backwards' }))];
         await Promise.all(done.map((x) => x.finished));
         c.style.overflow = '';
-        c.classList.remove('moving');
+        c.classList.remove('swapping');
       } catch { /* (the page was drawn again in the middle: it is already right) */ } finally { state.caseMoving = false; }
     }
     on($('#page'), 'click', (e) => {
@@ -4152,6 +4152,8 @@
   });
 
   // ---- "SysPulse on your phone": the QR code and the phones that may look (phonelink.js). Off until you turn it on here.
+  // An iPhone has its own code and its own connection, apart (not encrypted, so it says so and you turn it on yourself)
+  let phoneKind = 'android';
   let phoneSeen = null; // the phones known when the window opened: a new one = the code was used
   const qrSvg = (text) => {
     const q = window.qrcode(0, 'L'); q.addData(text); q.make();
@@ -4163,14 +4165,24 @@
     const box = $('#phoneBody');
     if (!box) return;
     const seen = (t) => (t > Date.now() - 60000 ? 'looking now' : `last seen ${new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
-    const phones = p.phones.length ? `<h3>Connected phones</h3>${p.phones.map((x) => `<div class="field"><div><div class="fl">${esc(x.name || 'Phone')}</div><div class="fd">${p.on ? seen(x.seen) : 'waiting for you to turn it on'}</div></div><button class="btn" data-ph="drop" data-id="${esc(x.id)}">Remove</button></div>`).join('')}` : '';
-    const html = !p.on ? `<p class="ph-t">See your highest temperatures, sessions, screen time, the game with the most FPS, what the BIOS does with your fans and your parts, on your phone.</p>
-        <p class="ph-t">${p.failed ? '<b class="no">It could not start: another program uses its place on the network. Restart the PC and try again.</b>' : 'The phone only reads, over your own Wi-Fi. Your numbers never go to the internet, and only phones that scanned the code can look.'}</p>
+    const phones = p.phones.length ? `<h3>Connected phones</h3>${p.phones.map((x) => `<div class="field"><div><div class="fl">${esc(x.name || 'Phone')}</div><div class="fd">${(x.plain ? ip.on : p.on) ? seen(x.seen) : 'waiting for you to turn it on'}</div></div><button class="btn" data-ph="drop" data-id="${esc(x.id)}">Remove</button></div>`).join('')}` : '';
+    const ip = p.iphone || {}, kinds = `<div class="seg ph-kind" role="group" aria-label="Which phone">${[['android', 'Android'], ['iphone', 'iPhone']].map(([k, n]) => `<button data-phkind="${k}" class="${phoneKind === k ? 'on' : ''}" aria-pressed="${phoneKind === k}">${n}</button>`).join('')}</div>`;
+    const empty = (kind) => `<div class="ph-qr ph-no">${p.network ? `<span>This code was used or is too old.</span><button class="btn primary" data-ph="${kind}">New code</button>` : '<span>This PC is not on a network. Connect it to the same router as the phone.</span>'}</div>`;
+    const failed = '<b class="no">It could not start: another program uses its place on the network. Restart the PC and try again.</b>';
+    const html = kinds + (phoneKind === 'iphone' ? (!ip.on ? `<p class="ph-t">An iPhone opens SysPulse as a page, with its own icon on the Home Screen, like an app. It works while this PC is on and on the same Wi-Fi.</p>
+        <p class="ph-t">${p.failed ? failed : 'This connection is <b>not encrypted</b>: someone on the same Wi-Fi who knows how could read your numbers or change the page the iPhone opens. Nothing on this PC can be changed. Use it only on your home Wi-Fi.'}</p>
+        <div class="modal-btns"><button class="btn primary" data-ph="ion">Turn on for iPhone</button></div>${phones}`
+      : `<div class="ph-row">${ip.url ? qrSvg(ip.url) : empty('inew')}
+        <div><ol class="ph-steps"><li>Put the iPhone on the <b>same Wi-Fi</b> as this PC.</li><li>Scan the code with its <b>camera</b> and open the link.</li><li>Press <b>Connect</b>.</li><li>Press <b>Share</b>, then <b>Add to Home Screen</b>.</li></ol>
+        <p class="fd">The code works once, for ten minutes. If Windows asks whether SysPulse may use the network, press <b>Allow</b>.</p>
+        <p class="fd">Not encrypted: only for your home Wi-Fi. If the icon stops finding the PC, delete it and scan a new code.</p></div></div>
+        ${phones}<div class="modal-btns"><button class="btn" data-ph="ioff">Turn off for iPhone</button>${ip.url ? '<button class="btn" data-ph="inew">New code</button>' : ''}</div>`) : !p.on ? `<p class="ph-t">See your highest temperatures, sessions, screen time, the game with the most FPS, what the BIOS does with your fans and your parts, on your phone.</p>
+        <p class="ph-t">${p.failed ? failed : 'The phone only reads, over your own Wi-Fi. Your numbers never go to the internet, and only phones that scanned the code can look.'}</p>
         <div class="modal-btns"><button class="btn primary" data-ph="on">Turn on</button></div>${phones}`
-      : `<div class="ph-row">${p.url ? qrSvg(p.url) : `<div class="ph-qr ph-no">${p.network ? '<span>This code was used or is too old.</span><button class="btn primary" data-ph="new">New code</button>' : '<span>This PC is not on a network. Connect it to the same router as the phone.</span>'}</div>`}
+      : `<div class="ph-row">${p.url ? qrSvg(p.url) : empty('new')}
         <div><ol class="ph-steps"><li>Put the phone on the <b>same Wi-Fi</b> as this PC.</li><li>Scan the code with the <b>camera</b> of the phone and open the link.</li><li>The phone warns that the connection is not private, because this PC made its own certificate. Press <b>Advanced</b>, then <b>Proceed</b>.</li><li>${p.apk ? 'Choose the <b>Android app</b> or the browser.' : 'Press <b>Use it in the browser</b>.'}</li></ol>
         <p class="fd">The code works once, for ten minutes. If Windows asks whether SysPulse may use the network, press <b>Allow</b>.</p></div></div>
-        ${phones}<div class="modal-btns"><button class="btn" data-ph="off">Turn off</button>${p.url ? '<button class="btn" data-ph="new">New code</button>' : ''}</div>`;
+        ${phones}<div class="modal-btns"><button class="btn" data-ph="off">Turn off</button>${p.url ? '<button class="btn" data-ph="new">New code</button>' : ''}</div>`);
     if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
     const now = p.phones.map((x) => x.id), fresh = phoneSeen && p.phones.find((x) => !phoneSeen.includes(x.id));
     if (fresh) toast(`${esc(fresh.name || 'Phone')} is connected`);
@@ -4186,12 +4198,14 @@
   }
   document.addEventListener('click', async (e) => {
     if (e.target.closest('[data-phone]')) return openPhone();
+    const kind = e.target.closest('[data-phkind]');
+    if (kind) { phoneKind = kind.dataset.phkind; let p = await cp.phoneStatus(); if (phoneKind === 'iphone' ? p.iphone?.on && !p.iphone.url : p.on && !p.url) p = await cp.phonePair(phoneKind); drawPhone(p); $(`[data-phkind="${phoneKind}"]`)?.focus({ preventScroll: true }); return; }
     const b = e.target.closest('[data-ph]');
     if (!b) return;
     b.disabled = true;
     const a = b.dataset.ph;
     if (a === 'drop') phoneSeen = null;
-    drawPhone(await (a === 'on' ? cp.phoneSet(true) : a === 'off' ? cp.phoneSet(false) : a === 'new' ? cp.phonePair() : cp.phoneDrop(b.dataset.id)));
+    drawPhone(await (a === 'on' ? cp.phoneSet(true) : a === 'off' ? cp.phoneSet(false) : a === 'new' ? cp.phonePair() : a === 'inew' ? cp.phonePair('iphone') : a === 'ion' ? cp.phoneIphone(true) : a === 'ioff' ? cp.phoneIphone(false) : cp.phoneDrop(b.dataset.id)));
     b.disabled = false;
   });
 
@@ -4339,7 +4353,7 @@
         <div class="upd-main"><div><b>Updates</b> <span class="upd-ver">· you have SysPulse ${esc(st.version || state.update?.current || '')}</span></div>
           <div class="fd" id="updSt">${updStatusText()}</div>
           <label class="upd-auto"><label class="switch sm"><input type="checkbox" id="updChk" ${state.settings.updateCheck !== false ? 'checked' : ''}><span></span></label>
-            <span class="fd">Look for new versions by itself (on GitHub, every few hours) — only the list of versions is asked for, nothing about you or your PC is sent.</span></label></div>
+            <span class="fd">Look for new versions by itself (on GitHub, every half hour) — only the list of versions is asked for, nothing about you or your PC is sent.</span></label></div>
         <div class="upd-btns"><span id="updGoWrap">${updGoBtn()}</span><button class="btn" id="updNow">Check now</button></div>
       </div>
       <div class="card">${legend}${rows.map((r) => item(r[0], r[1], r[2], r[3] || '')).join('')}</div>

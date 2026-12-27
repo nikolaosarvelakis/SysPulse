@@ -561,7 +561,7 @@ tr.hideable:hover .hide-btn { opacity: 1; }
 .case-picks > .btn { margin-left: auto; }
 .case-info { min-width: 0; }
 #caseEditor { overflow-x: auto; }
-.case-card.moving #caseEditor { overflow: hidden; } /* (no scroll bar while the rows slide in) */
+.case-card.swapping #caseEditor { overflow: hidden; } /* (no scroll bar while the rows slide in) */
 /* Place fans is always beside the drawing; under it only when the card is too narrow for both */
 @container (min-width: 600.1px) and (max-width: 780px) { .case-wrap.editing { grid-template-columns: minmax(0, 1fr) 320px; column-gap: 18px; } #caseEditor .stepper button, #caseEditor .stepper b { width: 22px; } #caseEditor .tight .stepper button, #caseEditor .tight .stepper b { width: 18px; } #caseEditor .dir-btn { padding: 2px 4px; font-size: 10.5px; } }
 @container (max-width: 600px) { .case-wrap.editing { grid-template-columns: minmax(0, 1fr); } .case-wrap.editing #caseBox { max-width: 520px; width: 100%; margin: 0 auto; } }
@@ -830,9 +830,10 @@ body.panel-mode .ov-steps { gap: 24px; margin-bottom: 10px; }
 /* setup: SysPulse on your phone */
 .phone-box { margin-bottom: 14px; }
 .ph-t { margin: 6px 0; color: var(--ink-2); line-height: 1.5; max-width: 62ch; }
+.ph-kind { margin: 2px 0 14px; } .ph-kind button { padding: 7px 16px; font-size: 13px; }
 .ph-row { display: flex; gap: 24px; align-items: center; margin-top: 6px; }
 /* the bigger the squares, the easier the phone reads them: 8 pixels each where they fit */
-.ph-qr { width: min(calc(var(--n, 49) * 8px), 100vh - 300px); min-width: 250px; aspect-ratio: 1; flex: none; border-radius: 16px; display: block; }
+.ph-qr { width: min(calc(var(--n, 49) * 8px), 100vh - 350px); min-width: 250px; aspect-ratio: 1; flex: none; border-radius: 16px; display: block; }
 .ph-no { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink-2); }
 .ph-steps { margin: 0 0 10px; padding-left: 20px; color: var(--ink-2); line-height: 1.5; } .ph-steps li { padding: 3px 0; } .ph-steps b { color: var(--ink); }
 #phoneBody h3 { margin: 18px 0 2px; font-size: 14px; }

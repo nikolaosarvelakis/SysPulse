@@ -49,7 +49,7 @@ function applyLook() {
   const l = { app: 'standard', accent: 'ember', font: 'bahnschrift', ...(data?.look || {}), ...(myLook() || {}) };
   cpApplyAppColor(l.app); cpApplyAccent(l.accent); cpApplyFont(l.font);
   const side = document.documentElement.dataset.glass ? '#0b0b0d' : getComputedStyle(document.documentElement).getPropertyValue('--side').trim();
-  $('meta[name="theme-color"]').content = side; native?.bars(side, l.app === 'white');
+  $('meta[name="theme-color"]').content = side; native?.bars(side, l.app === 'white'); $('meta[name$="status-bar-style"]').content = l.app === 'white' ? 'default' : 'black-translucent';
   return l;
 }
 
@@ -287,6 +287,7 @@ async function askAll() {
   const r = await Link.json('/api/all' + (data?.rev ? '?rev=' + data.rev : '')); busyAll = false;
   if (r.status !== 200) return; lastAll = Date.now();
   const first = !data;
+  if (r.body.pc) { mem('pc', r.body.pc); devBtn(); } // (an icon on an iPhone starts without anything Safari knew)
   if (r.body.same) { data.at = r.body.at; says(); } else { take(r.body); applyLook(); first ? start() : paint(); }
   aboutDevice(); keep(); if (sheet?.id && !details[sheet.id]) openSession(sheet.id, true);
   bring(); news(); homeBoxes();
@@ -353,11 +354,13 @@ function offer(from, apk) {
 }
 function ready() { if (Math.round($('#pager').scrollLeft / innerWidth) !== 4) { toast(`SysPulse ${upd.version} is ready for your phone.`, 'Update', () => { go(4); update(); }); toast.upd = true; } }
 async function askGitHub(now) { // straight from the phone, also when the PC is off
-  if (!native?.newest || !data || (!now && Date.now() - (mem('git') || 0) < 6 * 36e5)) return;
+  if (!native?.newest || !data || (!now && Date.now() - (mem('git') || 0) < 6e5)) return;
   const r = await new Promise((ok) => { const id = String(++callNo); calls.set(id, ok); native.newest(id); });
   let apk = null; if (r.status === 200) try { apk = JSON.parse(r.text); } catch { r.status = 0; }
   gitBad = r.status !== 200 && r.status !== 404; if (gitBad) return openLook();
-  mem('git', Date.now()); offer('github', apk); openLook(); if (upd && !now) ready();
+  mem('git', Date.now()); offer('github', apk); openLook();
+  // (it looks every time you open the app, but says it once for each version, and again after six hours)
+  const said = mem('said'); if (upd && !now && !(said?.v === upd.version && Date.now() - said.t < 6 * 36e5)) { mem('said', { v: upd.version, t: Date.now() }); ready(); }
 }
 let upd = null, updSay = '', updBusy = false, updAsked = false; // updAsked: Android's own question is open
 const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b || '0').split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -365,8 +368,12 @@ const updTell = (text, busy = false) => { updSay = text; updBusy = busy; openLoo
 async function update() {
   if (!upd || updBusy) return;
   if (!native.canUpdate()) { mem('upd', Date.now()); updTell('Turn on the switch for SysPulse, then come back here.'); if (!native.allowUpdate()) updTell('Allow SysPulse to install apps in the settings of the phone, then press Update again.'); return; }
-  const u = !online && offers.github ? offers.github : upd, git = u.from === 'github'; // (the PC is off: the one on GitHub)
+  let u = !online && offers.github ? offers.github : upd; const git = u.from === 'github'; // (the PC is off: the one on GitHub)
   mem('upd', 0); updTell(git ? 'Getting it from GitHub…' : 'Getting it from the PC…', true);
+  if (git) { // (an even newer one may be there since the last look, and GitHub gives only the newest)
+    const n = await new Promise((ok) => { const id = String(++callNo); calls.set(id, ok); native.newest(id); });
+    try { const a = n.status === 200 && JSON.parse(n.text); if (a && newer(a.version, u.version)) u = upd = offers.github = { ...a, from: 'github' }; } catch {}
+  }
   const r = await new Promise((ok) => { const id = String(++callNo); calls.set(id, ok); native.update(id, JSON.stringify(u)); });
   if (r.status !== 200) updTell(git ? (/whole|newer/.test(r.text) ? r.text : 'GitHub did not answer. Check the internet of the phone and try again.') : online ? r.text || 'It did not work. Try again.' : 'The PC is not found. Try again when it is on.'); else if (updBusy) updTell('Installing. SysPulse closes by itself: open it again.', true);
 }
@@ -415,6 +422,7 @@ function openSheet(title, html, id = null) {
 }
 function closeSheet() { if (!sheet) return; sheet = null; const s = $('#sheet'); s.classList.add('out'); for (const q of ['.top', 'main', 'nav']) $(q).inert = false; setTimeout(() => { if (!sheet) { s.hidden = true; s.classList.remove('out'); s.innerHTML = ''; } }, 210); }
 addEventListener('popstate', closeSheet);
+addEventListener('hashchange', () => { if (Link.door && location.hash.startsWith('#i=')) location.reload(); }); // (a new code in the same tab)
 
 async function openSession(id, again) {
   const s = data.sessions.find((x) => x.id === id); if (!s) return;
@@ -505,9 +513,10 @@ function settingsHtml() {
     <div class="card"><h2>Font</h2><div class="pick">${CP_FONTS.map(([id, n, fam, , small]) => `<button data-look="font" data-v="${id}" aria-pressed="${l.font === id}" style="font-family:${fam || 'system-ui'}">${fam ? n : "The phone's own"}<span>${fam ? small : 'Default'}</span></button>`).join('')}</div></div>
     ${mine ? '<button class="btn" data-act="pcLook">Use the look of the PC</button>' : ''}
     ${native ? widgetsHtml() : ''}
+    ${ios && Link.door && !alone ? `<h1 style="margin-top:28px">On your Home Screen</h1><div class="card" style="margin-top:10px">${HOME_STEPS}</div>` : ''}
     <h1 style="margin-top:28px">Connection</h1><p class="sub">${online ? 'Connected to your PC.' : 'The PC is not found right now.'}</p>
     ${native?.devices ? `<div class="card devs" style="margin-top:0"><h2>Choose device</h2><p class="sub">The app and the widgets show the PC you choose.</p>${deviceRows(!!native.remove)}<button class="btn" data-act="scan">Add another PC</button></div>` : ''}${native?.fresh ? refreshCard() : ''}
-    <div class="card"${native?.devices ? '' : ' style="margin-top:0"'}><p>The phone reads from SysPulse on your PC over your own Wi-Fi. It cannot change anything there, and your numbers never go to the internet.${native?.newest ? ' The app only asks GitHub if there is a newer version of itself.' : ''}</p>${native && !native.devices ? '<button class="btn" data-act="scan">Scan a new code</button>' : ''}${native?.remove ? '' : `<button class="btn" data-act="forget">${forgetWords()}</button>`}</div>`;
+    <div class="card"${native?.devices ? '' : ' style="margin-top:0"'}><p>The phone reads from SysPulse on your PC over your own Wi-Fi. It cannot change anything there, and your numbers never go to the internet.${native?.newest ? ' The app only asks GitHub if there is a newer version of itself.' : ''}</p>${native && !native.devices ? '<button class="btn" data-act="scan">Scan a new code</button>' : ''}${Link.door ? '<p style="margin-top:10px">On an iPhone this connection is not encrypted, so use it only on your home Wi-Fi. To disconnect, remove this iPhone on the PC and delete its icon.</p>' : native?.remove ? '' : `<button class="btn" data-act="forget">${forgetWords()}</button>`}</div>`;
 }
 const forgetWords = () => { const l = Link.devices(); return l.length > 1 ? `Remove ${esc(devName(l.find((d) => d.on) || l[0]))} from this phone` : 'Disconnect this phone'; };
 
@@ -558,7 +567,7 @@ function first(html, look = '') {
 const joining = () => !!(camera || arrived.qr); // a new code is being scanned or waits for an answer: nothing else may cover it
 function locked() { // this phone was removed on the PC, or its key is gone
   if (joining()) return; // (that was the old connection; after Cancel it is asked again)
-  online = false; try { localStorage.removeItem('syspulse:key'); } catch {} if (native) native.unlink(); welcome('This phone was removed on the PC. Scan a new code to connect it again.');
+  online = false; if (native) native.unlink(); else Link.noKey(); welcome('This phone was removed on the PC. Scan a new code to connect it again.');
 }
 // the PC with its code, the phone that reads it, and the waves of our mark from one to the other
 const HELLO = `<svg class="hello" viewBox="0 0 349 372" fill="none" aria-hidden="true"><defs><path id="hq" stroke="#101114" stroke-width="1.04" d="M0 0.5h7M9 0.5h3M13 0.5h1M18 0.5h7M0 1.5h1M6 1.5h1M11 1.5h2M18 1.5h1M24 1.5h1M0 2.5h1M2 2.5h3M6 2.5h1M9 2.5h3M16 2.5h1M18 2.5h1M20 2.5h3M24 2.5h1M0 3.5h1M2 3.5h3M6 3.5h1M8 3.5h1M10 3.5h2M13 3.5h1M15 3.5h2M18 3.5h1M20 3.5h3M24 3.5h1M0 4.5h1M2 4.5h3M6 4.5h1M8 4.5h1M10 4.5h1M12 4.5h1M18 4.5h1M20 4.5h3M24 4.5h1M0 5.5h1M6 5.5h1M9 5.5h2M16 5.5h1M18 5.5h1M24 5.5h1M0 6.5h7M8 6.5h1M10 6.5h1M12 6.5h1M14 6.5h1M16 6.5h1M18 6.5h7M9 7.5h1M12 7.5h1M14 7.5h1M16 7.5h1M0 8.5h2M5 8.5h3M9 8.5h2M12 8.5h4M20 8.5h2M2 9.5h1M4 9.5h1M8 9.5h1M10 9.5h1M14 9.5h2M17 9.5h1M19 9.5h5M1 10.5h2M4 10.5h4M9 10.5h1M11 10.5h6M19 10.5h3M23 10.5h2M1 11.5h4M10 11.5h2M14 11.5h2M17 11.5h2M21 11.5h1M24 11.5h1M5 12.5h2M8 12.5h3M12 12.5h1M15 12.5h1M18 12.5h1M24 12.5h1M0 13.5h2M7 13.5h2M10 13.5h1M12 13.5h1M15 13.5h3M19 13.5h1M23 13.5h1M0 14.5h1M4 14.5h1M6 14.5h2M9 14.5h2M12 14.5h1M14 14.5h2M18 14.5h4M23 14.5h2M0 15.5h1M2 15.5h4M9 15.5h3M17 15.5h1M19 15.5h1M21 15.5h2M24 15.5h1M0 16.5h1M3 16.5h2M6 16.5h2M10 16.5h1M13 16.5h2M16 16.5h5M22 16.5h1M8 17.5h2M11 17.5h1M14 17.5h1M16 17.5h1M20 17.5h1M0 18.5h7M8 18.5h1M10 18.5h2M14 18.5h1M16 18.5h1M18 18.5h1M20 18.5h1M24 18.5h1M0 19.5h1M6 19.5h1M8 19.5h3M14 19.5h3M20 19.5h1M0 20.5h1M2 20.5h3M6 20.5h1M12 20.5h2M15 20.5h6M22 20.5h1M0 21.5h1M2 21.5h3M6 21.5h1M9 21.5h3M13 21.5h6M23 21.5h2M0 22.5h1M2 22.5h3M6 22.5h1M12 22.5h3M17 22.5h1M21 22.5h2M24 22.5h1M0 23.5h1M6 23.5h1M8 23.5h1M15 23.5h2M18 23.5h3M24 23.5h1M0 24.5h7M8 24.5h2M11 24.5h2M16 24.5h3M21 24.5h1M24 24.5h1"/></defs>
@@ -567,7 +576,12 @@ const HELLO = `<svg class="hello" viewBox="0 0 349 372" fill="none" aria-hidden=
   <g class="waves" stroke-width="7" stroke-linecap="round"><path pathLength="1" d="M18 296c36 0 40-58 76-58s42 92 78 92 26-34 42-34" stroke="#b15cff"/><path pathLength="1" d="M18 304h204" stroke="#ffd21f"/><path pathLength="1" d="M18 296c30 0 34-82 70-82s44 82 78 82h56" stroke="#6fd3ff"/></g>
   <rect x="214" y="118" width="124" height="246" rx="25" fill="#0c0d0f" stroke="#8b8d95" stroke-width="2.5"/><rect x="221" y="125" width="110" height="232" rx="19" fill="#17181b"/><rect x="258" y="132" width="36" height="8" rx="4" fill="#000"/><g transform="translate(247 206)"><rect width="58" height="58" rx="5.2" fill="#f4f3ef"/><g transform="translate(6.96 6.96) scale(1.7632)"><use href="#hq"/></g></g>
   <path class="aim" d="M236 214v-9a10 10 0 0 1 10-10h9M297 195h9a10 10 0 0 1 10 10v9M316 256v9a10 10 0 0 1-10 10h-9M255 275h-9a10 10 0 0 1-10-10v-9" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+// iPhone: it comes through a door of its own, without the certificate (Link.door, phonelink.js), so its icon on the Home Screen opens like an app
+const ios = !native && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)), alone = ios && navigator.standalone === true;
+const HOME_STEPS = '<ol class="steps"><li>Press <b>Share</b>. If you do not see it, press the <b>three dots</b> first.</li><li>Press <b>Add to Home Screen</b>. It may be lower in the list.</li><li>If you see <b>Open as Web App</b>, leave it on. Press <b>Add</b>.</li></ol>';
+const homeSheet = () => openSheet('On your Home Screen', `<p class="sub">You are connected. Give SysPulse its own icon and it opens like an app.</p><div class="card">${HOME_STEPS}</div><button class="btn go" data-act="close">OK</button>`);
 function welcome(note = '') {
+  if (alone) return first(`<img src="icon.png" width="76" height="76" alt=""><h1>Connect again</h1><p>The PC does not know this icon any more. Delete it, then on the PC open <b>Setup</b>, <b>SysPulse on your phone</b>, <b>iPhone</b>, and scan the new code with the camera.</p>`);
   const where = '<b>Setup</b> and turn on <b>SysPulse on your phone</b>.';
   first(`${HELLO}<h1>${note ? 'Connect again' : 'See your PC on your phone'}</h1><p>${note || `Open SysPulse on the PC, go to ${where} ${native ? 'A code appears there.' : 'Scan the code you see there with the camera of the phone.'}`}</p>${note ? `<p>On the PC go to ${where}</p>` : ''}${others()}
     <div class="foot"><p class="say" role="status"></p>${native ? '<button class="btn go" data-act="scan">Scan the code</button>' : ''}<p class="wifi">${icon('wifi')}Phone and PC on the same Wi-Fi</p></div>`, 'hi');
@@ -575,14 +589,15 @@ function welcome(note = '') {
 const others = () => { const l = Link.devices(); return l.length > (Link.ready() ? 1 : 0) ? `<div class="card devs"><h2>Choose device</h2>${deviceRows()}</div>` : ''; };
 // opened from the QR code in a browser: the Android app, or right here
 async function arrived(qr) {
+  arrived.qr = qr;
+  if (qr.door) return first(`<img src="icon.png" width="76" height="76" alt=""><h1>SysPulse on your iPhone</h1><p>It shows your PC while the PC is on and on the same Wi-Fi.</p><button class="btn go" data-act="here">Connect</button><p class="say" role="status"></p>`);
   const droid = /Android/.test(navigator.userAgent), apk = droid && await fetch('/SysPulse.apk', { method: 'HEAD' }).then((r) => r.ok, () => false);
   first(`<img src="icon.png" width="76" height="76" alt=""><h1>SysPulse on your phone</h1><p>${apk ? 'The Android app also opens with the PC off, with what it saw last. Or use it here in the browser, while the PC is on.' : 'Use it here in the browser while the PC is on and on the same Wi-Fi.'}</p>
     ${apk ? `<a class="btn go" href="/SysPulse.apk" download>Get the Android app</a><a class="btn" href="syspulse://pair?u=${encodeURIComponent(location.origin + '/#' + new URLSearchParams({ p: qr.code, c: qr.pin, h: qr.hosts.filter((h) => h !== location.hostname).join(',') }))}">I have it: open the app</a>` : ''}
-    <button class="btn ${apk ? '' : 'go'}" data-act="here">Use it in the browser</button><p class="say" role="status"></p>`);
-  arrived.qr = qr;
+    <button class="btn ${apk ? '' : 'go'}" data-act="here">Use it in the browser</button><p class="say" role="status"></p>${ios ? '<p>For an iPhone there is a code of its own: on the PC press <b>iPhone</b> and scan that one. It opens without the warning and can have its own icon.</p>' : ''}`);
 }
 const firstSays = (t) => { const s = $('#first .say'); if (s) s.textContent = t; };
-async function connect(qr) { firstSays('Connecting'); const bad = await Link.pair(qr); if (bad) { firstSays(bad); return false; } stopCamera(); data = null; details = {}; Link.save({}); location.reload(); return true; }
+async function connect(qr) { firstSays('Connecting'); const bad = await Link.pair(qr); if (bad) { firstSays(bad); return false; } stopCamera(); data = null; details = {}; Link.save({}); if (qr.door && !alone) try { sessionStorage.setItem('syspulse:icon', '1'); } catch {} location.reload(); return true; }
 async function scan() {
   first(`<h1>Scan the code</h1><p>On the PC: SysPulse, Setup, SysPulse on your phone.</p><div class="cam"><span>Opening the camera</span><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video></div><p class="say" role="status"></p><button class="btn" data-act="noScan">Cancel</button>`);
   try {
@@ -693,11 +708,17 @@ addEventListener('click', (e) => { if (Date.now() - quiet < 350) { e.stopPropaga
 const base64 = (png) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(png); });
 let given = null;
 async function givePng(png) { if (!native?.shareReady || given === png) return; const s = await base64(png); given = native.shareReady(s) ? png : null; }
+// (without https an iPhone gives a page no Share button: you hold the picture instead)
+function holdPng(src) {
+  const d = document.createElement('div'); d.className = 'holdpng'; d.innerHTML = `<p>Hold the picture to save or share it.</p><img src="${src}" alt="Your Wrapped"><button class="btn">Done</button>`;
+  $('button', d).onclick = () => d.remove(); document.body.append(d); $('button', d).focus({ preventScroll: true });
+}
 async function sendPng(png) {
   if (native?.shareReady) { await givePng(png); if (given !== png || !native.shareNow()) { given = null; throw new Error('share'); } return ''; }
   if (native) { if (!native.share(await base64(png))) throw new Error('share'); return ''; }
   const f = new File([png], 'SysPulse Wrapped.png', { type: 'image/png' });
   if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return ''; }
+  if (ios) { holdPng(`data:image/png;base64,${await base64(png)}`); return ''; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(png); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); return 'Downloaded';
 }
 // ---------- the Wrapped (wrap.js, the same as on the PC). The ones you save here stay on this phone; those of the PC are shown too
@@ -773,8 +794,10 @@ function start() {
   const moved = () => { const x = pager.scrollLeft / innerWidth, i = Math.round(x); tab.style.transform = `translateX(${x * 100}%)`; btns.forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); if (i !== page) { page = i; if (i === 4 && toast.upd) $('#toast').classList.remove('on'); setEdit(false); editBtn(); document.activeElement?.blur?.(); if (!seen.has(i)) { seen.add(i); grow($$('.page')[i]); } } };
   pager.onscroll = moved; moved(); $('#first').hidden = true; devBtn(); paint(true); off();
   if (switched) { toast(switched); switched = ''; pushLook(); }
+  try { if (ios && sessionStorage.getItem('syspulse:icon')) { sessionStorage.removeItem('syspulse:icon'); homeSheet(); } } catch {}
 }
 takeFresh(); applyLook();
+if (Link.door && !Link.own && Link.key() && location.hash.length < 5) { Link.own = Link.key(); history.replaceState(null, '', '/#k=' + Link.own); } // (so an icon you make now has the key)
 const qr = !native && location.hash.length > 20 ? Link.read(location.href) : null;
 if (qr) { history.replaceState(null, '', '/'); setTimeout(() => arrived(qr), 700); }
 else if (!Link.ready()) setTimeout(() => joining() || welcome(), native ? 1300 : 700);
