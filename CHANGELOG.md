@@ -2,6 +2,22 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-27 — The phone refreshes by itself (v1.2.4, phone app 1.2.4)
+
+### Phone
+
+- **Refreshes by itself:** the phone asks your PC also while the app is closed, every 10 minutes or every hour, so it opens with new numbers.
+- **The name of your PC at the top,** and next to it when its numbers were last updated.
+- **Remove a device:** in Settings, with the x next to its name.
+- **The fourth chart is yours:** in a session, choose what it shows instead of the power.
+- **Rate my parts:** a switch in Specs that shows how each part fits the rest of the PC.
+- **Wrapped:** resolutions are ranked by the hours you played, and it says which one had the most sessions.
+
+### PC
+
+- **Wrapped:** resolutions are ranked by the hours you played, and it says which one had the most sessions.
+- **For the phone app 1.2.4:** sends it the new charts of a session and the rating of your parts.
+
 ## 2026-12-25 — NBA 2K27 (v1.2.3)
 
 ### PC

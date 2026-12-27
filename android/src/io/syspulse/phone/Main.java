@@ -64,7 +64,7 @@ public final class Main extends Activity {
     @Override protected void onCreate(Bundle old) {
         super.onCreate(old);
         saved = getSharedPreferences("app", MODE_PRIVATE);
-        link = new Link(saved); pages = new Pages(this, saved); states();
+        link = new Link(saved); pages = new Pages(this, saved); states(); Widgets.plan(this);
         frame = new FrameLayout(this);
         frame.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -87,8 +87,8 @@ public final class Main extends Activity {
     private void states() {
         File one = new File(getFilesDir(), "state.json"); // of the first versions, that knew only one PC
         if (one.exists() && (link.id().isEmpty() || !one.renameTo(state().getBaseFile()))) one.delete();
-        String known = link.devices(); File[] all = getFilesDir().listFiles((d, n) -> n.startsWith("state-"));
-        if (all != null) for (File f : all) if (!f.getName().matches("state-[0-9a-f]{16}\\.json.*") || !known.contains(f.getName().substring(6, 22))) f.delete(); // of PCs that were removed
+        String known = link.devices(); File[] all = getFilesDir().listFiles((d, n) -> n.startsWith("state-") || n.startsWith("fresh-"));
+        if (all != null) for (File f : all) if (!f.getName().matches("(state|fresh)-[0-9a-f]{16}\\.json.*") || !known.contains(f.getName().substring(6, 22))) f.delete(); // of PCs that were removed
     }
 
     /** The colour around the pages (behind the clock and the buttons of the phone) follows the App color. */
@@ -166,8 +166,8 @@ public final class Main extends Activity {
 
     /** The page knows what is open on top. When nothing is, the app goes to the background. */
     @Override public void onBackPressed() { web.evaluateJavascript("typeof nativeBack === 'function' && nativeBack()", done -> { if (!"true".equals(done)) moveTaskToBack(true); }); }
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onPause() { super.onPause(); web.onPause(); Fresh.front = false; }
+    @Override protected void onResume() { super.onResume(); web.onResume(); Fresh.front = true; }
     @Override protected void onDestroy() { Update.told = null; work.shutdownNow(); frame.removeAllViews(); web.destroy(); super.onDestroy(); }
 
     private void answer(String id, int status, String text) {
@@ -186,11 +186,14 @@ public final class Main extends Activity {
             try { o = state.startWrite(); o.write(json.getBytes(StandardCharsets.UTF_8)); state.finishWrite(o); return true; }
             catch (Exception e) { if (o != null) state.failWrite(o); return false; }
         }
+        /** What the phone brought from the PC by itself after that moment, or "" (Fresh.java). And which sessions the pages have already. */
+        @JavascriptInterface public String fresh(String after) { try { return Fresh.since(Main.this, link.id(), Long.parseLong(after)); } catch (Exception e) { return ""; } }
+        @JavascriptInterface public void known(String marks) { if (link.ready()) Fresh.known(Main.this, link.id(), marks); }
         @JavascriptInterface public boolean linked() { return link.ready(); }
         @JavascriptInterface public boolean scanned(String hosts, int port, String pin) {
             try { link.scanned(new JSONArray(hosts), port, pin); return true; } catch (Exception e) { return false; }
         }
-        @JavascriptInterface public synchronized void accepted(String key) { link.accepted(key); Widgets.draw(Main.this); refresh(); }
+        @JavascriptInterface public synchronized void accepted(String key) { link.accepted(key); Widgets.plan(Main.this); Widgets.draw(Main.this); refresh(); }
         @JavascriptInterface public void hosts(String hosts) { try { link.hosts(new JSONArray(hosts)); } catch (Exception e) { /* keep the old ones */ } }
         /** Asks the PC. The answer arrives in nativeDone(id, status, text); status 0 means the PC was not found. */
         @JavascriptInterface public void ask(String id, String path, String body) {
@@ -229,7 +232,11 @@ public final class Main extends Activity {
         @JavascriptInterface public void name(String name) { link.name(name); }
         private void refresh() { if (Widgets.any(Main.this)) work.execute(() -> { try { Widgets.ask(Main.this); } catch (Exception e) { /* that PC is off: its last numbers stay */ } }); }
         @JavascriptInterface public void unlink() { link.forget(); }
-        @JavascriptInterface public void forget() { String id = link.id(); link.forget(); saved.edit().remove("widget-" + id).commit(); states(); Widgets.draw(Main.this); }
+        @JavascriptInterface public void forget() { remove(link.id()); }
+        @JavascriptInterface public synchronized void remove(String id) {
+            if (!id.matches("[0-9a-f]{16}")) return;
+            link.remove(id); saved.edit().remove("widget-" + id).commit(); Fresh.forget(Main.this, id); states(); Widgets.plan(Main.this); Widgets.draw(Main.this);
+        }
         @JavascriptInterface public String link() { String u = asked; asked = ""; return u; }
         @JavascriptInterface public void bars(String side, boolean light) {
             int c;

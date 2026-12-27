@@ -86,7 +86,6 @@
 
 .wr-bars { position: absolute; left: 6cqw; right: 6cqw; bottom: 4.5cqh; display: grid; gap: 2.4cqh; } .wr-bars > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 14px; font-size: clamp(15px, 1.9cqw, 17px); } .wr-page em { display: inline-block; min-width: 1.45em; font-style: normal; font-weight: 700; color: var(--ln); font-variant-numeric: tabular-nums; } .wr-bars small { margin-left: 10px; font-size: 13.5px; color: var(--soft); }
 /* a block for every session */
-.wr-bars .each { height: 18px; border-radius: 0; background: none; } .wr-bars .each u { border-radius: 0; --g: min(2px, 22% / var(--n)); background: repeating-linear-gradient(90deg, var(--ln) 0 calc(100% / var(--n) - var(--g)), transparent calc(100% / var(--n) - var(--g)) calc(100% / var(--n))); }
 /* one under the other, the first the biggest */
 .wr-ladder { position: absolute; left: 6cqw; right: 6cqw; bottom: 4cqh; } .wr-ladder li { display: flex; align-items: baseline; padding: 1.7cqh 0; line-height: 1.15; } .wr-ladder li + li { border-top: 1px solid rgba(var(--w), 0.12); }
 .wr-ladder li em { flex: none; width: clamp(32px, 5cqw, 48px); min-width: 0; }

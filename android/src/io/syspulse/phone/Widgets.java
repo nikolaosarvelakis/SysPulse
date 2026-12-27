@@ -27,8 +27,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * The boxes on the home screen: screen time of today, and the temperatures of all time. They ask the PC every ten minutes or every hour
- * while the phone is awake. With the PC off they keep the last numbers and say when those are from.
+ * The boxes on the home screen: screen time of today, and the temperatures of all time. The phone asks the PC every ten minutes or every hour
+ * while it is awake, for them and for the app itself (Fresh.java). With the PC off they keep the last numbers and say when those are from.
  */
 final class Widgets {
     private Widgets() { }
@@ -36,7 +36,7 @@ final class Widgets {
     static class Box extends AppWidgetProvider {
         @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { draw(c); plan(c); later(this, c); }
         @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle o) { draw(c); }
-        @Override public void onDisabled(Context c) { if (!any(c)) stop(c); }
+        @Override public void onDisabled(Context c) { plan(c); }
     }
     public static final class Screen extends Box { }
     public static final class Apps extends Box { }
@@ -57,16 +57,15 @@ final class Widgets {
     // ---- when to ask: not exact and never waking the phone, so it costs almost no battery
     private static PendingIntent alarm(Context c) { return PendingIntent.getBroadcast(c, 1, new Intent(c, Refresh.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
     static void plan(Context c) {
-        if (!any(c)) return;
+        if (new Link(saved(c)).devices().length() < 3) { stop(c); return; } // ("[]": no PC to ask)
         long ms = saved(c).getInt("every", 10) * 60000L;
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).setInexactRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + ms, ms, alarm(c));
     }
     private static void stop(Context c) { ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(alarm(c)); }
 
     private static void later(BroadcastReceiver r, Context c) {
-        if (!any(c)) { stop(c); return; }
         final BroadcastReceiver.PendingResult wait = r.goAsync(); final Context app = c.getApplicationContext();
-        new Thread(() -> { try { ask(app); } catch (Exception e) { /* the PC is off or somewhere else: the last numbers stay */ } finally { wait.finish(); } }).start();
+        new Thread(() -> { try { Fresh.round(app); } finally { wait.finish(); } }).start();
     }
     static void ask(Context c) throws Exception {
         Link l = new Link(saved(c)); String id = l.id(); Link.Reply a = l.ask("GET", "/api/widget", null);

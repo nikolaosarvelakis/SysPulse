@@ -95,11 +95,12 @@
   };
   // Graphics built into the processor, by name (same test as builtInGpu in src/sensors.js)
   const builtIn = (name) => { const n = String(name || '').trim(); return /Radeon(\(TM\))?(\s+(RX )?Vega ([3-9]|1[01])|\s+R[2-7])?\s+Graphics$|Radeon(\(TM\))?\s+([6-8]\d0M|80[456]0S)\b/i.test(n) || (/Intel/i.test(n) && !/Arc.*\b[AB]\d{2,3}/i.test(n)); };
-  window.HWDB = {
+  const HWDB = {
     builtIn,
     cpu: (name) => { const x = find(CPUS, name); return x ? { name: x[1], fps: x[2], socket: x[3], laptop: x[3] === 'laptop' } : null; },
     gpu: (name) => { const x = find(GPUS, name); return x ? { name: x[1], fps: x[2], laptop: /Laptop|M$|S$|\d{3}M/.test(x[1]) } : null; },
     gpuBuy: GPU_BUY,
     cpuBuy: (socket) => CPU_BUY[socket] || CPU_BUY.other,
   };
+  if (typeof module === 'undefined') window.HWDB = HWDB; else module.exports = HWDB;
 })();

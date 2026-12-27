@@ -20,6 +20,8 @@ const Link = {
   devices() { try { return native?.devices ? JSON.parse(native.devices()) : []; } catch { return []; } },
   choose(id) { if (!native.choose(id)) return false; Link.leaving = true; return true; },
   named(name, hosts = []) { native?.name?.(name || (hosts.find((h) => h.endsWith('.local')) || '').replace(/\.local$/, '')); }, // (an older SysPulse on the PC says it only this way)
+  // what the phone brought from the PC by itself after that moment (while the app was closed), or null
+  fresh(after) { if (!native?.fresh || Link.leaving) return null; try { return JSON.parse(native.fresh(String(after))); } catch { return null; } },
   save(o) { if (Link.leaving) return; try { const s = JSON.stringify(o); if (native) native.save(s); else localStorage.setItem('syspulse:data', s); } catch {} },
   // The QR is a link: #p is the code, c the fingerprint of the PC's certificate, h its other addresses
   read(text) {
@@ -34,7 +36,7 @@ const Link = {
     if (native && !native.scanned(JSON.stringify(qr.hosts), qr.port, qr.pin)) return 'This code is not from SysPulse.';
     const name = native ? native.model() : (/Android[^;]*; ([^;)]+?)(?: Build|\))/.exec(navigator.userAgent)?.[1].replace(/^K$/, 'Android phone') || (/iPhone|iPad/.exec(navigator.userAgent) || ['Browser'])[0]);
     const r = await Link.ask('/api/pair', JSON.stringify({ code: qr.code, name }));
-    if (r.status === 200) { const { key, name: pc } = JSON.parse(r.text); if (native) { native.accepted(key); if (native.devices) { Link.leaving = true; if (pc) Link.named(pc); } } else localStorage.setItem('syspulse:key', key); return ''; }
+    if (r.status === 200) { const { key, name: pc } = JSON.parse(r.text); if (native) { native.accepted(key); if (native.devices) { Link.leaving = true; if (pc) Link.named(pc); } } else { localStorage.setItem('syspulse:key', key); localStorage.setItem('syspulse:pc', JSON.stringify(pc || '')); } return ''; }
     return r.status === 403 ? 'This code was used or is older than ten minutes. On the PC press "New code" and scan again.'
       : r.status === 429 ? 'Too many tries. Wait a minute and scan again.'
       : 'The PC was not found. Put the phone on the same Wi-Fi as the PC, keep SysPulse open there and try again.';

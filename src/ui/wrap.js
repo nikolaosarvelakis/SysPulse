@@ -70,10 +70,10 @@
       const sk = R.gpu ? 'gt' : 'ct', by = new Map(); for (const s of played) if (s[sk]) by.set(s.game, [...(by.get(s.game) || []), s]);
       if (by.size > 1) R.warm = { of: R.gpu ? 'GPU' : 'CPU', list: top(new Map([...by].map(([g, l]) => [g, Math.round(mean(l, (s) => s[sk][0]) * 10) / 10])), 3) };
     }
-    // resolutions, by how many sessions had each
+    // resolutions, by the time you played in each. most: those with the most sessions, which may be others
     const res = new Map(), sub = {}, times = new Map(); let known = 0;
     for (const s of played) { const r = resOf(s.tags?.res); if (r) { known++; add(times, r[0], 1); add(res, r[0], s.secs); sub[r[0]] = r[1]; } }
-    if (res.size) R.res = { list: [...res].sort((x, y) => times.get(y[0]) - times.get(x[0]) || y[1] - x[1]).slice(0, 3).map(([n, v]) => [n, v, sub[n], times.get(n)]), all: [...res.values()].reduce((x, y) => x + y, 0), known, of: played.length };
+    if (res.size) R.res = { list: [...res].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([n, v]) => [n, v, sub[n], times.get(n)]), all: [...res.values()].reduce((x, y) => x + y, 0), known, of: played.length, most: [Math.max(...times.values()), [...times].filter((x) => x[1] === Math.max(...times.values())).map((x) => x[0])] };
     // how you play: what held the PC back, and the upscaling / frame generation you had on the longest
     const bn = played.filter((s) => s.bn);
     if (bn.length) R.held = { gpu: Math.round(mean(bn, (s) => s.bn.gpu || 0)), cpu: Math.round(mean(bn, (s) => s.bn.cpu || 0)), limit: Math.round(mean(bn, (s) => s.bn.limit || 0)) };
@@ -121,8 +121,9 @@
     return chart(drawn(line)) + `<ol class="wr-pod">${cols.map(([a, b, c]) => `<li style="left:${a}%;width:${b - a}%;bottom:${H[c.place]}%;order:${c.place}" class="p${c.place}"><b>${esc(c.x[0])}</b><span>${esc(c.x[1])}</span>${c.x[2] ? `<small>${esc(c.x[2])}</small>` : ''}<i style="--h:${H[c.place]}" aria-label="Place ${c.place}">${c.place}</i></li>`).join('')}</ol>`;
   }
   const place = (l, i) => 1 + l.filter((y) => y[1] > l[i][1]).length;
-  // one under the other with a bar: [name, amount, words, small text]. each: the bar is made of one block for every one of them
-  const bars = (l, each) => { const max = Math.max(...l.map((x) => x[1])); return `<div class="wr-bars">${l.map(([n, v, t, more], i) => `<div><span><em>${place(l, i)}</em>${esc(n)}${more ? `<small>${esc(more)}</small>` : ''}</span><b>${esc(t)}</b><i${each ? ' class="each"' : ''}><u style="width:${each ? (v / max) * 100 : Math.max(2, (v / max) * 100)}%;--n:${v}"></u></i></div>`).join('')}</div>`; };
+  const byTime = (l) => [...l].sort((x, y) => y[1] - x[1]);
+  // one under the other with a bar: [name, amount, words, small text]
+  const bars = (l) => { const max = Math.max(...l.map((x) => x[1])); return `<div class="wr-bars">${l.map(([n, v, t, more], i) => `<div><span><em>${place(l, i)}</em>${esc(n)}${more ? `<small>${esc(more)}</small>` : ''}</span><b>${esc(t)}</b><i><u style="width:${Math.max(2, (v / max) * 100)}%"></u></i></div>`).join('')}</div>`; };
   // one under the other, the first the biggest: [name, words, amount]
   const ladder = (l) => `<ol class="wr-ladder">${l.slice(0, 3).map(([n, t], i, a) => `<li class="p${place(a.map((x) => [0, x[2]]), i)}"><em>${place(a.map((x) => [0, x[2]]), i)}</em><b>${esc(n)}</b><span>${esc(t)}</span></li>`).join('')}</ol>`;
   const degrees = (o) => (v) => Math.round(o.unit === 'F' ? (v * 9) / 5 + 32 : v) + '°';
@@ -135,7 +136,7 @@
     return [[R.time && ['At your PC', hm(R.time.min)], R.time && ['Longest day', `${hm(R.time.long[1])}, ${say(dateOf(R.time.long[0]))}`], R.sessions && ['Recorded', `${hm(R.sessions.secs / 60)} in ${R.sessions.n} session${R.sessions.n === 1 ? '' : 's'}`]],
       [R.games && ['Most played', R.games.list[0][0]], R.sessions?.list.length && ['Most sessions', and(R.sessions.list.filter((x) => x[1] === R.sessions.list[0][1]).slice(0, 2).map((x) => x[0]))]],
       [R.fps && ['FPS', two(`${R.fps.avg} average`, R.fps.hi && `${R.fps.hi[0]} highest`)], ...[['GPU', R.gpu], ['CPU', R.cpu]].map(([k, x]) => x && [k, two(x.avg != null && `${T(x.avg)} average`, `${T(x.hi[0])} highest`)])],
-      [R.res && ['Resolution', `${R.res.list[0][0]}${R.res.list[0][3] ? `, in ${R.res.list[0][3]} session${R.res.list[0][3] === 1 ? '' : 's'}` : ''}`], R.look && ['Look', `${names(o.themes, R.look.theme[0])}, ${names(o.accents, R.look.accent[0]).toLowerCase()}`]]].map((g) => g.filter(Boolean)).filter((g) => g.length);
+      [R.res && ['Resolution', ((x) => `${x[0]}, ${hm(x[1] / 60)}`)(byTime(R.res.list)[0])], R.look && ['Look', `${names(o.themes, R.look.theme[0])}, ${names(o.accents, R.look.accent[0]).toLowerCase()}`]]].map((g) => g.filter(Boolean)).filter((g) => g.length);
   }
   function slides(R, w, o) {
     const S = [], page = (cls, h, p, body) => S.push(`<section class="wr-page ${cls}"><div class="wr-txt"><h2>${h}</h2>${p ? `<p>${p}</p>` : ''}</div><div class="wr-art">${body}</div></section>`), T = degrees(o);
@@ -150,9 +151,9 @@
       const s = R.sessions, f = first(s.list), n = s.list[0][1], long = `The longest took ${hm(s.long[1] / 60)}: ${at(s.long[0], s.long[2])}.`;
       page('', f.length > 3 ? `${s.n} sessions` : `${n} ${n === 1 ? 'session' : 'sessions'} of ${and(f)}${f.length > 1 ? ', each' : ''}`, `${s.n} ${s.n === 1 ? 'session' : 'sessions'} in all, ${hm(s.secs / 60)} recorded. ${long}`, ladder(s.list.map(([g, c]) => [g, `${c} ${c === 1 ? 'session' : 'sessions'}`, c])));
     }
-    if (R.res) { // ranked by how many sessions had it (a Wrapped saved before that knows only the hours)
-      const r = R.res, c = r.list[0][3], times = (n) => `${n} ${n === 1 ? 'session' : 'sessions'}`;
-      page('', `You played mostly in ${esc(r.list[0][0])}`, `${c ? `${r.list.length > 1 ? `${c} of ${r.known} sessions` : times(c)}. ` : ''}${r.known < r.of ? `The resolution is known for ${r.known} of ${r.of} sessions.` : ''}`, bars(r.list.map(([n, v, px, k]) => [n, k || v, k ? times(k) : hm(v / 60), k ? `${px === n ? '' : px + ', '}${hm(v / 60)}` : px]), c && c <= 80));
+    if (R.res) { // ranked by the time you played in it, and then which one had the most sessions (a Wrapped saved before that may know only the hours)
+      const r = R.res, l = byTime(r.list), max = Math.max(...l.map((x) => x[3] || 0)), [c, most] = r.most || [max, max ? l.filter((x) => x[3] === max).map((x) => x[0]) : []], times = (n) => `${n} ${n === 1 ? 'session' : 'sessions'}`;
+      page('', `You played mostly in ${esc(l[0][0])}`, `${!c || l.length < 2 || (c < 2 && most.length > 1) ? '' : most.length === 1 ? `The most sessions were ${most[0] === l[0][0] ? 'there too' : `in ${esc(most[0])}`}: ${c} of ${r.known}. ` : most.length < 4 ? `${and(most.map(esc))} had the most sessions, ${c} each. ` : ''}${r.known < r.of ? `The resolution is known for ${r.known} of ${r.of} sessions.` : ''}`, bars(l.map(([n, v, px, k]) => [n, v, hm(v / 60), k ? `${px === n ? '' : px + ', '}${times(k)}` : px])));
     }
     if (R.fps) {
       const f = R.fps, lo = Math.min(...f.line), hi = Math.max(...f.line);

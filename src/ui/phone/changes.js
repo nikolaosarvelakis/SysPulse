@@ -1,6 +1,14 @@
 // What each version of the phone app brought, newest first. The app shows it (Settings, "What changed"), and android/build.js puts the newest
 // ones next to the APK, so an older app can show what the update brings before you take it. **bold** works. v: the version, d: its day
 (typeof module === 'undefined' ? window : module.exports).CHANGES = [
+  { v: '1.2.4', d: '2026-12-27', items: [
+    '**Refreshes by itself:** the phone asks your PC also while the app is closed, every 10 minutes or every hour, so it opens with new numbers.',
+    '**The name of your PC at the top,** and next to it when its numbers were last updated.',
+    '**Remove a device:** in Settings, with the x next to its name.',
+    '**The fourth chart is yours:** in a session, choose what it shows instead of the power.',
+    '**Rate my parts:** a switch in Specs that shows how each part fits the rest of the PC.',
+    '**Wrapped:** resolutions are ranked by the hours you played, and it says which one had the most sessions.',
+  ] },
   { v: '1.2.3', d: '2026-12-25', items: [
     '**Wrapped:** the average temperatures have their page also with only a few sessions, day by day.',
   ] },

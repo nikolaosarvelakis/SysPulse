@@ -56,6 +56,9 @@ final class Link {
         }
     }
 
+    /** The way to one of the known PCs, also when another one is chosen. */
+    Link(SharedPreferences saved, String id) { this.saved = saved; synchronized (LOCK) { pc = find(id); } }
+
     // ---- the PCs this phone knows
     private JSONArray list() { try { return new JSONArray(saved.getString("pcs", "[]")); } catch (Exception e) { return new JSONArray(); } }
     private Pc find(String id) {
@@ -113,6 +116,9 @@ final class Link {
 
     /** This phone was removed on the PC, or its user disconnected it. The other PCs stay. */
     void forget() { synchronized (LOCK) { Pc p = pc; pc = null; next = null; if (p != null) drop(p.pin); } }
+
+    /** One PC goes from this phone, the chosen one or another. */
+    void remove(String id) { if (id.equals(id())) { forget(); return; } synchronized (LOCK) { Pc p = find(id); if (p != null) drop(p.pin); } }
 
     void scanned(JSONArray hosts, int port, String pin) throws Exception { next = make(hosts, port, pin); }
 

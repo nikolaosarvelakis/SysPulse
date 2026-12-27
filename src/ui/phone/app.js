@@ -21,7 +21,8 @@ let details = kept.details || {}; // sessions with their charts
 let bat = kept.bat || null; // the battery of the laptop, when the phone last saw it: { pct, ac, t }
 let view = mem('view') === 'now' ? 'now' : 'all', sort = { by: 'date', up: false, games: false, ...mem('sort') }, openGame = null;
 let live = null, online = null, trail = [], page = 0, find = '', week = 0, day = null, allGames = false, allApps = false, appsOf = 'day', allRecords = false, sheet = null;
-const keep = () => Link.save({ data, details, bat });
+let told = '';
+const keep = () => { Link.save({ data, details, bat }); if (!native?.known || !data || Link.leaving) return; const k = JSON.stringify(Object.fromEntries(Object.entries(details).map(([id, d]) => [id, d.mark]))); if (k !== told) native.known((told = k)); };
 
 // ---------- words and numbers
 const isF = () => data?.unit === 'F', tv = (c) => (isF() ? (c * 9) / 5 + 32 : c), TU = () => (isF() ? '°F' : '°C');
@@ -205,17 +206,19 @@ const pages = {
   },
   specs() {
     const s = data.specs, kv = (o) => { const r = Object.entries(o).filter(([, v]) => v != null && v !== '' && v !== false); return r.length ? `<dl class="kv">${r.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''; };
-    const one1 = (n, body) => (body ? [card(n, n, `<h2>${n}</h2>${body}`)] : []);
+    const R = (mem('rate') && data.rate) || {}, DOTS = { good: 'Fits the rest', mid: 'A bit behind', bad: 'Holds the rest back' };
+    const one1 = (n, body, r) => (body ? [card(n, n, r ? `<h2>${n}<i class="rd ${r.lvl}"></i></h2><p class="why ${r.lvl}">${esc(r.why)}</p>${body}` : `<h2>${n}</h2>${body}`)] : []);
     if (!s) return '<h1>Specs</h1><div class="card empty">The PC is still reading its parts. Look again in a moment.</div>';
     const gb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)} TB` : `${Math.round(n)} GB`), ghz = (m) => (m ? `${(m / 1000).toFixed(1)} GHz` : null), known = (x) => (x && !/unknown|to be filled|default string|o\.e\.m/i.test(x) ? x : null);
     const mods = s.ram?.modules || [], one = mods[0] || {};
-    return `<h1>Specs</h1><p class="sub">${esc([known(s.board?.model), s.os?.name?.replace('Microsoft ', '')].filter(Boolean).join(', '))}</p>` + grid('specs', [
-      ...one1('Processor', kv({ Name: clean(s.cpu?.name), Cores: s.cpu?.cores && `${s.cpu.cores}${s.cpu.threads ? `, ${s.cpu.threads} threads` : ''}`, 'Base speed': ghz(s.cpu?.baseMHz), Cache: s.cpu?.l3KB && `${Math.round(s.cpu.l3KB / 1024)} MB L3`, Socket: s.cpu?.socket })),
-      ...one1('Graphics card', (s.gpus || []).map((g) => kv({ Name: clean(g.name), Memory: g.vramGB && `${Math.round(g.vramGB)} GB`, Driver: /nvidia/i.test(g.name) && /^\d+\.\d+\.\d+\.\d+$/.test(g.driver || '') ? g.driver.replace(/\./g, '').slice(-5).replace(/(\d{3})(\d{2})/, '$1.$2') : g.driver, 'Driver date': g.driverDate && date(g.driverDate, { day: 'numeric', month: 'short', year: 'numeric' }) })).join('<h3></h3>')),
-      ...one1('RAM', kv({ Size: s.ram?.totalGB && `${s.ram.totalGB} GB`, Type: known(s.ram?.type), Speed: (one.configured || one.speed) && `${one.configured || one.speed} MT/s`, Sticks: mods.length && (new Set(mods.map((m) => m.sizeGB)).size === 1 ? `${mods.length} × ${one.sizeGB} GB` : mods.map((m) => m.sizeGB + ' GB').join(' + ')), Model: known(one.part?.trim()) })),
-      ...one1('Motherboard', kv({ Maker: known(s.board?.maker), Model: known(s.board?.model), BIOS: s.board?.bios, 'BIOS date': s.board?.biosDate && date(s.board.biosDate, { day: 'numeric', month: 'short', year: 'numeric' }) })),
-      ...one1('Drives', kv(Object.fromEntries((s.drives || []).map((d, i) => [esc(clean(d.name)) + '​'.repeat(i), [gb(d.sizeGB), d.bus, d.type].filter(Boolean).join(', ')])))),
-      ...one1((s.displays || []).length > 1 ? 'Screens' : 'Screen', kv(Object.fromEntries((s.displays || []).map((d, i) => [esc(d.label || `Screen ${i + 1}`) + '​'.repeat(i), `${d.width} × ${d.height}${d.hz ? `, ${d.hz} Hz` : ''}`])))),
+    const on = !!mem('rate'), can = data.rate && Object.keys(data.rate).length > 0; // (a SysPulse on the PC from before this does not send it)
+    return `<div class="ptop"><div><h1>Specs</h1><p class="sub">${esc([known(s.board?.model), s.os?.name?.replace('Microsoft ', '')].filter(Boolean).join(', '))}</p></div>${can ? `<label class="sw"><span>Rate my parts</span><input type="checkbox" role="switch" id="rate"${on ? ' checked' : ''}><i></i></label>` : ''}</div>${can && on ? `<p class="dots3">${Object.entries(DOTS).map(([k, n]) => `<span><i class="rd ${k}"></i>${n}</span>`).join('')}</p>` : ''}` + grid('specs', [
+      ...one1('Processor', kv({ Name: clean(s.cpu?.name), Cores: s.cpu?.cores && `${s.cpu.cores}${s.cpu.threads ? `, ${s.cpu.threads} threads` : ''}`, 'Base speed': ghz(s.cpu?.baseMHz), Cache: s.cpu?.l3KB && `${Math.round(s.cpu.l3KB / 1024)} MB L3`, Socket: s.cpu?.socket }), R.cpu),
+      ...one1('Graphics card', (s.gpus || []).map((g) => kv({ Name: clean(g.name), Memory: g.vramGB && `${Math.round(g.vramGB)} GB`, Driver: /nvidia/i.test(g.name) && /^\d+\.\d+\.\d+\.\d+$/.test(g.driver || '') ? g.driver.replace(/\./g, '').slice(-5).replace(/(\d{3})(\d{2})/, '$1.$2') : g.driver, 'Driver date': g.driverDate && date(g.driverDate, { day: 'numeric', month: 'short', year: 'numeric' }) })).join('<h3></h3>'), R.gpu),
+      ...one1('RAM', kv({ Size: s.ram?.totalGB && `${s.ram.totalGB} GB`, Type: known(s.ram?.type), Speed: (one.configured || one.speed) && `${one.configured || one.speed} MT/s`, Sticks: mods.length && (new Set(mods.map((m) => m.sizeGB)).size === 1 ? `${mods.length} × ${one.sizeGB} GB` : mods.map((m) => m.sizeGB + ' GB').join(' + ')), Model: known(one.part?.trim()) }), R.ram),
+      ...one1('Motherboard', kv({ Maker: known(s.board?.maker), Model: known(s.board?.model), BIOS: s.board?.bios, 'BIOS date': s.board?.biosDate && date(s.board.biosDate, { day: 'numeric', month: 'short', year: 'numeric' }) }), R.board),
+      ...one1('Drives', kv(Object.fromEntries((s.drives || []).map((d, i) => [esc(clean(d.name)) + '​'.repeat(i), [gb(d.sizeGB), d.bus, d.type].filter(Boolean).join(', ')]))), R.drives),
+      ...one1((s.displays || []).length > 1 ? 'Screens' : 'Screen', kv(Object.fromEntries((s.displays || []).map((d, i) => [esc(d.label || `Screen ${i + 1}`) + '​'.repeat(i), `${d.width} × ${d.height}${d.hz ? `, ${d.hz} Hz` : ''}`]))), R.screen),
       ...one1('Windows', kv({ Version: s.os?.name?.replace('Microsoft ', ''), Update: s.os?.version, Build: s.os?.build, Installed: s.os?.installed && date(s.os.installed, { day: 'numeric', month: 'short', year: 'numeric' }) })),
     ]);
   },
@@ -250,14 +253,16 @@ function paint(all, only) {
   TABS.forEach(([id], i) => { if (only && only !== id) return; const el = $('#p-' + id), h = id === 'settings' && sliding ? el.dataset.h : pages[id](); if (!all && el.dataset.h === h) return; if (id === 'sessions' && document.activeElement?.id === 'find') { $('#list').innerHTML = list(); return; } el.dataset.h = h; el.innerHTML = h; if (all && i === page) grow(el); });
   fillNow(); plots(); if (editing) editBar(); editBtn(); says();
 }
-const batWords = () => `Your laptop had ${bat.pct}% on ${date(bat.t)} at ${time(bat.t)}, ${bat.ac ? 'plugged in' : 'on battery'}.`;
+const updAt = () => { const d = new Date(data.at); return (keyOf(d) === keyOf(new Date()) ? '' : `${d.getDate()}/${d.getMonth() + 1} `) + time(data.at); };
+const batWords = () => !(data?.laptop && bat) ? `Your PC last answered ${when(data.at).replace(/^[TY]/, (c) => c.toLowerCase())} at ${time(data.at)}.` : `Your laptop had ${bat.pct}% on ${date(bat.t)} at ${time(bat.t)}, ${bat.ac ? 'plugged in' : 'on battery'}.`;
 const grow = (el) => { el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); setTimeout(() => el.classList.remove('go'), 1500); };
 function says() {
   const on = online === true, l = $('#link');
   const word = online == null ? 'Looking for the PC' : on ? (live?.rec ? 'Recording' : 'Connected') : 'PC not found'; if (l.textContent !== word) l.innerHTML = `<span>${word}</span>`; l.className = 'link' + (on ? ' on' : online === false ? ' off' : ''); // (a dot: green, red without the PC, grey while it looks for it)
   const s = $('#nowSub'); if (s) s.textContent = on && live ? (live.rec ? 'Live from your PC, recording now' : 'Live from your PC') : on ? 'Waiting for the first reading' : online == null ? 'Looking for the PC' : 'The PC is off or on another network';
-  // a laptop: how much battery it had when the phone last saw it. A desktop has nothing here.
-  const b = $('#bat'), has = !!(data?.laptop && bat); b.hidden = !has; $('.top').classList.toggle('lap', has);
+  // when the numbers are from. A laptop: how much battery it had then
+  const b = $('#bat'), has = !!(data?.laptop && bat); b.hidden = !data?.at; $('.top').classList.toggle('lap', has);
+  if (!has && data?.at) { const h = `<span class="ago"><small>Updated</small><b>${updAt()}</b></span>`; if (b.dataset.h !== h) { b.dataset.h = h; b.innerHTML = h; } b.classList.remove('low'); b.setAttribute('aria-label', batWords()); }
   if (has) { const d = new Date(bat.t), h = `<svg viewBox="0 0 26 14" width="24" height="13" aria-hidden="true"><rect x="1" y="1" width="21" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3.4" y="3.4" width="${(16.2 * bat.pct) / 100}" height="7.2" rx="1.4" fill="currentColor"/><path d="M24 5v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span><b>${bat.pct}%</b><small>${d.getDate()}/${d.getMonth() + 1} ${time(bat.t)}</small></span>`; if (b.dataset.h !== h) { b.dataset.h = h; b.innerHTML = h; } b.classList.toggle('low', bat.pct <= 20 && !bat.ac); b.setAttribute('aria-label', batWords()); }
 }
 
@@ -282,11 +287,23 @@ async function askAll() {
   const r = await Link.json('/api/all' + (data?.rev ? '?rev=' + data.rev : '')); busyAll = false;
   if (r.status !== 200) return; lastAll = Date.now();
   const first = !data;
-  if (r.body.same) { data.at = r.body.at; } else { const had = data; data = r.body;
-    if (had && data.up < 90) { if (!data.specs && had.specs) { data.specs = had.specs; data.rev = ''; } if (had.fans.list.length > data.fans.list.length) { data.fans = had.fans; data.rev = ''; } }
-    const ids = new Set(data.sessions.map((s) => s.id)); for (const k in details) if (!ids.has(k)) delete details[k]; applyLook(); first ? start() : paint(); }
+  if (r.body.same) { data.at = r.body.at; says(); } else { take(r.body); applyLook(); first ? start() : paint(); }
   aboutDevice(); keep(); if (sheet?.id && !details[sheet.id]) openSession(sheet.id, true);
   bring(); news(); homeBoxes();
+}
+function take(all) {
+  const had = data; data = all;
+  if (had && data.up < 90) { if (!data.specs && had.specs) { data.specs = had.specs; data.rate = had.rate; data.rev = ''; } if (had.fans.list.length > data.fans.list.length) { data.fans = had.fans; data.rev = ''; } }
+  const ids = new Set(data.sessions.map((s) => s.id)); for (const k in details) if (!ids.has(k)) delete details[k];
+}
+// what the phone brought by itself while the app was closed (Fresh.java)
+let brought = 0;
+function takeFresh() {
+  const f = Link.fresh(brought); if (!f) return false; brought = f.at;
+  const newest = !!f.all && !(data?.at >= f.all.at); if (newest) take(f.all); if (!data) return false;
+  const b = f.live?.battery; if (b?.pct != null && f.live.laptop !== false && !(bat?.t >= f.live.t)) bat = { ...b, t: f.live.t };
+  for (const s of data.sessions) { const d = f.got?.[s.id]; if (d && d.mark === mark(s) && details[s.id]?.mark !== d.mark) details[s.id] = d; }
+  keep(); return newest;
 }
 // the widgets on the home screen get what is new right away, in the colours of the app
 async function homeBoxes() {
@@ -313,7 +330,7 @@ async function bring() {
   if (bringing) return; bringing = true;
   try { for (const s of data.sessions.slice(0, 40)) { if (s.live || (details[s.id] && details[s.id].mark === mark(s)) || document.hidden || !online) continue; await getSession(s.id); await new Promise((r) => setTimeout(r, 120)); } keep(); } finally { bringing = false; }
 }
-const mark = (s) => [s.name, s.secs, s.fps?.avg, s.fps?.low1].join('|');
+const mark = (s) => [s.name, s.secs, s.fps?.avg, s.fps?.low1].join('|') + (data.charts ? `|c${data.charts}` : ''); // (Fresh.java writes the same words)
 async function getSession(id) { const r = await Link.json('/api/session?id=' + encodeURIComponent(id)); if (r.status !== 200) return null; const s = data.sessions.find((x) => x.id === id); details[id] = { ...r.body, mark: s && mark(s) }; return details[id]; }
 async function news(now) { // the PC may have newer pages than this app, or a newer app
   if (!native || (!now && Date.now() - asked < 3 * 36e5)) return; asked = Date.now();
@@ -416,21 +433,32 @@ function sessionHtml(s, d) {
     ${d ? `<div id="charts"></div>${d.fans.length ? `<div class="card"><h2>Fans</h2>${d.fans.map((x) => `<div class="row"><div class="t"><b>${esc(x.name)}</b><span>Highest ${x.max} RPM</span></div><div class="n">${x.rpm}<small>RPM</small></div></div>`).join('')}</div>` : ''}${d.settings.length ? `<div class="card"><h2>Graphics settings</h2><dl class="kv">${d.settings.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : ''}`
       : '<div class="card empty wait">Getting the charts from the PC</div>'}`;
 }
-const SETS = [['FPS', [['fps', 'FPS', 's1']], '', 0, 20], ['Temperatures', [['ct', 'CPU', 's1'], ['gt', 'GPU', 's2']], '°', null, 12], ['Usage', [['cl', 'CPU', 's1'], ['gl', 'GPU', 's2']], '%', 0, 100], ['Power', [['w', 'Whole PC (estimated)', 's3']], ' W', null, 40]];
+const SETS = [['FPS', [['fps', 'FPS', 's1']], '', 0, 20], ['Temperatures', [['ct', 'CPU', 's1'], ['gt', 'GPU', 's2']], '°', null, 12], ['Usage', [['cl', 'CPU', 's1'], ['gl', 'GPU', 's2']], '%', 0, 100]];
+// the fourth one is yours to choose, from what this session has
+const FOURTH = { power: ['Power', [['w', 'Whole PC (estimated)', 's3']], ' W', null, 40], parts: ['CPU and GPU power', [['cp', 'CPU', 's1'], ['gp', 'GPU', 's2']], ' W', null, 40], low: ['1% low FPS', [['low', '1% low', 's3']], '', 0, 20], clock: ['Clock speed', [['cc', 'CPU', 's1'], ['gc', 'GPU', 's2']], ' GHz', null, 0.5],
+  vram: ['Video memory', [['vr', 'Used', 's3']], ' GB', 0, 4], ram: ['RAM usage', [['rl', 'Used', 's3']], '%', 0, 100], hot: ['GPU hottest spot', [['gh', 'GPU hottest spot', 's2']], '°', null, 12], lat: ['Latency', [['lat', 'Latency', 's3']], ' ms', 0, 10] };
+const fourths = (d) => Object.keys(FOURTH).filter((id) => FOURTH[id][1].some(([k]) => d.lines[k]));
+const fourth = (d) => { const l = fourths(d), id = mem('chart4'); return l.includes(id) ? id : l[0]; };
+// how a line is shown: [the value in the unit of the chart, digits]
+const LINE = { ct: [tv, 0], gt: [tv, 0], gh: [tv, 0], cc: [(v) => v / 1000, 2], gc: [(v) => v / 1000, 2], vr: [(v) => v / 1024, 1] }, inUnit = (k, v) => (v == null ? null : (LINE[k]?.[0] || Number)(v));
+function chartMenu(on) {
+  const h = $('.c4'), m = $('.c4menu'); m?.remove(); if (!h) return; $('.c4b', h).setAttribute('aria-expanded', !!on); if (!on) return;
+  const d = details[sheet.id], now = fourth(d); h.insertAdjacentHTML('beforeend', `<div class="c4menu">${fourths(d).map((id) => `<button data-c4="${id}" aria-pressed="${id === now}">${FOURTH[id][0]}${id === now ? icon('ok') : ''}</button>`).join('')}</div>`); $('.c4menu').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
 function charts(d) {
-  const box = $('#charts'); if (!box) return;
-  box.innerHTML = SETS.map(([name, ls, u, lo, pad], n) => {
+  const box = $('#charts'); if (!box) return; const more = fourths(d);
+  box.innerHTML = [...SETS, ...(more.length ? [FOURTH[fourth(d)]] : [])].map(([name, ls, u, lo, pad], n) => {
     const have = ls.filter(([k]) => d.lines[k]); if (!have.length) return '';
-    const conv = u === '°' ? (v) => v && tv(v) : (v) => v, left = d.parts || [];
-    return `<div class="card" data-n="${n}"><div class="head"><h2>${name}</h2><span class="sub at"></span></div><div class="key">${have.map(([k, l, c]) => `<span><i style="--c:var(--${c})"></i>${l}<b data-k="${k}"></b></span>`).join('')}${n === 0 && left.some((p) => p.k === 'menu') ? '<span><i class="sq" style="--c:rgba(var(--w),0.2)"></i>Menu, not counted</span>' : ''}${n === 0 && left.some((p) => p.k === 'scene') ? '<span><i class="sq" style="--c:rgba(var(--w),0.12)"></i>Scene, not counted</span>' : ''}</div>
-      <div class="scrub">${Charts.line({ lines: have.map(([k, , c]) => ({ v: d.lines[k].map(conv), c: `var(--${c})` })), x: [0, d.end], xl: clock, yl: (v) => v + u, w: boxW(), h: 180, lo: lo ?? undefined, hi: u === '%' ? 100 : undefined, pad, off: n === 0 ? left : [] })}</div></div>`;
+    const left = d.parts || [], ax = u.length > 2 ? '' : u; // (a long unit has no room next to the lines)
+    return `<div class="card" data-n="${n}"><div class="head">${n === 3 && more.length > 1 ? `<div class="c4"><button class="c4b" data-act="c4" aria-expanded="false" aria-label="${name}, choose another chart"><h2>${name}</h2>${icon('open')}</button>${ax === u ? '' : `<span class="sub">${u.trim()}</span>`}</div>` : `<h2>${name}</h2>`}<span class="sub at"></span></div><div class="key">${have.map(([k, l, c]) => `<span><i style="--c:var(--${c})"></i>${l}<b data-k="${k}" data-u="${u}"></b></span>`).join('')}${n === 0 && left.some((p) => p.k === 'menu') ? '<span><i class="sq" style="--c:rgba(var(--w),0.2)"></i>Menu, not counted</span>' : ''}${n === 0 && left.some((p) => p.k === 'scene') ? '<span><i class="sq" style="--c:rgba(var(--w),0.12)"></i>Scene, not counted</span>' : ''}</div>
+      <div class="scrub">${Charts.line({ lines: have.map(([k, , c]) => ({ v: d.lines[k].map((v) => inUnit(k, v)), c: `var(--${c})` })), x: [0, d.end], xl: clock, yl: (v) => +v.toFixed(2) + ax, w: boxW(), h: 180, lo: lo ?? undefined, hi: u === '%' ? 100 : name === 'Video memory' && d.vramMax ? Math.round(d.vramMax / 1024) : undefined, pad, off: n === 0 ? left : [] })}</div></div>`;
   }).join('');
   // a finger on a chart shows the values at that moment, on all of them
   $$('.scrub', box).forEach((el) => {
     const svg = $('svg', el), L = +svg.dataset.l, R = +svg.dataset.r;
     const at = (e) => { const q = svg.getBoundingClientRect(), k = Math.max(0, Math.min(1, (e.clientX - q.left - L) / (q.width - L - R))), n = Math.round(k * ((d.lines.fps || Object.values(d.lines).find(Boolean)).length - 1));
       $$('.scrub svg', box).forEach((s) => { let c = $('.cur', s); if (!c) { c = document.createElementNS('http://www.w3.org/2000/svg', 'line'); c.setAttribute('class', 'cur'); c.setAttribute('stroke', 'var(--ink)'); c.setAttribute('stroke-opacity', '0.55'); s.append(c); } const x = L + k * (s.width.baseVal.value - L - R); for (const [a, v] of [['x1', x], ['x2', x], ['y1', +s.dataset.t], ['y2', s.height.baseVal.value - s.dataset.b]]) c.setAttribute(a, v); });
-      $$('[data-k]', box).forEach((b) => { const v = d.lines[b.dataset.k][n], temp = /^[cg]t$/.test(b.dataset.k); b.textContent = v == null ? '' : Math.round(temp ? tv(v) : v) + { ct: '°', gt: '°', cl: '%', gl: '%', w: ' W', fps: '' }[b.dataset.k]; });
+      $$('[data-k]', box).forEach((b) => { const k2 = b.dataset.k, v = d.lines[k2][n]; b.textContent = v == null ? '' : inUnit(k2, v).toFixed(LINE[k2]?.[1] || 0) + b.dataset.u; });
       $$('.at', box).forEach((a) => (a.textContent = clock(k * d.end))); };
     const end = () => { $$('.cur', box).forEach((c) => c.remove()); $$('[data-k], .at', box).forEach((b) => (b.textContent = '')); };
     el.onpointerdown = at; el.onpointermove = (e) => { if (e.pointerType !== 'mouse' || e.buttons || el.matches(':hover')) at(e); }; el.onpointerup = el.onpointercancel = el.onpointerleave = end;
@@ -441,7 +469,7 @@ function widgetsHtml() {
   const every = native.pin ? native.every() : 0, have = native.added ? native.added().split(',') : []; // (those already on the home screen)
   const can = native.kinds ? native.kinds().split(',') : ['screen', 'cpu', 'gpu'];
   return `<h1 style="margin-top:28px">Home screen widgets</h1><p class="sub">Small boxes next to your apps. Each one moves and changes size on its own.</p>${native.pin ? `<div class="card" style="margin-top:0">${WIDGETS.map(([id, name, d]) => { const no = !can.includes(id); return `<div class="row"><span class="t"><b>${name}</b><span>${no ? 'Needs the newer app. Scan the code on the PC with the camera of the phone.' : d}</span></span>${have.includes(id) ? `<span class="has">${icon('ok')}Added</span>` : no ? '' : `<button class="pill" data-pin="${id}" aria-label="Add ${name}">Add</button>`}</div>`; }).join('')}
-    <h3>Refresh them</h3><div class="seg" role="group" aria-label="Refresh">${[[10, 'Every 10 min'], [60, 'Every hour']].map(([m, n]) => `<button data-every="${m}" aria-pressed="${every === m}">${n}</button>`).join('')}</div><p class="sub">Only while the PC is on and on the same Wi-Fi. Otherwise they keep the last numbers and say when they are from. Android may wait a little to save battery.</p></div>${widgetLookHtml()}`
+    ${native.fresh ? '<p class="sub" style="margin-top:12px">How often they refresh is below, under Connection.</p></div>' : `<h3>Refresh them</h3>${everySeg(every)}<p class="sub">Only while the PC is on and on the same Wi-Fi. Otherwise they keep the last numbers and say when they are from. Android may wait a little to save battery.</p></div>`}${widgetLookHtml()}`
     : '<div class="card" style="margin-top:0"><p>Widgets need the newer app. Scan the code on the PC with the camera of the phone and press <b>Get the Android app</b>. It goes over this one.</p></div>'}`;
 }
 const BACKS = [['Dark grey', '#303135'], ['Black', '#000000'], ['Night blue', '#16233f'], ['Light grey', '#dfe2e7'], ['White', '#ffffff'], ['Orange-red', '#ff5a1f'], ['Yellow', '#f2c230'], ['Green', '#2fbf6a'], ['Light blue', '#4cb8f0'], ['Purple', '#9566ff']];
@@ -477,9 +505,9 @@ function settingsHtml() {
     <div class="card"><h2>Font</h2><div class="pick">${CP_FONTS.map(([id, n, fam, , small]) => `<button data-look="font" data-v="${id}" aria-pressed="${l.font === id}" style="font-family:${fam || 'system-ui'}">${fam ? n : "The phone's own"}<span>${fam ? small : 'Default'}</span></button>`).join('')}</div></div>
     ${mine ? '<button class="btn" data-act="pcLook">Use the look of the PC</button>' : ''}
     ${native ? widgetsHtml() : ''}
-    <h1 style="margin-top:28px">Connection</h1><p class="sub">${online ? 'Connected to your PC.' : 'The PC is not found right now.'} ${data?.at ? `Last refreshed ${when(data.at).toLowerCase()}, ${time(data.at)}.` : ''}</p>
-    ${native?.devices ? `<div class="card devs" style="margin-top:0"><h2>Choose device</h2><p class="sub">The app and the widgets show the PC you choose.</p>${deviceRows()}<button class="btn" data-act="scan">Add another PC</button></div>` : ''}
-    <div class="card"${native?.devices ? '' : ' style="margin-top:0"'}><p>The phone reads from SysPulse on your PC over your own Wi-Fi. It cannot change anything there, and your numbers never go to the internet.${native?.newest ? ' The app only asks GitHub if there is a newer version of itself.' : ''}</p>${native && !native.devices ? '<button class="btn" data-act="scan">Scan a new code</button>' : ''}<button class="btn" data-act="forget">${forgetWords()}</button></div>`;
+    <h1 style="margin-top:28px">Connection</h1><p class="sub">${online ? 'Connected to your PC.' : 'The PC is not found right now.'}</p>
+    ${native?.devices ? `<div class="card devs" style="margin-top:0"><h2>Choose device</h2><p class="sub">The app and the widgets show the PC you choose.</p>${deviceRows(!!native.remove)}<button class="btn" data-act="scan">Add another PC</button></div>` : ''}${native?.fresh ? refreshCard() : ''}
+    <div class="card"${native?.devices ? '' : ' style="margin-top:0"'}><p>The phone reads from SysPulse on your PC over your own Wi-Fi. It cannot change anything there, and your numbers never go to the internet.${native?.newest ? ' The app only asks GitHub if there is a newer version of itself.' : ''}</p>${native && !native.devices ? '<button class="btn" data-act="scan">Scan a new code</button>' : ''}${native?.remove ? '' : `<button class="btn" data-act="forget">${forgetWords()}</button>`}</div>`;
 }
 const forgetWords = () => { const l = Link.devices(); return l.length > 1 ? `Remove ${esc(devName(l.find((d) => d.on) || l[0]))} from this phone` : 'Disconnect this phone'; };
 
@@ -490,14 +518,26 @@ function aboutDevice() { // its parts, so you know which is which
   const all = mem('devices') || {}, about = { parts: [s?.cpu?.name, s?.gpus?.[0]?.name].filter(Boolean).map((n) => clean(n).replace(/^(AMD|Intel|NVIDIA)\s+/i, '').replace(/^GeForce\s+/i, '')).join(', ') || all[d.id]?.parts || '', lap: !!data?.laptop };
   if (JSON.stringify(all[d.id]) !== JSON.stringify(about)) { const known = Link.devices().map((x) => x.id); all[d.id] = about; for (const k in all) if (!known.includes(k)) delete all[k]; mem('devices', all); }
 }
-function deviceRows() {
+let removing = null; // the PC you pressed the x of: it asks first
+function deviceRows(x) { // x: each one can be removed (Settings)
   const about = mem('devices') || {};
-  return Link.devices().map((d) => `<button class="row devrow" data-dev="${esc(d.id)}" aria-pressed="${d.on}"><span class="devic">${icon(about[d.id]?.lap ? 'lap' : 'pc')}</span><span class="t"><b>${esc(devName(d))}</b>${about[d.id]?.parts ? `<span>${esc(about[d.id].parts)}</span>` : ''}</span>${d.on ? icon('ok') : ''}</button>`).join('');
+  return Link.devices().map((d) => { const row = deviceRow(d, about); return !x ? row : removing === d.id ? `<div class="row rmask"><span class="t"><b>Remove ${esc(devName(d))}?</b><span>Its numbers leave this phone. Nothing changes on the PC.</span></span><span class="do"><button class="pill" data-remove="">Keep</button><button class="pill bad" data-gone="${esc(d.id)}">Remove</button></span></div>` : `<div class="devline">${row}<button class="round" data-remove="${esc(d.id)}" aria-label="Remove ${esc(devName(d))} from this phone">${icon('x')}</button></div>`; }).join('');
 }
-// the name at the top opens the list, when there is something to choose
+function removeDevice(id) {
+  const d = Link.devices().find((q) => q.id === id); removing = null; if (!d) return openLook();
+  if (d.on) { Link.forget(); const next = Link.devices()[0]; if (next) showDevice(next.id); else location.reload(); return; }
+  native.remove(id); toast(`${devName(d)} is removed from this phone.`); devBtn(); openLook();
+}
+function refreshCard() {
+  const every = native.every();
+  return `<div class="card again"><h2>Refresh by itself</h2><p class="sub">The phone asks your PC also while the app is closed, so the app and the widgets have new numbers.</p>${everySeg(every)}<p class="sub">Only while you use the phone, so it costs almost no battery. The PC has to be on and on the same Wi-Fi. If the time at the top stays old, allow Autostart for SysPulse in the settings of the phone.</p></div>`;
+}
+const everySeg = (every) => `<div class="seg" role="group" aria-label="Refresh">${[[10, 'Every 10 min'], [60, 'Every hour']].map(([m, n]) => `<button data-every="${m}" aria-pressed="${every === m}">${n}</button>`).join('')}</div>`;
+const deviceRow = (d, about) => `<button class="row devrow" data-dev="${esc(d.id)}" aria-pressed="${d.on}"><span class="devic">${icon(about[d.id]?.lap ? 'lap' : 'pc')}</span><span class="t"><b>${esc(devName(d))}</b>${about[d.id]?.parts ? `<span>${esc(about[d.id].parts)}</span>` : ''}</span>${d.on ? icon('ok') : ''}</button>`;
+// the name at the top is the PC you see. It opens the list, when there is something to choose
 function devBtn() {
   const l = Link.devices(), d = l.find((x) => x.on), b = $('#dev'), on = l.length > 1 && !!d; b.disabled = !on; $('.top').classList.toggle('many', on);
-  $('small', b).textContent = on ? devName(d) : ''; if (on) { b.setAttribute('aria-label', `Choose device, now ${devName(d)}`); b.setAttribute('aria-expanded', !$('#devs').hidden); } else { b.removeAttribute('aria-label'); b.removeAttribute('aria-expanded'); devMenu(false); }
+  const name = d ? devName(d) : mem('pc') || 'My PC'; $('b', b).textContent = name; b.classList.toggle('long', name.length > 10); b.classList.toggle('mid', name.length > 7); if (on) { b.setAttribute('aria-label', `Choose device, now ${devName(d)}`); b.setAttribute('aria-expanded', !$('#devs').hidden); } else { b.removeAttribute('aria-label'); b.removeAttribute('aria-expanded'); devMenu(false); }
 }
 function devMenu(on) {
   const m = $('#devs'); if (on === !m.hidden) return; m.hidden = !on; $('#dev').setAttribute('aria-expanded', on);
@@ -673,19 +713,22 @@ addEventListener('popstate', () => { if (Wrapped.isOpen() && !history.state?.wra
 
 // ---------- moving around
 const go = (i, smooth = true) => $('#pager').scrollTo({ left: i * innerWidth, behavior: smooth ? 'smooth' : 'instant' });
-window.nativeBack = () => { if (!$('#devs').hidden) { devMenu(false); return true; } if (Wrapped.isOpen()) { history.back(); return true; } if (editing) { setEdit(false); return true; } if (!$('#first').hidden) { if (camera || arrived.qr) { act.noScan(); return true; } return false; } if (sheet) { history.back(); return true; } if (page) { go(0); return true; } return false; };
+window.nativeBack = () => { if ($('.c4menu')) { chartMenu(false); return true; } if (!$('#devs').hidden) { devMenu(false); return true; } if (Wrapped.isOpen()) { history.back(); return true; } if (editing) { setEdit(false); return true; } if (!$('#first').hidden) { if (camera || arrived.qr) { act.noScan(); return true; } return false; } if (sheet) { history.back(); return true; } if (page) { go(0); return true; } return false; };
 const act = {
   close: () => history.back(), games: () => { allGames = !allGames; paint(); }, apps: () => { allApps = !allApps; paint(); }, weekBack: () => { week++; day = null; paint(); }, weekNext: () => { week = Math.max(0, week - 1); day = null; paint(); },
   edit: () => setEdit(!editing, true), undo, cancel: () => setEdit(false), wrap: openWrap, records: () => { allRecords = !allRecords; paint(); }, bat: () => toast(batWords()),
   scan: () => { devMenu(false); scan(); }, devices: () => devMenu($('#devs').hidden), pcLook: () => { localStorage.removeItem('syspulse:look'); openLook(); paint(true); pushLook(); },
-  update, lookNow, changes: openChanges, wAll: () => { const m = myKind(wk); for (const [k] of WIDGETS) wl.kinds[k] = { ...m }; mem('widgets', wl); pushLook(); toast('All your widgets look like this now.'); }, here: async (b) => { b.disabled = true; if (!(await connect(arrived.qr))) b.disabled = false; },
+  update, lookNow, changes: openChanges, c4: () => chartMenu(!$('.c4menu')), wAll: () => { const m = myKind(wk); for (const [k] of WIDGETS) wl.kinds[k] = { ...m }; mem('widgets', wl); pushLook(); toast('All your widgets look like this now.'); }, here: async (b) => { b.disabled = true; if (!(await connect(arrived.qr))) b.disabled = false; },
   noScan: () => { stopCamera(); arrived.qr = null; if (Link.ready() && data) { if ($('.page')) { $('#first').hidden = true; applyLook(); } else start(); askLive(); } else welcome(); },
   forget: (b) => { if (b.dataset.sure) { Link.forget(); const next = Link.devices()[0]; if (next) showDevice(next.id); else location.reload(); } else { b.dataset.sure = 1; b.textContent = Link.devices().length > 1 ? 'Press again to remove it' : 'Press again to disconnect'; setTimeout(() => { delete b.dataset.sure; b.innerHTML = forgetWords(); }, 3500); } },
 };
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!$('#devs').hidden && !e.target.closest('#devs > div, #dev')) return devMenu(false); if (!b) return;
+  const b = e.target.closest('button'); if ($('.c4menu') && !e.target.closest('.c4')) chartMenu(false); if (!$('#devs').hidden && !e.target.closest('#devs > div, #dev')) return devMenu(false); if (!b) return;
   if ('hide' in b.dataset) hideBox(b.closest('.box'));
   else if (b.dataset.dev) showDevice(b.dataset.dev);
+  else if ('remove' in b.dataset) { removing = b.dataset.remove || null; openLook(); }
+  else if (b.dataset.gone) removeDevice(b.dataset.gone);
+  else if (b.dataset.c4) { mem('chart4', b.dataset.c4); chartMenu(false); charts(details[sheet.id]); }
   else if (editing && b.closest('.box')) return; // (while you arrange, a touch on a box opens nothing)
   else if (b.dataset.show) showBox(b.dataset.show);
   else if (b.dataset.viewTo) { if (view !== b.dataset.viewTo) { setEdit(false); view = b.dataset.viewTo; mem('view', view); paint(false, 'home'); $('#p-home').scrollTop = 0; grow($('#p-home')); if (view === 'now') askLive(); } }
@@ -702,13 +745,13 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.look) { localStorage.setItem('syspulse:look', JSON.stringify({ ...applyLook(), [b.dataset.look]: b.dataset.v })); openLook(); pushLook(); }
   else if (b.dataset.w) { const { w, v } = b.dataset; if (w === 'kind') wk = v; else if (w === 'own') { wl.own = !!v; mem('widgets', wl); } else if (w === 'appsOf') { wl.appsOf = v; mem('widgets', wl); } else setKind({ [w]: v }); openLook(); if (w !== 'kind') pushLook(); }
 });
-document.addEventListener('change', (e) => { if (e.target.id === 'wa') { $('#wbars').innerHTML = wBars(); pushLook(); } });
+document.addEventListener('change', (e) => { if (e.target.id === 'rate') { mem('rate', e.target.checked); paint(false, 'specs'); } if (e.target.id === 'wa') { $('#wbars').innerHTML = wBars(); pushLook(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'wa') { setKind({ a: +e.target.value }); $('#solid').textContent = e.target.value + '%'; $('#wprev').innerHTML = widgetPreview(); } if (e.target.id === 'find') { find = e.target.value; $('#list').innerHTML = list(); } });
 // the settings are not drawn again while a finger is on the slider
 document.addEventListener('pointerdown', (e) => { sliding = e.target.id === 'wa'; }); for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => { sliding = false; });
 let wide = innerWidth;
 addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; go(page, false); paint(true); if (sheet?.id && details[sheet.id]) charts(details[sheet.id]); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { noPress(); drop(); } else { trail = []; askLive(); setTimeout(openLook, 300); updBack(); askGitHub().catch(() => {}); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { noPress(); drop(); } else { trail = []; if (takeFresh() && $('.page')) { applyLook(); paint(); } askLive(); setTimeout(openLook, 300); updBack(); askGitHub().catch(() => {}); } });
 setTimeout(() => askGitHub().catch(() => {}), 4000);
 // Back from the switch of Android: go on with the update. Back from its question without an answer: the button returns.
 // (Android tells the page only one of the two, focus or visible, and not always the same one)
@@ -731,7 +774,7 @@ function start() {
   pager.onscroll = moved; moved(); $('#first').hidden = true; devBtn(); paint(true); off();
   if (switched) { toast(switched); switched = ''; pushLook(); }
 }
-applyLook();
+takeFresh(); applyLook();
 const qr = !native && location.hash.length > 20 ? Link.read(location.href) : null;
 if (qr) { history.replaceState(null, '', '/'); setTimeout(() => arrived(qr), 700); }
 else if (!Link.ready()) setTimeout(() => joining() || welcome(), native ? 1300 : 700);

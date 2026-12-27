@@ -6,11 +6,13 @@ const { friendlyName } = require('./gamesettings');
 const { autoName } = require('./store');
 const { dayKey } = require('./usage');
 const Wrapped = require('./ui/wrap');
+const PartRate = require('./ui/rate');
 
 const r1 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
 const r0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
 const avgMax = (x) => (x && x.avg != null ? [r1(x.avg), r1(x.max)] : null);
 const POINTS = 240; // a phone chart has no room for more
+const CHARTS = 2; // raise it when session() sends more lines: the phones then ask again for the sessions they keep
 const DAYS_WITH_HOURS = 92; // the hours of each day are sent for the last three months, the totals for all of them
 
 // { store, peaks, curves, screenTime, sensors, last(), specs(), rec(), version, newest() -> the newest version there is, null when it is not known }
@@ -90,7 +92,10 @@ class PhoneData {
     const { f, ...rest } = it;
     return {
       ...rest, fps: this._fps(it), all: f.all, step, end,
-      lines: { fps: line('fps'), low: line('low'), ct: line('ct'), gt: line('gt'), cl: line('cl'), gl: line('gl'), w: it.w ? line('sp') : null },
+      lines: { fps: line('fps'), low: line('low'), ct: line('ct'), gt: line('gt'), cl: line('cl'), gl: line('gl'), w: it.w ? line('sp') : null,
+        // (for the chart you choose on the phone)
+        cp: line('cp'), gp: line('gp'), cc: line('cc'), gc: line('gc'), rl: line('rl'), vr: line('vr'), lat: line('lat'), gh: line('gh') },
+      vramMax: r0(m.vramTotal ?? null),
       parts: [...menus, ...scenes].filter((p) => p.off).map(({ a, b, k }) => ({ a, b, k })),
       fans, settings: items.slice(0, 40).map((x) => [String(x.k), String(x.v)]),
     };
@@ -167,14 +172,17 @@ class PhoneData {
     return { ...sp, system: { laptop: !!sp.system?.laptop }, corsairUsb: undefined, network: undefined, ...(sp.network ? { network: sp.network.map((n) => ({ name: n.name })) } : {}) };
   }
 
+  // the dots of "Rate my parts", the same as on the Specs page of the PC
+  _rate(specs) { try { return specs && PartRate.rate(specs, this._laptop()); } catch { return null; } }
+
   async all() {
     await this.readSessions();
-    const c = this.store.settings, sessions = this._list(), screen = this.screen();
+    const c = this.store.settings, sessions = this._list(), screen = this.screen(), specs = await this._specs();
     if (this.wrap) this._yearsEnded({ sessions, screen, peaks: this.peaks.get().top, log: this.wrap.get() });
     const body = {
       look: { app: c.appColor || 'standard', accent: c.accent || 'ember', font: c.font || 'bahnschrift' }, unit: c.tempUnit === 'F' ? 'F' : 'C',
       limits: c.tempLimits || null, version: this.version, newest: this.newest?.() || null, laptop: this._laptop(),
-      peaks: this.peaks.get(), sessions, screen, wrap: this.wrapLog(), fans: this.fans(), specs: await this._specs(),
+      peaks: this.peaks.get(), sessions, screen, wrap: this.wrapLog(), fans: this.fans(), specs, rate: this._rate(specs), charts: CHARTS,
     };
     // (what moves every second is not part of the "did anything change" mark)
     const still = JSON.stringify({ ...body, fans: { ...body.fans, list: body.fans.list.map(({ rpm, pct, ...f }) => f) } });
