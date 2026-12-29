@@ -8,7 +8,7 @@
   --w: 255, 255, 255; --good-t: #5fd35f; --mid-t: #e8c04a; --bad-t: #f08080;
   --tile-a: #4b4c52; --tile-b: #3c3d42; --tile-l: #b9b9b4; --card-a: #36373c; --card-b: #303135;
   --nav: #a7a7a2; --nav-on: #fff; --shade: rgba(0, 0, 0, 0.35); --sw-off: #3a3a37; --pop: #2b2b29;
-  --gap: 12px; --side-pad: 14px; --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --roof: env(safe-area-inset-top, 0px); --floor: env(safe-area-inset-bottom, 0px); --gap: 12px; --side-pad: 14px; --out: cubic-bezier(0.16, 1, 0.3, 1);
   font-family: var(--font, system-ui, sans-serif); font-size-adjust: var(--font-adj, none);
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
@@ -23,7 +23,7 @@ svg { display: block; flex: none; }
 ::selection { background: rgba(var(--accent-rgb), 0.4); }
 
 /* top bar, like the PC app's */
-.top { min-width: 0; display: flex; align-items: center; gap: 10px; height: calc(54px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--side-pad) 0; background: var(--side); }
+.top { min-width: 0; display: flex; align-items: center; gap: 10px; height: calc(54px + var(--roof)); padding: var(--roof) var(--side-pad) 0; background: var(--side); }
 .top img { border-radius: 6px; }
 .edit { position: relative; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -5px; flex: none; } .edit .ic { width: 17px; height: 17px; }
 .edit::before { content: ''; position: absolute; inset: 5px; border-radius: 11px; border: 1px solid currentColor; opacity: 0.28; } .editing .edit::before { opacity: 0.8; }
@@ -32,7 +32,7 @@ svg { display: block; flex: none; }
 .dev { flex: 0 1 auto; min-width: 0; min-height: 44px; text-align: left; color: inherit; } .dev:disabled { opacity: 1; color: inherit; } .dev b { display: block; font-size: 18px; line-height: 1.2; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } :is(.dev.long, .top.lap .dev.mid) b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 1.15; }
 /* more than one PC: a touch on its name opens the list */
 .many .dev { position: relative; padding-right: 15px; } .many .dev::after { content: ''; position: absolute; right: 3px; top: calc(50% - 5px); width: 6px; height: 6px; color: var(--muted); border: solid currentColor; border-width: 0 1.6px 1.6px 0; rotate: 45deg; }
-.devmenu { position: fixed; inset: calc(54px + env(safe-area-inset-top)) 0 0; z-index: 4; background: rgba(0, 0, 0, 0.5); animation: fade 0.15s; } .devmenu > div { max-height: 100%; overflow-y: auto; margin: 6px var(--side-pad) 0; max-width: 400px; padding: 16px 16px 6px; border-radius: 22px; background: var(--menu, var(--card-b)); border: 1px solid rgba(var(--w), 0.12); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); animation: drop 0.22s var(--out); transform-origin: 20% 0; } @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(0.97); } }
+.devmenu { position: fixed; inset: calc(54px + var(--roof)) 0 0; z-index: 4; background: rgba(0, 0, 0, 0.5); animation: fade 0.15s; } .devmenu > div { max-height: 100%; overflow-y: auto; margin: 6px var(--side-pad) 0; max-width: 400px; padding: 16px 16px 6px; border-radius: 22px; background: var(--menu, var(--card-b)); border: 1px solid rgba(var(--w), 0.12); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); animation: drop 0.22s var(--out); transform-origin: 20% 0; } @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(0.97); } }
 .devrow { width: 100%; text-align: left; } .devrow .devic { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 12px; background: rgba(var(--w), 0.08); } .devrow .t :is(b, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .devrow > .ic { color: var(--accent); stroke-width: 2.4; } .devs .sub + .row, .devs h2 + .row, .devmenu h2 + .row { border-top: 0; }
 .link { position: relative; margin: 0 -2px 0 -6px; padding: 0 4px; flex: none; } .link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .link::before { content: ''; display: block; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); }
@@ -162,10 +162,10 @@ h1 + .sub { margin-bottom: 16px; }
 .kv + h3 { margin-top: 16px; } h3 { font-size: 14.5px; font-weight: 600; margin-top: 12px; }
 
 /* bottom menu: the open page's button runs into the page, like the left menu of the PC app */
-nav { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: calc(66px + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom); background: var(--side); }
+nav { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: calc(66px + var(--floor)); padding: 0 8px var(--floor); background: var(--side); }
 nav button { position: relative; z-index: 1; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--nav); font-size: 12px; font-weight: 600; white-space: nowrap; transition: color 0.2s; }
 nav button.on { color: var(--nav-on); }
-nav .tab { position: absolute; left: 8px; top: 0; bottom: calc(6px + env(safe-area-inset-bottom)); width: calc((100% - 16px) / 5); will-change: transform; }
+nav .tab { position: absolute; left: 8px; top: 0; bottom: calc(6px + var(--floor)); width: calc((100% - 16px) / 5); will-change: transform; }
 nav .tab span { position: absolute; inset: 0 2px; background: var(--page); border-radius: 0 0 20px 20px; }
 nav .tab span::before, nav .tab span::after { content: ''; position: absolute; top: 0; width: 14px; height: 14px; }
 nav .tab span::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 13.5px, var(--page) 14px); } nav .tab span::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 13.5px, var(--page) 14px); }
@@ -179,7 +179,7 @@ nav .tab span::before { right: 100%; background: radial-gradient(circle at 0 100
 :root[data-glass] body > main { grid-area: 1 / 1 / -1 / 1; border: 0; background: none; }
 :root[data-glass] body > .top, :root[data-glass] body > nav { position: relative; z-index: 3; grid-column: 1; background: rgba(13, 13, 15, 0.62); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); }
 :root[data-glass] body > .top { grid-row: 1; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.13); } :root[data-glass] body > nav { grid-row: 3; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13); }
-:root[data-glass] .page { padding-top: calc(72px + env(safe-area-inset-top)); padding-bottom: calc(92px + env(safe-area-inset-bottom)); } :root[data-glass] .editing .page { padding-bottom: 240px; }
+:root[data-glass] .page { padding-top: calc(72px + var(--roof)); padding-bottom: calc(92px + env(safe-area-inset-bottom)); } :root[data-glass] .editing .page { padding-bottom: 240px; }
 :root[data-glass] :is(.tile, .card) { border-color: rgba(255, 255, 255, 0.13); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
 :root[data-glass] nav .tab span { background: rgba(255, 255, 255, 0.2); } :root[data-glass] nav button.on { color: #fff; }
 :root[data-glass] :is(.sheet, .first, .splash) { background: var(--frost); } :root[data-glass] .editbar { background: #141417; } :root[data-glass] .devmenu { --menu: #1b1c1f; }
@@ -188,7 +188,7 @@ nav .tab span::before { right: 100%; background: radial-gradient(circle at 0 100
 /* a session, or the look: over the page, comes in from the right */
 .sheet { position: fixed; inset: 0; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--page); animation: in 0.34s var(--out); }
 .sheet.out { animation: out 0.2s ease-in forwards; } @keyframes in { from { transform: translateX(100%); } } @keyframes out { to { transform: translateX(100%); } }
-.sheet .bar { display: flex; align-items: center; gap: 4px; padding: calc(5px + env(safe-area-inset-top)) var(--side-pad) 5px 4px; background: var(--side); min-height: 54px; } .sheet .bar b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet .bar { display: flex; align-items: center; gap: 4px; padding: calc(5px + var(--roof)) var(--side-pad) 5px 4px; background: var(--side); min-height: 54px; } .sheet .bar b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet .body { overflow-y: auto; overscroll-behavior: contain; padding: 18px var(--side-pad) calc(30px + env(safe-area-inset-bottom)); scrollbar-width: none; }
 
 /* look */
@@ -217,11 +217,11 @@ nav .tab span::before { right: 100%; background: radial-gradient(circle at 0 100
 input[type="range"] { display: block; width: 100%; height: 40px; margin-top: 4px; accent-color: var(--accent); touch-action: pan-y; }
 
 /* first time */
-.first { position: fixed; inset: 0; z-index: 6; overflow-y: auto; background: var(--page); display: grid; align-content: safe center; padding: calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom)); } .first > div { width: 100%; max-width: 420px; margin: auto; }
+.first { position: fixed; inset: 0; z-index: 6; overflow-y: auto; background: var(--page); display: grid; align-content: safe center; padding: calc(24px + var(--roof)) 22px calc(24px + env(safe-area-inset-bottom)); } .first > div { width: 100%; max-width: 420px; margin: auto; }
 .steps { margin: 0; padding-left: 20px; color: var(--ink-2); } .steps li { padding: 4px 0 4px 4px; } .steps b { color: var(--ink); }
 .first img { border-radius: 18px; margin-bottom: 18px; display: block; } .first h1 { margin-bottom: 10px; } .first ol { margin: 14px 0 6px; padding-left: 22px; color: var(--ink-2); } .first li { padding: 4px 0 4px 4px; } .first li b { color: var(--ink); }
 /* the very first screen: a drawing, what to do, and the button where the thumb is */
-.first.hi { align-content: stretch; padding-top: calc(16px + env(safe-area-inset-top)); } .hi > div { display: flex; flex-direction: column; min-height: 100%; margin: 0 auto; }
+.first.hi { align-content: stretch; padding-top: calc(16px + var(--roof)); } .hi > div { display: flex; flex-direction: column; min-height: 100%; margin: 0 auto; }
 .hello { width: 100%; height: min(372px, 44dvh); min-height: 190px; margin: 10px 0 28px; } .hi:has(.devs) .hello { height: 25dvh; margin-bottom: 20px; } .hi p { text-wrap: pretty; } .hi h1 { font-size: 29px; line-height: 1.14; letter-spacing: -0.02em; text-wrap: balance; max-width: 11em; } .hi p { font-size: 16px; line-height: 1.45; color: var(--ink-2); } .hi p + p { margin-top: 8px; } .hi p b { color: var(--ink); }
 .hi .foot { margin-top: auto; padding-top: 22px; } .hi .btn.go { min-height: 56px; border-radius: 28px; font-size: 17px; margin-top: 0; } .hi .say:not(:empty) { margin: 0 0 12px; } .hi .wifi { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--muted); } .wifi .ic { width: 18px; height: 18px; }
 .waves path { stroke-dasharray: 1 2; animation: draw 1s cubic-bezier(0.6, 0, 0.2, 1) 0.15s both; } .waves path:nth-child(2) { animation-delay: 0.25s; } .waves path:nth-child(3) { animation-delay: 0.35s; } .aim { transform-box: fill-box; transform-origin: center; animation: aim 0.5s var(--out) 1.1s backwards; } @keyframes aim { from { opacity: 0; transform: scale(1.35); } }
@@ -257,5 +257,15 @@ input[type="range"] { display: block; width: 100%; height: 40px; margin-top: 4px
 .why { margin-top: 5px; font-size: 13.5px; line-height: 1.4; } .why.good { color: var(--good-t); } .why.mid { color: var(--mid-t); } .why.bad { color: var(--bad-t); }
 .dots3 { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -4px 0 14px; font-size: 12.5px; color: var(--muted); } .dots3 .rd { width: 9px; height: 9px; margin: 0 6px 0 0; }
 /* the picture of the Wrapped on an iPhone: hold it */
-.holdpng { position: fixed; inset: 0; z-index: 960; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; gap: 14px; padding: calc(18px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom)); background: #0b0b0d; color: #f0efec; text-align: center; }
+.holdpng { position: fixed; inset: 0; z-index: 960; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; gap: 14px; padding: calc(18px + var(--roof)) 18px calc(18px + env(safe-area-inset-bottom)); background: #0b0b0d; color: #f0efec; text-align: center; }
 .holdpng img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 14px; user-select: auto; -webkit-user-select: auto; -webkit-touch-callout: default; } .holdpng .btn { width: 100%; }
+
+/* The icon on an iPhone's Home Screen (html.icon). iOS 26 blurs the top of such a page, over the PC's name too, unless a plain fixed strip
+   taller than 10px stands there and the status bar is not see-through (index.html); it then paints the bar in the strip's color.
+   The strip is empty, so everything starts under it. The menu also sits closer to the home line, as in other iPhone apps. */
+.roof { display: none; }
+.icon { --roof: max(env(safe-area-inset-top, 0px), 12px); --floor: max(env(safe-area-inset-bottom, 0px) - 14px, 0px); }
+.icon, .icon body { height: min(100vh, calc(100dvh + env(safe-area-inset-top, 0px))); } /* (some versions open it one status bar too short) */
+.icon .roof { display: block; position: fixed; inset: 0 0 auto; height: var(--roof); z-index: 990; background: var(--roof-c, var(--side)); }
+.icon[data-glass] { --roof-c: #0b0b0d; } .icon[data-glass] body > .top { background: linear-gradient(#0b0b0d var(--roof), rgba(13, 13, 15, 0.62)); }
+.icon:has(.first:not([hidden])) { --roof-c: var(--page); } .icon[data-glass]:has(.first:not([hidden])) { --roof-c: #0b0b0d; } .icon:has(.holdpng) { --roof-c: #0b0b0d; }

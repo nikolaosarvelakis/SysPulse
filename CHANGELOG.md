@@ -2,6 +2,10 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-29 — A clear top on the iPhone (v1.2.6)
+
+- **On an iPhone:** the top of the page is no longer blurred, and the menu sits lower with less empty space under it. Have the icon already? Delete it, scan the code again and add it once more.
+
 ## 2026-12-27 — SysPulse on an iPhone (v1.2.5, phone app 1.2.5)
 
 ### PC

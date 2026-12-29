@@ -49,7 +49,7 @@ function applyLook() {
   const l = { app: 'standard', accent: 'ember', font: 'bahnschrift', ...(data?.look || {}), ...(myLook() || {}) };
   cpApplyAppColor(l.app); cpApplyAccent(l.accent); cpApplyFont(l.font);
   const side = document.documentElement.dataset.glass ? '#0b0b0d' : getComputedStyle(document.documentElement).getPropertyValue('--side').trim();
-  $('meta[name="theme-color"]').content = side; native?.bars(side, l.app === 'white'); $('meta[name$="status-bar-style"]').content = l.app === 'white' ? 'default' : 'black-translucent';
+  $('meta[name="theme-color"]').content = side; native?.bars(side, l.app === 'white');
   return l;
 }
 
@@ -577,7 +577,7 @@ const HELLO = `<svg class="hello" viewBox="0 0 349 372" fill="none" aria-hidden=
   <rect x="214" y="118" width="124" height="246" rx="25" fill="#0c0d0f" stroke="#8b8d95" stroke-width="2.5"/><rect x="221" y="125" width="110" height="232" rx="19" fill="#17181b"/><rect x="258" y="132" width="36" height="8" rx="4" fill="#000"/><g transform="translate(247 206)"><rect width="58" height="58" rx="5.2" fill="#f4f3ef"/><g transform="translate(6.96 6.96) scale(1.7632)"><use href="#hq"/></g></g>
   <path class="aim" d="M236 214v-9a10 10 0 0 1 10-10h9M297 195h9a10 10 0 0 1 10 10v9M316 256v9a10 10 0 0 1-10 10h-9M255 275h-9a10 10 0 0 1-10-10v-9" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round"/></svg>`;
 // iPhone: it comes through a door of its own, without the certificate (Link.door, phonelink.js), so its icon on the Home Screen opens like an app
-const ios = !native && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)), alone = ios && navigator.standalone === true;
+const ios = !native && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)), alone = ios && navigator.standalone === true; if (alone) document.documentElement.classList.add('icon');
 const HOME_STEPS = '<ol class="steps"><li>Press <b>Share</b>. If you do not see it, press the <b>three dots</b> first.</li><li>Press <b>Add to Home Screen</b>. It may be lower in the list.</li><li>If you see <b>Open as Web App</b>, leave it on. Press <b>Add</b>.</li></ol>';
 const homeSheet = () => openSheet('On your Home Screen', `<p class="sub">You are connected. Give SysPulse its own icon and it opens like an app.</p><div class="card">${HOME_STEPS}</div><button class="btn go" data-act="close">OK</button>`);
 function welcome(note = '') {
