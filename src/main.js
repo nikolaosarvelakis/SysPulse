@@ -485,12 +485,13 @@ function systemRest(sample) {
 // ---------- Pace: one reading a second while you look at SysPulse, play or record; slower when nobody looks,
 // so SysPulse itself doesn't use up the battery. Screen time and battery use are still counted.
 let lastGame = 0;
+const seen = (w) => !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized();
+const onScreen = () => seen(mainWin) || seen(panel) || seen(splash); // (not the overlay or the desktop widget: you can't work in those)
 function pace(sample = history[history.length - 1]) {
   if (!sample) return;
   if (sample.fps) lastGame = sample.t;
-  const seen = (w) => w && !w.isDestroyed() && w.isVisible() && !w.isMinimized();
   const recording = !!recorder.active;
-  const looking = seen(mainWin) || seen(panel) || seen(splash);
+  const looking = onScreen();
   const off = sample.screen === 0;
   const onBattery = !!sample.battery && !sample.battery.ac;
   const ov = seen(overlay) && !off;
@@ -538,8 +539,9 @@ function onSample(sample) {
     sample.power.wall = Math.round(sample.power.system / 0.9); // a good power supply is ~90% efficient
   }
   const st = screenTime.tick(sample.t, sample.screen);
-  // the app in front while the screen is on (SysPulse's own windows are SysPulse, whatever Windows calls them)
-  appTime.tick(sample.t, st.asleep || sample.screen === 0 || !sample.fg ? null : ownPids().has(sample.fg) ? ['SysPulse', 0] : nameApp(sensors.front, f?.pid === sample.fg ? f.app : null));
+  // the app in front while the screen is on (SysPulse's own windows are SysPulse, whatever Windows calls them). In the background it has
+  // no window to look at, but Windows can still name it as the one in front, e.g. after you minimise it: that is nobody's time
+  appTime.tick(sample.t, st.asleep || sample.screen === 0 || !sample.fg ? null : ownPids().has(sample.fg) ? (onScreen() ? ['SysPulse', 0] : null) : nameApp(sensors.front, f?.pid === sample.fg ? f.app : null));
   wrapLog.tick(sample.t, { on: !st.asleep && sample.screen !== 0, look: `${store.settings.appColor || 'standard'}|${store.settings.accent || 'ember'}`, cpu: sample.cpu?.temp, gpu: sample.gpu?.temp, app: f?.app ? friendlyName(f.app) : null });
   if (sample.battery) trackBattery(sample, st);
   pace(sample);

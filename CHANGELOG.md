@@ -2,6 +2,17 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2026-12-30 — Only what you really used (v1.2.7, phone app 1.2.6)
+
+### PC
+
+- **Screen time:** SysPulse no longer counts itself as an app you used while it is minimised or closed to the background.
+- **Wrapped:** a program named "Fake" no longer shows up among your games.
+
+### Phone
+
+- **Wrapped:** a program named "Fake" no longer shows up among your games.
+
 ## 2026-12-29 — A clear top on the iPhone (v1.2.6)
 
 - **On an iPhone:** the top of the page is no longer blurred, and the menu sits lower with less empty space under it. Have the icon already? Delete it, scan the code again and add it once more.

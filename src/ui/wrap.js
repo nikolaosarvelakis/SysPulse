@@ -19,10 +19,11 @@
     return { month: [back(1), to], three: [back(3), to], year: [`${now.getFullYear()}-01-01`, to] };
   };
 
+  const STUB = /^fake$/i; // a program that only stands in for a game, not something you played
   // d = { sessions, screen: { first, since, days }, log: { since, days }, peaks: { cpu, gpu } }
   function build(d, from, to) {
     const a = dateOf(from).setHours(0, 0, 0, 0), z = dateOf(to).setHours(24, 0, 0, 0), days = d.screen?.days || {}, log = d.log?.days || {};
-    const list = (d.sessions || []).filter((s) => !s.live && s.at >= a && s.at < z && s.secs > 0).sort((x, y) => x.at - y.at), played = list.filter((s) => s.game);
+    const list = (d.sessions || []).filter((s) => !s.live && s.at >= a && s.at < z && s.secs > 0).sort((x, y) => x.at - y.at).map((s) => (STUB.test(s.game) ? { ...s, game: null } : s)), played = list.filter((s) => s.game);
     const R = { from, to };
 
     // the time at the PC
@@ -36,8 +37,8 @@
     }
     // games and apps, by the time in front
     const games = new Map(), apps = new Map(), gameDays = new Set();
-    for (const k of Object.keys(days)) if (k >= from && k <= to) for (const [n, m, g] of days[k].a || []) { add(g ? games : apps, n, m); if (g && m >= 5) gameDays.add(k); }
-    for (const k of Object.keys(d.screen?.old || {})) if (k >= from && k <= to) for (const [n, m, g] of d.screen.old[k]) if (g) add(games, n, m);
+    for (const k of Object.keys(days)) if (k >= from && k <= to) for (const [n, m, g] of days[k].a || []) if (!STUB.test(n)) { add(g ? games : apps, n, m); if (g && m >= 5) gameDays.add(k); }
+    for (const k of Object.keys(d.screen?.old || {})) if (k >= from && k <= to) for (const [n, m, g] of d.screen.old[k]) if (g && !STUB.test(n)) add(games, n, m);
     for (const s of played) gameDays.add(keyOf(new Date(s.at)));
     if (games.size) R.games = { list: top(games, 5), n: games.size };
     for (const n of ['Desktop', 'Lock screen', 'SysPulse']) apps.delete(n);
@@ -59,7 +60,7 @@
     }
     // temperatures: every day since it is counted, and before that the sessions
     for (const [k, sk] of [['cpu', 'ct'], ['gpu', 'gt']]) {
-      let hi = null, s = 0, n = 0; const up = (v, app, t) => { if (v != null && (!hi || v > hi[0])) hi = [v, app || null, t]; };
+      let hi = null, s = 0, n = 0; const up = (v, app, t) => { if (v != null && (!hi || v > hi[0])) hi = [v, app && !STUB.test(app) ? app : null, t]; };
       for (const x of list) if (x[sk]) { up(x[sk][1], x.game, x.at); if (!d.log?.since || x.at < d.log.since) { s += x[sk][0] * x.secs; n += x.secs; } }
       const each = []; // (the average of every day, for a PC with few sessions)
       for (const day of Object.keys(log).sort()) if (day >= from && day <= to && log[day][k]) { const [v, t, app, sum, secs] = log[day][k]; up(v, app, t); s += sum; n += secs; if (secs > 0) each.push(Math.round((sum / secs) * 10) / 10); }
