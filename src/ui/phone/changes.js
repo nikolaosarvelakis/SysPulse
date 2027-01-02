@@ -1,6 +1,9 @@
 // What each version of the phone app brought, newest first. The app shows it (Settings, "What changed"), and android/build.js puts the newest
 // ones next to the APK, so an older app can show what the update brings before you take it. **bold** works. v: the version, d: its day
 (typeof module === 'undefined' ? window : module.exports).CHANGES = [
+  { v: '1.2.7', d: '2027-01-02', items: [
+    '**Rate my parts:** a button that fills with your accent colour, instead of a switch.',
+  ] },
   { v: '1.2.6', d: '2026-12-30', items: [
     '**Wrapped:** a program named "Fake" no longer shows up among your games.',
   ] },

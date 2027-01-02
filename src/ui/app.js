@@ -48,6 +48,33 @@
   const lineIc = (name, kind = '') => kind === 'tip'
     ? `<svg class="lic-tip" viewBox="0 0 24 24" aria-hidden="true">${LINE_IC[name]}</svg>`
     : `<span class="lic ${kind}"><svg viewBox="0 0 24 24" aria-hidden="true">${LINE_IC[name]}</svg></span>`;
+  // On / off as a button that fills with the accent colour (like the quick settings of a phone): grey = off.
+  // A real checkbox is inside, so the keyboard and the handlers (#id, onchange) work as with any checkbox.
+  const ONOFF_IC = {
+    text: '<path d="M4 7h16M4 12h10M4 17h7"/>', play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+    fan: '<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-2 7m0 4c4 0 7 1 7 4s-5 2-7-2m-4 0c0 4-1 7-4 7s-2-5 2-7m0-4c-4 0-7-1-7-4s5-2 7 2"/>',
+    sound: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+    pause: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M10 9.5v5M14 9.5v5"/>',
+    film: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M8 5v14M16 5v14M3.5 9.7H8M3.5 14.3H8M16 9.7h4.5M16 14.3h4.5"/>',
+    tray: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 15h18M15.5 17.3h2.5"/>',
+    power: '<path d="M12 4v7.5"/><path d="M7.2 7a7.5 7.5 0 1 0 9.6 0"/>',
+    shield: '<path d="M12 3.5 5 6v5.5c0 4.3 2.9 7.4 7 9 4.1-1.6 7-4.7 7-9V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>',
+    check: '<path d="m5.5 12.5 4.3 4.3L18.5 8"/>', minus: '<path d="M6.5 12h11"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/>',
+    box: '<rect x="4" y="6" width="16" height="12" rx="2" stroke-dasharray="3 2.6"/>',
+    pen: '<path d="m5 19 .8-3.6L16 5.2a1.8 1.8 0 0 1 2.6 0l.2.2a1.8 1.8 0 0 1 0 2.6L8.6 18.2z"/>',
+    dots: '<circle cx="7" cy="12" r="2.3"/><circle cx="17" cy="7" r="2.3"/><circle cx="17" cy="17" r="2.3"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    cpu: '<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M9.5 3.5V7m5-3.5V7m-5 10v3.5m5-3.5v3.5M3.5 9.5H7m-3.5 5H7m10-5h3.5M17 14.5h3.5"/>',
+    gpu: '<rect x="3" y="7" width="18" height="10" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M15 10v4M18 10v4"/>',
+    line: '<path d="m3 15 4-6 4 4 4-7 6 8"/>', diff: '<path d="M4 8h15m-3-3 3 3-3 3M20 16H5m3-3-3 3 3 3"/>',
+    row: '<rect x="4" y="5" width="16" height="6" rx="1.5"/><path d="M4 15h6.5M13.5 15H20M4 19h6.5M13.5 19H20"/>',
+  };
+  const onIc = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ONOFF_IC[n] || LINE_IC[n]}</svg>`;
+  // a big one: icon, name and a few words (the long explanation shows with the mouse on it)
+  const onTile = (attr, on, icon, name, text, tip = '') => `<label class="on-tile"${tip ? ` title="${esc(tip)}"` : ''}><input type="checkbox" ${attr} ${on ? 'checked' : ''}><span class="on-b"><span class="on-ic">${onIc(icon)}</span><span class="on-t"><b>${name}</b>${text ? `<em>${text}</em>` : ''}</span></span></label>`;
+  // a small one: icon and one or two words; "off" = its words while it is off, offIcon = its icon then
+  const onPill = (attr, on, icon, name, { off = name, offIcon = icon, tip = '', cls = '' } = {}) => `<label class="on-pill ${cls}"${tip ? ` title="${esc(tip)}"` : ''}><input type="checkbox" ${attr} ${on ? 'checked' : ''}><span class="on-b"><span class="y">${onIc(icon)}${name}</span><span class="n">${onIc(offIcon)}${off}</span></span></label>`;
   // File size: 34 KB, 1.2 MB…
   const fmtSize = (b) => (b == null ? '--' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
   // Your keyboard shortcuts (Overlay page)
@@ -1542,9 +1569,9 @@
               <div class="sd-pal" id="sdPal"></div>
               <div class="sd-sec">Stats per row</div>
               <div class="sd-rows" id="sdCols">${[1, 2].map((n) => `<button data-cols="${n}" class="${(two() ? 2 : 1) === n ? 'on' : ''}" aria-pressed="${(two() ? 2 : 1) === n}"><span class="sd-mini n${n}" aria-hidden="true">${'<i></i>'.repeat(n === 1 ? 3 : 6)}</span>${n === 1 ? '1 per row' : '2 per row'}</button>`).join('')}</div>
-              <div class="sd-toggle" id="sdFpsBox"></div>
-              <div class="sd-toggle"><div><b>Show the difference</b><span>32% faster, 5° cooler, Tie</span></div><label class="switch"><input type="checkbox" id="sdBadges" ${state.settings.cardBadges !== false ? 'checked' : ''}><span></span></label></div>
-              <div class="sd-toggle"><div><b>Show FPS over time</b><span>The FPS of both sessions as lines, under Average FPS</span></div><label class="switch"><input type="checkbox" id="sdWave" ${state.settings.cardWave ? 'checked' : ''}><span></span></label></div>
+              <div id="sdFpsBox"></div>
+              ${onTile('id="sdBadges"', state.settings.cardBadges !== false, 'diff', 'Show the difference', '32% faster, 5° cooler, Tie')}
+              ${onTile('id="sdWave"', state.settings.cardWave, 'line', 'Show FPS over time', 'The FPS of both sessions as lines, under Average FPS')}
             </div>
             <div data-pane="games" ${tab === 'games' ? '' : 'hidden'}>
               ${field('a', '1st name, the bar on top')}${swatches('a')}
@@ -1562,8 +1589,7 @@
       const drawPal = () => {
         $('#sdPal').innerHTML = CARD.filter(has).map(([id, l]) => `<button class="ov-chip ${sel.includes(id) ? 'on' : ''}" data-add="${id}" aria-pressed="${sel.includes(id)}">${l.replace(' (average)', '').replace(' (max)', ', max').replace(', whole PC ≈', ', whole PC')}</button>`).join('');
         const must = !two() || !!state.settings.cardWave;
-        $('#sdFpsBox').innerHTML = `<div><b>Average FPS on its own row</b><span>${!two() ? 'For 2 per row' : must ? 'Always, while FPS over time is on' : 'Bigger than the others'}</span></div><label class="switch"><input type="checkbox" id="sdFpsRow" ${must || state.settings.cardFpsRow !== false ? 'checked' : ''} ${must ? 'disabled' : ''}><span></span></label>`;
-        $('#sdFpsBox').classList.toggle('off', must);
+        $('#sdFpsBox').innerHTML = onTile(`id="sdFpsRow"${must ? ' disabled' : ''}`, two() && (must || state.settings.cardFpsRow !== false), 'row', 'Average FPS on its own row', !two() ? 'For 2 per row' : must ? 'Always, while FPS over time is on' : 'Bigger than the others');
       };
       const redraw = () => { $('#sdWrap').innerHTML = cardHtml(); drawPal(); };
       const keep = () => cp.setSettings({ cardItems: sel }).then((x) => (state.settings = x));
@@ -2074,7 +2100,7 @@
       box.innerHTML = `
         <div class="gfx-sec"><div class="page-head" style="margin:0"><div><h2>Graphics settings</h2>
           <div class="sub hint">The 5 that matter most for FPS, read by themselves from the game's settings file when the game is supported.${manual ? ' Change any of them, e.g. pick two qualities for a mix like Ultra / High.' : ''}</div></div>
-          <div class="grow"></div><span style="font-weight:600;font-size:13px">Edit by hand</span><label class="switch" title="Show the buttons to set these yourself"><input type="checkbox" id="gfxManual" ${manual ? 'checked' : ''}><span></span></label></div>
+          <div class="grow"></div>${onPill('id="gfxManual"', manual, 'pen', 'Edit by hand', { tip: 'Show the buttons to set these yourself' })}</div>
           ${manual ? editor : readOnly}${sinceLastHtml()}</div>
         <div class="gfx-sec"><div class="page-head" style="margin:0"><div><h3>Screenshots</h3><div class="sub hint">Add pictures of the game's settings menu (or anything else) to remember exactly how it was set.</div></div><div class="grow"></div><button class="btn" id="addShots">+ Add screenshots</button></div>
           <div class="shots" id="shots">${(s.shots || []).length ? '' : '<div class="fd">No screenshots yet.</div>'}</div></div>
@@ -2154,15 +2180,15 @@
       return parts.length ? `<div class="chart-stats">${parts.join('')}</div>` : '';
     }
 
-    // Setup → Leave out menus: under the FPS charts, what was left out and a switch for this session (in case it got it wrong)
+    // Setup → Leave out menus: under the FPS charts, what was left out and a button for this session (in case it got it wrong)
     const menuRow = () => {
       const total = (parts) => { const by = {}; for (const x of parts) by[Menus.NAMES[x.k]] = (by[Menus.NAMES[x.k]] || 0) + (x.b - x.a); return Object.entries(by).map(([k, sec]) => `${k} ${fmtDur(Math.round(sec))}`).join(' · '); };
       const row = (id, parts, kept, p, look, tip) => `<div class="menu-row"><div><i class="mr-sw ${id === 'menuKeep' ? 'menu' : 'scene'}"></i><b>${kept ? 'Counted in the FPS' : 'Left out of the FPS'}:</b> ${total(parts)}${look ? ` <span class="fd">(${look})</span>` : ''}
           <div class="fd">${kept ? `Without ${id === 'menuKeep' ? 'them' : 'these scenes'}: ` : 'Now: '}${p.avgFps} FPS average, 1% low ${p.low1}${p.approx ? ' (approx.)' : ''}. ${tip}</div></div>
-        <label class="switch" title="Leave these parts out of this session's FPS"><input type="checkbox" id="${id}" ${kept ? '' : 'checked'}><span></span></label><span class="fd">Leave out</span></div>`;
+        ${onPill(`id="${id}"`, !kept, id === 'menuKeep' ? 'pause' : 'film', 'Left out', { off: 'Counted', offIcon: 'check', tip: kept ? "Leave these parts out of this session's FPS" : "Count these parts in this session's FPS" })}</div>`;
       const now = playOf(s), a = skipsMenus(s), b = skipsScenes(s);
-      return (state.settings.skipMenus !== false && m.play ? row('menuKeep', m.pauses || [], !a, a ? now : (b && m.playBoth) || m.play, '', 'Wrong? Use the switch.') : '')
-        + (m.playScenes ? row('sceneKeep', m.scenes, !b, b ? now : (a && m.playBoth) || m.playScenes, b ? '' : 'striped on the chart', 'Cutscenes, corners, replays and videos. Wrong? Use the switch.') : '');
+      return (state.settings.skipMenus !== false && m.play ? row('menuKeep', m.pauses || [], !a, a ? now : (b && m.playBoth) || m.play, '', 'Wrong? Press the button.') : '')
+        + (m.playScenes ? row('sceneKeep', m.scenes, !b, b ? now : (a && m.playBoth) || m.playScenes, b ? '' : 'striped on the chart', 'Cutscenes, corners, replays and videos. Wrong? Press the button.') : '');
     };
     // (true / false per session: settings are merged, so a removed key would stay on)
     const menuKeepSwitch = () => {
@@ -2410,7 +2436,7 @@
         : `<button class="accent-sw ${partColors()[g] === id ? 'on' : ''}" data-part="${g}" data-col="${id}" title="${name}" style="--c:${c};--t:#141416">${partColors()[g] === id ? '✓' : ''}</button>`).join('')}</div></div>`).join('');
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>In-game overlay</h1><p${PANEL ? ' class="keep"' : ''}>${PANEL ? `Quick settings — press <span class="kbd">${esc(hk().panel || 'Esc')}</span> or Esc to close` : 'Small boxes on top of your game, like the NVIDIA overlay. Mouse clicks go through them to the game.'}</p></div>
-        <div class="grow"></div><label class="switch" title="Show overlay (${esc(hk().overlay)})"><input type="checkbox" id="ovVis" ${o.visible ? 'checked' : ''}><span></span></label><span style="font-weight:600">Show overlay</span>
+        <div class="grow"></div>${onPill('id="ovVis"', o.visible, 'eye', 'Overlay is on', { off: 'Overlay is off', tip: `Show overlay (${hk().overlay})`, cls: 'big' })}
         ${PANEL ? '<button class="btn panel-close" id="panelClose" title="Close (Esc)">✕</button>' : ''}</div>
       ${state.settings.fsWarnHidden ? '' : `<div class="banner fs-warn" id="fsWarn">${lineIc('warn')}<div><b>Doesn't show in Exclusive fullscreen.</b> Set your game to <b>Borderless</b> or <b>Windowed fullscreen</b> in its video settings.${PANEL ? '' : ' <button class="linkish fs-more" id="fsMore">Why, and what else to check ›</button>'}</div><button class="fs-x" id="fsX" title="Got it — don't show this again (the full tip stays at the bottom of this page)">✕</button></div>`}
       <div class="card">
@@ -2431,7 +2457,7 @@
         <div class="ov-palette-h">Not on the overlay — drag onto the screen or click to add</div>
         <div class="ov-palette" id="ovPal"></div>
         <div class="ov-look">
-        <div class="field"><div><div class="fl">No background</div><div class="fd">Only the numbers, with a dark outline so you can read them</div></div><label class="switch"><input type="checkbox" id="ovNoBg" ${o.noBg ? 'checked' : ''}><span></span></label></div>
+        <div class="field"><div><div class="fl">No background</div><div class="fd">Only the numbers, with a dark outline so you can read them</div></div>${onPill('id="ovNoBg"', o.noBg, 'box', 'No background')}</div>
         <div class="field" id="ovOpRow" ${o.noBg ? 'style="opacity:.4;pointer-events:none"' : ''}><div><div class="fl">Black background</div><div class="fd">How dark the background is</div></div><input type="range" id="ovOp" min="0.2" max="1" step="0.05" value="${o.opacity}" style="--p:${(o.opacity - 0.2) / 0.8 * 100}%"></div>
         <div class="field"><div><div class="fl">Size</div><div class="fd">Smaller or bigger on the screen</div></div><input type="range" id="ovSc" min="0.6" max="1.6" step="0.1" value="${o.scale}" style="--p:${(o.scale - 0.6) * 100}%"></div>
         <div class="field"><div><div class="fl">Colours</div><div class="fd">FPS, GPU, CPU and RAM each in their own colour, or all white</div></div><div class="seg" id="ovColor"><button data-v="0" class="${o.color === false ? 'on' : ''}">No color</button><button data-v="1" class="${o.color !== false ? 'on' : ''}">With color</button></div></div>
@@ -3182,10 +3208,10 @@
     // …with, in small letters next to it, when that session was recorded
     const gameLink = (name, id, at) => (id ? `<button class="bn-game" data-open-game="${esc(id)}" title="Open this session">${esc(name)}</button>` : `<b>${esc(name)}</b>`)
       + (at ? ` <span class="bn-when">${new Date(at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>` : '');
-    // (the switch is for the CHOSEN resolution only)
+    // (the button is for the CHOSEN resolution only)
     const countSwitch = (game) => {
       const on = boundCounted(game, selRc.id);
-      return `<label class="switch sm" title="${on ? `Included at ${selRc.label} — switch off to leave this game out of the ${selRc.label} results` : `Left out at ${selRc.label} — switch on to include this game in the ${selRc.label} results`}"><input type="checkbox" data-bcount="${esc(`${game}@${selRc.id}`)}" ${on ? 'checked' : ''}><span></span></label>`;
+      return onPill(`data-bcount="${esc(`${game}@${selRc.id}`)}" aria-label="Include ${esc(game)}"`, on, 'check', '', { offIcon: 'minus', cls: 'round', tip: on ? `Included at ${selRc.label} — click to leave this game out of the ${selRc.label} results` : `Left out at ${selRc.label} — click to include this game in the ${selRc.label} results` });
     };
     // every game you recorded — at the CHOSEN resolution: its latest session played at it (measured), or, if you
     // never played it at that resolution, what your other session works out to (marked as worked out)
@@ -3216,12 +3242,12 @@
     const measured = allRows.length ? `<div class="card"><div class="bn-gh"><h2>Your games <span class="fd" style="font-weight:500">— at ${selRc.label}: the latest session of each game</span></h2><div class="grow"></div>
         ${allRows.length > 3 ? `<span class="range-l">Show</span><div class="seg" title="How many of your latest games to show here">${[3, 5].map((n) => `<button data-bngn="${n}" class="${nShow === n ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}
         ${allRows.length > nShow ? `<button class="btn bn-all" data-bnall>Show all (${allRows.length})</button>` : ''}</div>
-      <div class="sub hint"><b>Include</b> on = the game counts in the results at ${selRc.label}. Games where the processor is always the limit (esports, simulators, strategy) start off.
+      <div class="sub hint">A lit game counts in the results at ${selRc.label}, a dim one is left out. Games where the processor is always the limit (esports, simulators, strategy) start left out.
         Click a game to open its session.</div>
       ${gamesTable(allRows.slice(0, nShow))}</div>` : '';
 
     // boxes and cards: move (drag), hide (×), wider / narrower (⇔) and the live chart taller / lower (↕), like the other pages
-    const balanceCard = `<div class="card"><h2>Balance by resolution</h2><div class="sub${rows.some((r) => r.per.length) ? ' hint' : ''}">${rows.some((r) => r.per.length) ? `From your included games (${RES_CLASSES.map((rc) => `${rc.label}: ${incAt(rc.id).length}`).join(', ')}). Click a resolution to see what to upgrade.` : games.length ? 'None of your games is included — switch one on in "Your games" (Include).' : 'No sessions with this information yet — this is an estimate from the two parts. Record a session for a real result.'}</div>
+    const balanceCard = `<div class="card"><h2>Balance by resolution</h2><div class="sub${rows.some((r) => r.per.length) ? ' hint' : ''}">${rows.some((r) => r.per.length) ? `From your included games (${RES_CLASSES.map((rc) => `${rc.label}: ${incAt(rc.id).length}`).join(', ')}). Click a resolution to see what to upgrade.` : games.length ? 'None of your games is included — press the button next to one in "Your games".' : 'No sessions with this information yet — this is an estimate from the two parts. Record a session for a real result.'}</div>
         <div class="bn-rows">${rows.map(bar).join('')}</div>
         <div class="bn-legend"><div><span class="bn-cpu">the processor limits</span><span class="bn-ok">balanced</span><span class="bn-gpu">the graphics card limits</span></div></div></div>`;
     const liveCard = card('Bottleneck right now', '% of each frame the graphics card and the processor were busy — near 100% = that part limits your FPS', 'cBn', [{ label: 'CPU busy', color: S[0] }, { label: 'GPU busy', color: S[1] }])
@@ -4013,7 +4039,7 @@
       : t.title.split(' — ')[0];
     $('#page').innerHTML = `
       <div class="page-head"><div><h1>Specs</h1><p>What is inside your PC.</p></div><div class="grow"></div>
-        <label class="rate-sw" title="A green / yellow / red dot on each part: how it fits the rest of this PC"><span>Rate my parts</span><span class="switch"><input type="checkbox" id="specRate" ${state.settings.specRate === true ? 'checked' : ''}><span></span></span></label>
+        ${onPill('id="specRate"', state.settings.specRate === true, 'dots', 'Rate my parts', { tip: 'A green / yellow / red dot on each part: how it fits the rest of this PC', cls: 'big' })}
         <button class="btn" id="copySpecs">Copy all</button></div>
       ${state.settings.specRate === true ? '<div class="rate-legend"><span><i class="rate-dot good"></i>fits the rest of this PC</span><span><i class="rate-dot mid"></i>a bit behind the rest</span><span><i class="rate-dot bad"></i>holds the rest back</span><span class="fd">Compared with the other parts of this PC, not with the best you can buy.</span></div>' : ''}
       <div class="spec-grid">${html.join('')}</div>
@@ -4126,7 +4152,7 @@
     }
   });
   // Bottleneck → "Your games": a game's name opens its session · "Show all" opens every game over the page ·
-  // the Include switches (on the page and in that window) are saved and the page is worked out again
+  // the Include buttons (on the page and in that window) are saved and the page is worked out again
   document.addEventListener('click', (e) => {
     const og = e.target.closest('[data-open-game]');
     if (og) {
@@ -4352,8 +4378,8 @@
       <div class="card upd-card"><span class="gb-ic">${lineIc('update')}</span>
         <div class="upd-main"><div><b>Updates</b> <span class="upd-ver">· you have SysPulse ${esc(st.version || state.update?.current || '')}</span></div>
           <div class="fd" id="updSt">${updStatusText()}</div>
-          <label class="upd-auto"><label class="switch sm"><input type="checkbox" id="updChk" ${state.settings.updateCheck !== false ? 'checked' : ''}><span></span></label>
-            <span class="fd">Look for new versions by itself (on GitHub, every half hour) — only the list of versions is asked for, nothing about you or your PC is sent.</span></label></div>
+          <div class="upd-auto">${onPill('id="updChk"', state.settings.updateCheck !== false, 'update', 'Automatic')}
+            <span class="fd">Look for new versions by itself (on GitHub, every half hour) — only the list of versions is asked for, nothing about you or your PC is sent.</span></div></div>
         <div class="upd-btns"><span id="updGoWrap">${updGoBtn()}</span><button class="btn" id="updNow">Check now</button></div>
       </div>
       <div class="card">${legend}${rows.map((r) => item(r[0], r[1], r[2], r[3] || '')).join('')}</div>
@@ -4380,7 +4406,7 @@
         <div class="sub">The colors and the letters of SysPulse.</div>
         <div class="field ac-field"><div><div class="fl">App color</div><div class="fd">The colours of the background, the menu and the boxes.</div></div>
           <div class="ac-pick">${appColorPick()}</div></div>
-        <div class="field"><div><div class="fl">Accent colour</div><div class="fd">The colour of switches, sliders, buttons and highlights. The left menu stays as it is.</div></div>
+        <div class="field"><div><div class="fl">Accent colour</div><div class="fd">The colour of buttons, sliders and highlights. The left menu stays as it is.</div></div>
           <div class="accent-pick">${window.CP_ACCENTS.map(([id, name, c, t]) => `<button class="accent-sw ${(state.settings.accent || 'ember') === id ? 'on' : ''}" data-accent="${id}" title="${name}" style="--c:${c};--t:${t}">${(state.settings.accent || 'ember') === id ? '✓' : ''}</button>`).join('')}</div></div>
         <div class="field font-field"><div><div class="fl">Font</div><div class="fd">The letters and numbers of the app, its charts and the overlay.</div></div>
           <div class="font-pick">${window.CP_FONTS.map(([id, name, fam, , note]) => `<button class="font-opt ${window.cpFont.id === id ? 'on' : ''}" data-font="${id}" aria-pressed="${window.cpFont.id === id}" style='font-family: ${fam || 'Bahnschrift'}, sans-serif'><b>79</b><span>${name}</span><i>${note}</i></button>`).join('')}</div></div>
@@ -4389,17 +4415,20 @@
       <div class="card"><h2>App</h2>
         <div class="field"><div><div class="fl">Temperature</div><div class="fd">Every temperature in SysPulse and the overlay. Your sessions stay the same: only how they are shown changes.</div></div>
           <div class="seg" id="tempUnit">${[['C', '°C Celsius'], ['F', '°F Fahrenheit']].map(([v, l]) => `<button data-v="${v}" class="${(isF() ? 'F' : 'C') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-        <div class="field"><div><div class="fl">Hide descriptions</div><div class="fd">Hide the help texts under titles and charts, for when you know the app well. Settings keep theirs.</div></div><label class="switch"><input type="checkbox" id="hideHints" ${state.settings.hideHints === true ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Fan animations</div><div class="fd">The spinning fans and pump on the Fans page. Turn off to make the app even lighter.</div></div><label class="switch"><input type="checkbox" id="fanAnim" ${state.settings.fanAnimations !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Startup animation</div><div class="fd">The short animation when the app opens</div></div><label class="switch"><input type="checkbox" id="spl" ${state.settings.splash !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Recording sound</div><div class="fd">A beep when a recording starts (1 beep) and stops (2 beeps) — handy inside a game, where you may not see the overlay</div></div><label class="switch"><input type="checkbox" id="recSnd" ${state.settings.recSound !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Leave out menus & loading from sessions</div><div class="fd">In your sessions, the average FPS and the lows don't count the seconds in a game's menu, on a loading screen or after Alt+Tab. They show grey on the FPS chart, and each session has a switch in case one is wrong. Sessions recorded from now on.</div></div><label class="switch"><input type="checkbox" id="skipMenus" ${state.settings.skipMenus !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Leave out scenes from sessions</div><div class="fd">Cutscenes, corners, replays and videos: the game plays, not you, and the FPS can be very different. With this on, the average FPS and the lows don't count them. They show grey on the FPS chart, and each session has its own switch in case one is wrong.
-          To find them it looks at the FPS, at the graphics card, and at how many seconds ago you last touched the keyboard, mouse or controller (never which key).</div></div><label class="switch"><input type="checkbox" id="skipScenes" ${state.settings.skipScenes !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Keep running when I close the window</div><div class="fd">SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the SysPulse icon there to open it again.</div></div><label class="switch"><input type="checkbox" id="tray" ${state.settings.closeToTray !== false ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Start with Windows</div><div class="fd" id="autoFd">When you sign in to Windows, SysPulse starts by itself in the background (overlay + the icon next to the clock, no window). Off unless you turn it on.</div></div><label class="switch"><input type="checkbox" id="autoStart" ${state.settings.autostart === true ? 'checked' : ''}><span></span></label></div>
-        <div class="field"><div><div class="fl">Ask for administrator rights only once</div><div class="fd" id="admFd">Windows asks "Do you want to allow…?" every time SysPulse opens. Turn this on and SysPulse opens with administrator rights without asking — from the taskbar, the desktop icon or SysPulse.exe. Off unless you turn it on.
-          <br><b>Only on your own PC:</b> a program that can change files in the SysPulse folder could then also start as administrator.</div></div><label class="switch"><input type="checkbox" id="adminOnce" ${state.settings.adminOnce === true ? 'checked' : ''}><span></span></label></div>
+        <div class="on-grid">
+          ${onTile('id="hideHints"', state.settings.hideHints === true, 'text', 'Hide descriptions', 'Fewer help texts', 'Hide the help texts under titles and charts, for when you know the app well. Settings keep theirs.')}
+          ${onTile('id="fanAnim"', state.settings.fanAnimations !== false, 'fan', 'Fan animations', 'Spinning fans on the Fans page', 'The spinning fans and pump on the Fans page. Turn off to make the app even lighter.')}
+          ${onTile('id="spl"', state.settings.splash !== false, 'play', 'Startup animation', 'When SysPulse opens')}
+          ${onTile('id="recSnd"', state.settings.recSound !== false, 'sound', 'Recording sound', 'A beep at start and stop', 'A beep when a recording starts (1 beep) and stops (2 beeps) — handy inside a game, where you may not see the overlay.')}
+          ${onTile('id="skipMenus"', state.settings.skipMenus !== false, 'pause', 'Leave out menus & loading', "Not counted in a session's FPS", "In your sessions, the average FPS and the lows don't count the seconds in a game's menu, on a loading screen or after Alt+Tab. They show grey on the FPS chart, and each session has a button in case one is wrong. Sessions recorded from now on.")}
+          ${onTile('id="skipScenes"', state.settings.skipScenes !== false, 'film', 'Leave out scenes', "Not counted in a session's FPS", "Cutscenes, corners, replays and videos: the game plays, not you, and the FPS can be very different. With this on, the average FPS and the lows don't count them. They show grey on the FPS chart, and each session has its own button in case one is wrong. To find them it looks at the FPS, at the graphics card, and at how many seconds ago you last touched the keyboard, mouse or controller (never which key).")}
+          ${onTile('id="tray"', state.settings.closeToTray !== false, 'tray', 'Keep running when closed', 'Stays next to the clock', 'When you close the window, SysPulse stays next to the clock with only the overlay running — it uses much less of your PC. Click the SysPulse icon there to open it again.')}
+          ${onTile('id="autoStart"', state.settings.autostart === true, 'power', 'Start with Windows', 'Opens in the background', 'When you sign in to Windows, SysPulse starts by itself in the background (overlay + the icon next to the clock, no window). Off unless you turn it on.')}
+          ${onTile('id="adminOnce"', state.settings.adminOnce === true, 'shield', 'Ask for admin rights once', 'No question at every start', 'Windows asks "Do you want to allow…?" every time SysPulse opens. Turn this on and SysPulse opens with administrator rights without asking — from the taskbar, the desktop icon or SysPulse.exe. Off unless you turn it on.')}
+        </div>
+        <div class="fd on-note"><b>Ask for admin rights once:</b> only on your own PC. A program that can change files in the SysPulse folder could then also start as administrator.</div>
+        <div class="fd on-note" id="autoFd" hidden><b>Start with Windows opens a SysPulse from another folder.</b> Turn it off and on again to use this one.</div>
+        <div class="fd on-note" id="admFd" hidden><b>Ask for admin rights once opens a SysPulse from another folder.</b> Turn it off and on again to use this one.</div>
         <div class="field"><div><div class="fl">Sessions per game</div><div class="fd">Sessions → By game: how many of each game's latest sessions you see. Older ones: scroll the list.</div></div>
           <div class="seg" id="perGame">${[3, 4, 5].map((n) => `<button data-v="${n}" class="${(state.settings.sessionsPerGame || 3) === n ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="field"><div><div class="fl">Desktop shortcut</div><div class="fd">Puts a SysPulse icon on your desktop that opens the app as administrator</div></div><button class="btn" id="mkShortcut">Create desktop shortcut</button></div>
@@ -4487,20 +4516,20 @@
       $$('#perGame button').forEach((x) => x.classList.toggle('on', x === b));
       cp.setSettings({ sessionsPerGame: Number(b.dataset.v) }).then((s) => (state.settings = s));
     };
-    // Start with Windows: the switch shows what Windows really has (the task), not only the saved setting
+    // Start with Windows: the button shows what Windows really has (the task), not only the saved setting
     const autoBox = $('#autoStart');
     const autoNote = (a) => {
       autoBox.checked = !!a.enabled;
       const rt = $('#autoRowTxt'); // (the row at the top of Setup)
       if (rt) rt.textContent = a.enabled ? 'On — SysPulse starts in the background when you sign in.' : 'Off — you can turn it on further down, in App.';
-      if (a.enabled && a.here === false) $('#autoFd').innerHTML += '<br><b>It starts a SysPulse from another folder</b> — turn it off and on again to use this one.';
+      $('#autoFd').hidden = !(a.enabled && a.here === false);
     };
     if (cp.autostartGet) cp.autostartGet().then(autoNote).catch(() => {});
-    // Ask for administrator rights only once: the switch shows whether Windows really has the task
+    // Ask for administrator rights only once: the button shows whether Windows really has the task
     const admBox = $('#adminOnce');
     const admNote = (a) => {
       admBox.checked = !!a.enabled;
-      if (a.enabled && a.here === false) $('#admFd').innerHTML += '<br><b>It opens a SysPulse from another folder</b> — turn it off and on again to use this one.';
+      $('#admFd').hidden = !(a.enabled && a.here === false);
     };
     if (cp.adminOnceGet) cp.adminOnceGet().then(admNote).catch(() => {});
     admBox.onchange = async () => {
@@ -4535,10 +4564,10 @@
     const field = (t, d, x) => `<div class="field"><div><div class="fl">${t}</div>${d ? `<div class="fd">${d}</div>` : ''}</div>${x}</div>`;
     const list = [...c.show, ...DW.KINDS.map((x) => x[0]).filter((k) => !c.show.includes(k))];
     return `<h2>Desktop widget</h2><div class="sub">Screen time and temperatures on your Windows desktop, behind your windows.</div>
-      ${field('Show it on the desktop', 'A click on it opens SysPulse. It shows while SysPulse runs, also with its window closed.', `<label class="switch"><input type="checkbox" id="dwOn" ${c.on ? 'checked' : ''}><span></span></label>`)}
+      ${field('Show it on the desktop', 'A click on it opens SysPulse. It shows while SysPulse runs, also with its window closed.', onPill('id="dwOn"', c.on, 'tray', 'On the desktop', { off: 'Off' }))}
       ${!c.on ? '' : `<div class="dw-prev" id="dwPrev">${DW.html({ ...c, dir: 'row', size: 0.9 }, dwData, state.settings)}</div>
       <div class="field dw-list-f"><div><div class="fl">Boxes</div><div class="fd">In the order you want. Small leaves out the bars and the line below.</div></div><div class="dw-list">${list.map((k, i) => { const n = DW.KINDS.find((x) => x[0] === k)[1], on = c.show.includes(k), last = c.show.length - 1; return `<div class="${on ? '' : 'off'}">
-        <label class="switch sm"><input type="checkbox" data-dwbox="${k}" ${on ? 'checked' : ''} aria-label="${n}"><span></span></label><b>${n}</b>
+        ${onPill(`data-dwbox="${k}"`, on, { screen: 'clock', apps: 'game', cpu: 'cpu', gpu: 'gpu' }[k] || 'chart', n)}
         ${on ? `<div class="seg" role="group" aria-label="Size of ${n}">${[['', 'Full'], ['1', 'Small']].map(([v, t]) => `<button data-dw="small:${k}" data-v="${v}" class="${!!c.small[k] === !!v ? 'on' : ''}" aria-pressed="${!!c.small[k] === !!v}">${t}</button>`).join('')}</div>
         <button class="btn dw-mv" data-dw="up" data-v="${k}" aria-label="Move ${n} earlier" title="Earlier" ${i ? '' : 'disabled'}>↑</button><button class="btn dw-mv" data-dw="down" data-v="${k}" aria-label="Move ${n} later" title="Later" ${i < last ? '' : 'disabled'}>↓</button>` : ''}</div>`; }).join('')}</div></div>
       ${c.show.includes('apps') ? field('Apps and games', 'Those you had in front the most.', seg('apps', [['day', 'Today'], ['week', 'This week']], c.apps, 'Apps and games')) : ''}
@@ -4662,7 +4691,7 @@
   // ---------------- the info boxes at the top of a page lean towards the mouse
   // The boxes are drawn again every second, so the box under the mouse gets its lean back right away (no jump).
   (() => {
-    const MAX = 15, calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const MAX = 8, calm = matchMedia('(prefers-reduced-motion: reduce)');
     let el = null, box = null, x = 0, y = 0;
     const lean = () => {
       const rx = (0.5 - (y - box.top) / box.height) * 2 * MAX, ry = ((x - box.left) / box.width - 0.5) * 2 * MAX;

@@ -2,6 +2,19 @@
 
 What changed in SysPulse, day by day (newest first).
 
+## 2027-01-02 — Buttons that light up (v1.2.8, phone app 1.2.7)
+
+### PC
+
+- **Buttons instead of switches:** what is on fills with your accent colour, like the quick settings of a phone. In Setup, Overlay, Sessions, Specs, the desktop widget and the comparison card.
+- **Choices are filled too:** the style, screen, size or zoom you picked shows in your accent colour on every page.
+- **Bottleneck:** the games that count in the results are lit, the ones left out are dim.
+- **Calmer boxes:** the info boxes lean less when the mouse passes over them.
+
+### Phone
+
+- **Rate my parts:** a button that fills with your accent colour, instead of a switch.
+
 ## 2026-12-30 — Only what you really used (v1.2.7, phone app 1.2.6)
 
 ### PC
